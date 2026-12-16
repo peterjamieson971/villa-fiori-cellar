@@ -1023,6 +1023,37 @@ def _crop_label(path: Path, box: str) -> Optional[str]:
         return None
 
 
+BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                  "Version/17.0 Safari/605.1.15",
+    "Accept-Language": "en-GB,en;q=0.9",
+}
+
+
+async def _page_image(page: str) -> str:
+    """The product picture a web page advertises for link previews (og:image / twitter:image)."""
+    import re
+    from urllib.parse import urljoin
+    try:
+        async with httpx.AsyncClient(timeout=12, follow_redirects=True, headers=BROWSER_HEADERS) as client:
+            r = await client.get(page)
+        if r.status_code != 200 or "html" not in r.headers.get("content-type", ""):
+            return ""
+        html_text = r.text[:400_000]
+        for prop in ("og:image:secure_url", "og:image", "twitter:image", "twitter:image:src"):
+            m = re.search(r'<meta[^>]+(?:property|name)=["\']%s["\'][^>]*>' % re.escape(prop), html_text, re.I)
+            if m:
+                c = re.search(r'content=["\']([^"\']+)["\']', m.group(0), re.I)
+                if c:
+                    return urljoin(str(r.url), html.unescape(c.group(1)))
+        m = re.search(r'"image"\s*:\s*"(https?://[^"]+)"', html_text)  # schema.org Product JSON-LD
+        if m:
+            return m.group(1).replace("\\/", "/")
+    except Exception as e:  # noqa: BLE001
+        log.info("Couldn't read %s for a picture: %s", page, e)
+    return ""
+
+
 class FieldsIn(BaseModel):
     producer: str = ""
     name: str = ""
@@ -1058,12 +1089,14 @@ async def web_image(request: Request, body: FieldsIn):
     if found.get("web_search_used", "").lower().startswith("no"):
         raise HTTPException(501, "Claude in Home Assistant doesn't have web search turned on, so it can't "
                                  "look for a picture online yet.")
-    if not url.startswith(("http://", "https://")):
+    page = (found.get("source_page") or "").strip()
+    if not url.startswith(("http://", "https://")) and page.startswith(("http://", "https://")):
+        url = await _page_image(page)  # search results rarely link the picture itself; the page names it
+    if not url or not url.startswith(("http://", "https://")):
         raise HTTPException(404, "No clean picture of this wine turned up online.")
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True,
-                                     headers={"User-Agent": "Mozilla/5.0 (Villa Fiori Cellar)"}) as client:
-            r = await client.get(url)
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers=BROWSER_HEADERS) as client:
+            r = await client.get(url, headers={"Referer": page} if page else None)
         ctype = r.headers.get("content-type", "")
         if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) > 8 * 1024 * 1024:
             raise ValueError(f"{r.status_code} {ctype}")

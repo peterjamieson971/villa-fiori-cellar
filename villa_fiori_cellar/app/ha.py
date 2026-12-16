@@ -210,7 +210,8 @@ async def find_image(fields: dict, ai_task_entity: str) -> dict[str, str]:
         "Find wine image", ai_task_entity,
         f"Use web search to find a clean product photo of this wine: {desc}. Prefer the producer's own "
         "site, then a wine merchant. Give image_url only if it is a direct image link that appeared in your "
-        "search results; never construct or guess a URL. Say whether you used web search.",
+        "search results; never construct or guess a URL. Give source_page: the product page for this exact "
+        "wine, which shows its picture. Answer web_search_used with yes or no only.",
         IMAGE_STRUCTURE, timeout=90)
 
 
