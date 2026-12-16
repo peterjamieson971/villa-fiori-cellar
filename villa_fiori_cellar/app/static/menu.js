@@ -1,10 +1,12 @@
-/* Guest menu for the bar iPad: tabs, search, picture cards, a basket and live order status. */
+/* The Stagger Inn — guest menu for the bar iPad: Apple-style large title, search, segmented tabs,
+   picture cards, form sheets, a basket and live order status. */
 "use strict";
 (function () {
   const { h, api, toast } = window.Cellar;
 
+  const BAR_NAME = "The Stagger Inn";
   const TABS = [
-    ["cocktails", "Cocktails"], ["wine", "Wine"], ["beer", "Beer"], ["spirit", "Spirits"], ["soft", "Soft drinks"],
+    ["cocktails", "Cocktails"], ["wine", "Wine"], ["beer", "Beer"], ["spirit", "Spirits"], ["soft", "Soft Drinks"],
   ];
   const state = { data: null, tab: null, filter: "", q: "", basket: [], root: null };
 
@@ -18,15 +20,15 @@
     soft: '<rect x="20" y="10" width="24" height="44" rx="6"/><path d="M20 20h24M20 44h24"/>',
   };
   const TINTS = {
-    red: ["#4a1620", "#1a0c0e"], white: ["#4a4220", "#16130b"], "rosé": ["#4d2330", "#190d11"],
-    sparkling: ["#3c4230", "#12140d"], sweet: ["#4d3618", "#170f08"], fortified: ["#3e1d14", "#140a07"],
-    beer: ["#4a3510", "#150f06"], cocktails: ["#3b1e3a", "#120a12"], spirit: ["#3a2a1a", "#120d09"],
-    soft: ["#1c3a3a", "#0a1414"], wine: ["#3a1a20", "#120a0c"],
+    red: ["#e0475b", "#8e1b35"], white: ["#f7d774", "#d9a23a"], "rosé": ["#ffb0b8", "#ef6f87"],
+    sparkling: ["#f3e7a9", "#c9b56a"], sweet: ["#ffc46b", "#e08a2c"], fortified: ["#c0563a", "#6e2416"],
+    beer: ["#ffc94a", "#e38b12"], cocktails: ["#c86dd7", "#6a3093"], spirit: ["#d6a05c", "#8a5523"],
+    soft: ["#5ee7df", "#21a3c4"], wine: ["#d94a64", "#7d1a33"],
   };
   function placeholder(kind, colour) {
     const [a, b] = TINTS[(colour || "").toLowerCase()] || TINTS[kind] || TINTS.wine;
-    const el = h("div", { class: "gm-ph", style: `background: radial-gradient(circle at 50% 35%, ${a}, ${b})` });
-    el.innerHTML = `<svg viewBox="0 0 64 64" fill="none" stroke="#d4ae6a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind] || ICONS.wine}</svg>`;
+    const el = h("div", { class: "gm-ph", style: `background: linear-gradient(160deg, ${a}, ${b})` });
+    el.innerHTML = `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind] || ICONS.wine}</svg>`;
     return el;
   }
   function picture(it, kind, badges) {
@@ -105,7 +107,7 @@
     root.innerHTML = "";
     const d = state.data;
     if (!d.bar_open) {
-      root.append(h("div", { class: "gm-closed" }, h("h1", {}, "The bar is closed"), h("div", {}, "See you next time.")));
+      root.append(h("div", { class: "gm-closed" }, h("div", { class: "eyebrow" }, BAR_NAME), h("h1", {}, "We're Closed"), h("div", {}, "See you next time.")));
       return;
     }
     const items = allItems();
@@ -114,21 +116,30 @@
     const tabs = TABS.filter(([k]) => counts[k]);
     if (!state.tab || !counts[state.tab]) state.tab = tabs.length ? tabs[0][0] : null;
 
-    const search = h("input", { type: "search", placeholder: "Search drinks, grapes, spirits…", value: state.q, autocomplete: "off" });
+    const search = h("input", { type: "search", placeholder: "Search", value: state.q, autocomplete: "off", autocorrect: "off", spellcheck: "false" });
+    const searchBox = h("div", { class: "gm-search" + (state.q ? " has" : "") }, search,
+      h("button", { class: "clr", "aria-label": "Clear", onclick: () => { search.value = ""; state.q = ""; searchBox.classList.remove("has"); renderBody(); } }, "✕"));
+    searchBox.insertAdjacentHTML("afterbegin", '<svg class="mag" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6"/></svg>');
     let t;
-    search.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { state.q = search.value.trim(); renderBody(); }, 150); });
-    const searchBox = h("div", { class: "gm-search" }, search);
-    searchBox.insertAdjacentHTML("afterbegin", '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d4ae6a" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>');
+    search.addEventListener("input", () => {
+      searchBox.classList.toggle("has", !!search.value);
+      clearTimeout(t); t = setTimeout(() => { state.q = search.value.trim(); renderBody(); }, 150);
+    });
 
-    const wrap = h("div", { class: "gm" },
-      h("div", { class: "gm-head" },
-        h("div", { class: "grow" }, h("div", { class: "eyebrow" }, "Villa Fiori"), h("h1", {}, "The Bar")),
-        mineButton()),
+    const head = h("div", { class: "gm-head" },
+      h("div", { class: "grow" }, h("div", { class: "eyebrow" }, greeting()), h("h1", {}, BAR_NAME)),
+      mineButton());
+    const bar = h("div", { class: "gm-bar" },
+      h("div", { class: "gm-mini" }, BAR_NAME),
       searchBox,
-      h("div", { class: "gm-tabs", id: "gm-tabs" }),
-      h("div", { class: "gm-chips", id: "gm-chips" }),
-      h("div", { id: "gm-body" }));
+      h("div", { class: "gm-seg", id: "gm-tabs" }),
+      h("div", { class: "gm-chips", id: "gm-chips" }));
+    const wrap = h("div", { class: "gm" }, head, bar, h("div", { id: "gm-body" }));
     root.append(wrap);
+    // Frost the bar and show the small title once the large title has scrolled away.
+    if (state.io) state.io.disconnect();
+    state.io = new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting), { threshold: 0 });
+    state.io.observe(head);
     renderBody();
     renderBasket();
 
@@ -137,18 +148,22 @@
       const chipsEl = wrap.querySelector("#gm-chips");
       const body = wrap.querySelector("#gm-body");
       tabsEl.innerHTML = ""; chipsEl.innerHTML = ""; body.innerHTML = "";
+      tabsEl.classList.toggle("hide", !!state.q || tabs.length < 2);
       const q = state.q.toLowerCase();
       if (q) {
         const hits = items.filter(i => matchesSearch(i, q));
-        if (!hits.length) { body.append(h("div", { class: "gm-empty" }, `Nothing matches “${state.q}”.`)); return; }
+        if (!hits.length) { body.append(h("div", { class: "gm-empty" }, h("b", {}, "No Results"), `Nothing matches “${state.q}”.`)); return; }
         TABS.forEach(([k, label]) => {
           const these = hits.filter(i => i.tab === k);
           if (these.length) body.append(h("div", { class: "gm-sec" }, label), h("div", { class: "gm-grid" }, these.map(card)));
         });
         return;
       }
-      tabs.forEach(([k, label]) => tabsEl.append(h("button", { class: "gm-tab" + (state.tab === k ? " on" : ""),
-        onclick: () => { state.tab = k; state.filter = ""; renderBody(); } }, label, h("span", { class: "n" }, counts[k]))));
+      const thumb = h("div", { class: "thumb" });
+      tabsEl.append(thumb);
+      tabs.forEach(([k, label]) => tabsEl.append(h("button", { class: state.tab === k ? "on" : "",
+        onclick: () => { state.tab = k; state.filter = ""; renderBody(); window.scrollTo({ top: Math.min(window.scrollY, head.offsetHeight), behavior: "smooth" }); } }, label)));
+      requestAnimationFrame(() => placeThumb(tabsEl));
       if (!state.tab) { body.append(h("div", { class: "gm-empty" }, "The menu is being prepared.")); return; }
       const inTab = items.filter(i => i.tab === state.tab);
       const fs = filtersFor(state.tab, inTab);
@@ -169,8 +184,36 @@
           h("div", { class: "gm-sec" }, "Classics"), h("div", { class: "gm-grid" }, shown.filter(i => !i.special).map(card)));
         return;
       }
-      body.append(h("div", { style: "height:18px" }), h("div", { class: "gm-grid" }, shown.map(card)));
+      body.append(h("div", { class: "gm-sec" }, (tabs.find(([k]) => k === state.tab) || [])[1] || ""), h("div", { class: "gm-grid" }, shown.map(card)));
     }
+  }
+
+  function placeThumb(seg) {
+    const on = seg.querySelector("button.on"), th = seg.querySelector(".thumb");
+    if (!on || !th) return;
+    th.style.left = on.offsetLeft + "px"; th.style.width = on.offsetWidth + "px";
+  }
+  function greeting() {
+    const hr = new Date().getHours();
+    return hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+  }
+  // Segmented control for 2–3 short choices, a checkmark list otherwise.
+  function chooser(g, choices) {
+    const short = g.opts.length <= 3 && g.opts.every(([, l]) => l.length <= 14);
+    const el = h("div", { class: short ? "gm-seg" : "gm-list" });
+    const draw = () => {
+      el.innerHTML = "";
+      if (short) {
+        const th = h("div", { class: "thumb" }); el.append(th);
+        g.opts.forEach(([v, l]) => el.append(h("button", { class: choices[g.key] === v ? "on" : "", onclick: () => { choices[g.key] = v; draw(); } }, l)));
+        requestAnimationFrame(() => placeThumb(el));
+      } else {
+        g.opts.forEach(([v, l]) => el.append(h("button", { class: "gm-row" + (choices[g.key] === v ? " on" : ""), onclick: () => { choices[g.key] = v; draw(); } },
+          h("span", { class: "grow" }, l), h("span", { class: "chk" }, "✓"))));
+      }
+    };
+    draw();
+    return el;
   }
 
   function card(it) {
@@ -200,8 +243,8 @@
 
   function serveOptions(it) {
     if (it.kind === "cocktail") return [];
-    if (it.kind === "tap") return [{ key: "serve", label: "How much?", opts: [["pint", "Pint"], ["half", "Half"]] }];
-    if (it.category === "wine") return [{ key: "serve", label: "Glass or bottle?", opts: [["glass", "A glass"], ["bottle", "The bottle"]] }];
+    if (it.kind === "tap") return [{ key: "serve", label: "Size", opts: [["pint", "Pint"], ["half", "Half Pint"]] }];
+    if (it.category === "wine") return [{ key: "serve", label: "Serve", opts: [["glass", "Glass"], ["bottle", "Bottle"]] }];
     if (it.category === "spirit") {
       const how = [["neat", "Neat"], ["ice", "On ice"]].concat(state.data.mixers.map(m => ["mixer:" + m.id, "With " + m.name]));
       return [{ key: "measure", label: "Measure", opts: [["single", "Single"], ["double", "Double"]] },
@@ -215,10 +258,7 @@
     const choices = {};
     const groups = serveOptions(it).map(g => {
       choices[g.key] = g.opts[0][0];
-      const row = h("div", { class: "gm-opts" });
-      const draw = () => { row.innerHTML = ""; g.opts.forEach(([v, l]) => row.append(h("button", { class: "gm-opt" + (choices[g.key] === v ? " on" : ""), onclick: () => { choices[g.key] = v; draw(); } }, l))); };
-      draw();
-      return [h("div", { class: "label" }, g.label), row];
+      return [h("div", { class: "label" }, g.label), chooser(g, choices)];
     });
     let qty = 1;
     const qb = h("b", {}, "1");
@@ -234,8 +274,8 @@
         it.kind === "cocktail"
           ? [it.description ? h("div", { class: "notes" }, it.description) : null,
              h("div", { class: "label" }, "What's in it"),
-             h("ul", { class: "gm-ings" }, (it.ingredients || []).filter(i => !["ice", "water"].includes(String(i.type).toLowerCase()))
-               .map(i => h("li", {}, cap(i.type), " ", h("span", {}, i.ml ? `${i.ml} ml` : (i.amount || ""))))),
+             h("div", { class: "gm-list" }, (it.ingredients || []).filter(i => !["ice", "water"].includes(String(i.type).toLowerCase()))
+               .map(i => h("div", { class: "gm-row" }, h("span", { class: "grow" }, cap(i.type)), h("span", { class: "val" }, i.ml ? `${i.ml} ml` : (i.amount || ""))))),
              it.garnish ? h("div", { class: "meta" }, "Garnish: " + it.garnish) : null]
           : [it.tasting_notes ? h("div", { class: "notes" }, it.tasting_notes) : (it.description ? h("div", { class: "notes" }, it.description) : null),
              it.food_pairing ? h("div", { class: "meta" }, "With: " + it.food_pairing) : null,
@@ -245,7 +285,7 @@
           h("div", { class: "gm-qty" },
             h("button", { onclick: () => { qty = Math.max(1, qty - 1); qb.textContent = qty; } }, "−"), qb,
             h("button", { onclick: () => { qty = Math.min(12, qty + 1); qb.textContent = qty; } }, "+")),
-          h("button", { class: "gm-add", onclick: () => { addToBasket(it, choices, qty); bg.remove(); } }, "Add to order"))));
+          h("button", { class: "gm-add", onclick: () => { addToBasket(it, choices, qty); bg.remove(); } }, "Add to Order"))));
   }
   const cap = s => String(s || "").charAt(0).toUpperCase() + String(s || "").slice(1);
 
@@ -271,19 +311,19 @@
     if (!state.basket.length) return;
     const n = state.basket.reduce((a, l) => a + l.qty, 0);
     document.body.append(h("div", { class: "gm-basket" },
-      h("div", { class: "t" }, "Your order · ", h("b", {}, `${n} drink${n > 1 ? "s" : ""}`)),
-      h("button", { onclick: review }, "Review & send")));
+      h("div", { class: "t" }, h("b", {}, "Your Order"), h("span", {}, ` · ${n} drink${n > 1 ? "s" : ""}`)),
+      h("button", { onclick: review }, "Review")));
   }
 
   function review() {
     const recent = JSON.parse(localStorage.getItem("cellar_guest_names") || "[]");
     const name = h("input", { class: "gm-name", placeholder: "Your name", value: sessionStorage.getItem("cellar_guest") || "", autocomplete: "off" });
-    const list = h("div", {});
+    const list = h("div", { class: "gm-list" });
     const draw = () => {
       list.innerHTML = "";
-      state.basket.forEach((l, i) => list.append(h("div", { class: "gm-line" },
-        h("div", { class: "grow" }, h("div", { class: "nm" }, `${l.qty} × ${l.label}`), l.sv ? h("div", { class: "sv" }, l.sv) : null),
-        h("button", { onclick: () => { state.basket.splice(i, 1); renderBasket(); if (!state.basket.length) bg.remove(); else draw(); } }, "Remove"))));
+      state.basket.forEach((l, i) => list.append(h("div", { class: "gm-row" },
+        h("span", { class: "grow" }, `${l.qty} × ${l.label}`, l.sv ? h("span", { class: "sv" }, l.sv) : null),
+        h("button", { class: "rm", onclick: () => { state.basket.splice(i, 1); renderBasket(); if (!state.basket.length) bg.remove(); else draw(); } }, "Remove"))));
     };
     draw();
     const send = h("button", { class: "gm-add", onclick: async () => {
@@ -296,12 +336,12 @@
         localStorage.setItem("cellar_guest_names", JSON.stringify([who, ...recent.filter(r => r !== who)].slice(0, 8)));
         state.basket = []; renderBasket(); bg.remove();
         sent(o);
-      } catch (e) { toast(e.message, true); send.disabled = false; send.textContent = "Send to the bar"; }
-    } }, "Send to the bar");
+      } catch (e) { toast(e.message, true); send.disabled = false; send.textContent = "Send to Bar"; }
+    } }, "Send to Bar");
     const bg = sheet(h("div", { class: "in" },
-      h("h2", {}, "Your order"), list,
-      h("div", { class: "label" }, "Who's it for?"), name,
-      recent.length ? h("div", { class: "gm-opts", style: "margin-top:10px" }, recent.map(r => h("button", { class: "gm-opt", onclick: () => { name.value = r; } }, r))) : null,
+      h("h2", {}, "Your Order"), h("div", { class: "label" }, "Drinks"), list,
+      h("div", { class: "label" }, "Name"), name,
+      recent.length ? h("div", { class: "gm-recent" }, recent.map(r => h("button", { class: "gm-chip", onclick: () => { name.value = r; } }, r))) : null,
       h("div", { class: "gm-actions" }, send)));
   }
 
@@ -311,14 +351,16 @@
   function steps(status) {
     const at = STEPS.findIndex(([s]) => s === status);
     return h("div", { class: "gm-steps" }, STEPS.map(([s, l], i) =>
-      h("div", { class: "gm-step" + (i === at ? " on" : i < at ? " done" : "") }, l)));
+      h("div", { class: "gm-step" + (i === at ? " on" : i < at ? " done" : "") + (s === "ready" ? " ready" : "") },
+        h("div", { class: "c" }, i <= at ? "✓" : ""), l)));
   }
   function sent(o) {
-    const bg = sheet(h("div", { class: "in", style: "padding-bottom:10px" },
-      h("h2", {}, `Thank you, ${o.guest}`),
-      h("div", { class: "sub" }, "Your order is with the bar."),
+    const bg = sheet(h("div", { class: "in gm-hero", style: "padding-bottom:10px" },
+      h("div", { class: "tick" }, "✓"),
+      h("h2", {}, `Thanks, ${o.guest}`),
+      h("div", { class: "sub" }, "Your order is with the bar. We'll let you know when it's ready."),
       h("div", { id: "gm-sent-steps" }, steps(o.status)),
-      h("div", { class: "gm-actions" }, h("button", { class: "gm-add", onclick: () => bg.remove() }, "Back to the menu"))));
+      h("div", { class: "gm-actions" }, h("button", { class: "gm-add", onclick: () => bg.remove() }, "Done"))));
     bg.dataset.order = o.id;
   }
 
@@ -335,7 +377,7 @@
     mineBtn.style.display = mine.length ? "" : "none";
     mineBtn.innerHTML = "";
     const ready = mine.filter(o => o.status === "ready").length;
-    mineBtn.append("Your orders ", h("span", { class: "st" }, ready ? `· ${ready} ready` : `· ${mine.length} on the way`));
+    mineBtn.append(h("span", { class: "dot" + (ready ? " ready" : "") }), ready ? `${ready} Ready` : `${mine.length} On the Way`);
     state.mine = mine;
     document.querySelectorAll("#gm-sent-steps").forEach(el => {
       const id = +el.closest(".gm-sheet-bg").dataset.order;
@@ -344,9 +386,9 @@
     });
   }
   function showMine() {
-    sheet(h("div", { class: "in" }, h("h2", {}, "Your orders"),
-      (state.mine || []).map(o => h("div", { style: "margin-top:18px" },
-        h("div", { class: "nm", style: "font-size:18px" }, `${o.guest} · ${o.lines.map(l => `${l.qty} × ${l.name}`).join(", ")}`),
+    sheet(h("div", { class: "in" }, h("h2", {}, "Your Orders"),
+      (state.mine || []).map(o => h("div", { class: "gm-order" },
+        h("div", { class: "nm" }, o.guest), h("div", { class: "sub" }, o.lines.map(l => `${l.qty} × ${l.name}`).join(", ")),
         steps(o.status)))));
   }
 
@@ -356,7 +398,7 @@
     state.root = document.getElementById("app");
     try { await load(); } catch (e) {
       state.root.innerHTML = "";
-      state.root.append(h("div", { class: "gm-closed" }, h("h1", {}, "The bar"), h("div", {}, "The menu is resting. Back shortly.")));
+      state.root.append(h("div", { class: "gm-closed" }, h("div", { class: "eyebrow" }, BAR_NAME), h("h1", {}, "Back Shortly"), h("div", {}, "The menu is being refreshed.")));
       return;
     }
     render();
