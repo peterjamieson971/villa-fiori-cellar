@@ -111,3 +111,6 @@
 
 ## 0.1.26
 - Picture search tries harder: Claude gives several pictures from different websites and each is tried in turn (with the page as referrer, then the site), so one site blocking downloads no longer ends the search. Cocktails and slushies fall back to the Wikipedia photo of the drink (Frozen Strawberry Daiquiri finds Daiquiri). Clearer messages when nothing works.
+
+## 0.1.27
+- Guest menu: the close button on a drink is dark frosted glass, so it shows over light photos too.
