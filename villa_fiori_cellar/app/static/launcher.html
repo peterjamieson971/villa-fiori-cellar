@@ -9,14 +9,17 @@
   <meta name="apple-mobile-web-app-title" content="Cellar">
   <title>Cellar display</title>
   <link rel="stylesheet" href="static/style.css">
+  <link rel="stylesheet" href="static/menu.css">
 </head>
 <body>
   <div id="app"></div>
   <script>window.CELLAR_MODE = "display";</script>
   <script src="static/app.js"></script>
+  <script src="static/menu.js"></script>
+  <script src="static/service.js"></script>
   <script>
   (function () {
-    const { C, api, h, renderMenu, viewStock } = window.Cellar;
+    const { C, api, h } = window.Cellar;
     const app = document.getElementById("app");
     const params = new URLSearchParams(location.search);
     if (params.get("k")) localStorage.setItem("cellar_display_key", params.get("k"));
@@ -59,8 +62,8 @@
       if (t.role === current) return;
       current = t.role;
       clearInterval(clockTimer);
-      if (t.role === "bar_guest") { keepAwake(true); renderMenu(); return; }
-      if (t.role === "bar_service") { keepAwake(true); viewStock(); return; }
+      if (t.role === "bar_guest") { keepAwake(true); window.Cellar.renderMenu(); return; }
+      if (t.role === "bar_service") { keepAwake(true); window.Cellar.viewOrders(); return; }
       if (t.role === "off") { keepAwake(false); standby("", true); return; }
       keepAwake(false);
       standby("Villa Fiori");
@@ -83,7 +86,8 @@
         let msg; try { msg = JSON.parse(ev.data); } catch (_) { return; }
         if (msg.type === "role") apply(msg);
         else if (msg.type === "reload") location.reload();
-        else if (msg.type === "menu" && current === "bar_guest") renderMenu();
+        else if ((msg.type === "menu" || msg.type === "order-status") && current === "bar_guest") window.Cellar.menuEvent(msg);
+        else if (msg.type === "orders" && current === "bar_service") window.Cellar.serviceEvent(msg);
         else if (msg.type === "removed") { localStorage.removeItem("cellar_display_key"); location.reload(); }
       };
     }

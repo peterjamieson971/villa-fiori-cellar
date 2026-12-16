@@ -736,10 +736,14 @@ def _wine_summary(w: dict) -> dict:
         "WHERE b.wine_id=? AND b.status='in' GROUP BY s.id ORDER BY d.name, s.position", (w["id"],))
     unplaced = db.row("SELECT COUNT(*) AS n FROM bottles WHERE wine_id=? AND status='in' AND shelf_id IS NULL",
                       (w["id"],))["n"]
+    opened = db.row("SELECT COUNT(*) AS n, COALESCE(SUM(level_ml), 0) AS ml FROM bottles "
+                    "WHERE wine_id=? AND status='in' AND level_ml IS NOT NULL", (w["id"],))
     out = dict(w)
     out["in_stock"] = sum(l["n"] for l in locs) + unplaced
     out["locations"] = locs
     out["unplaced"] = unplaced
+    out["opened"] = opened["n"]
+    out["opened_ml"] = round(opened["ml"])
     return out
 
 
@@ -782,10 +786,15 @@ class WineIn(BaseModel):
     price: Optional[float] = None
     tier: Optional[str] = None
     label_image: str = ""
+    category: str = "wine"
+    style: str = ""
+    size_ml: Optional[int] = None
+    description: str = ""
 
 
 WINE_FIELDS = ["barcode", "producer", "name", "vintage", "colour", "country", "region", "grapes", "abv",
-               "tasting_notes", "food_pairing", "drink_from", "drink_to", "price", "tier", "label_image"]
+               "tasting_notes", "food_pairing", "drink_from", "drink_to", "price", "tier", "label_image",
+               "category", "style", "size_ml", "description"]
 
 
 def tier_for_price(price: Optional[float]) -> str:
@@ -799,14 +808,18 @@ def tier_for_price(price: Optional[float]) -> str:
 
 
 @app.get("/api/wines")
-def wines_list(request: Request, q: str = "", stock: str = "any"):
+def wines_list(request: Request, q: str = "", stock: str = "any", category: str = ""):
     _require_stock_role(require_display_or_admin(request))
-    sql = "SELECT * FROM wines"
+    sql = "SELECT * FROM wines WHERE 1=1"
     args: tuple = ()
     if q.strip():
         like = f"%{q.strip()}%"
-        sql += " WHERE producer LIKE ? OR name LIKE ? OR region LIKE ? OR grapes LIKE ? OR vintage LIKE ? OR barcode=?"
-        args = (like, like, like, like, like, q.strip())
+        sql += (" AND (producer LIKE ? OR name LIKE ? OR region LIKE ? OR grapes LIKE ? OR vintage LIKE ?"
+                " OR style LIKE ? OR barcode=?)")
+        args = (like, like, like, like, like, like, q.strip())
+    if category in db.CATEGORIES:
+        sql += " AND category=?"
+        args = (*args, category)
     sql += " ORDER BY producer, name, vintage"
     out = [_wine_summary(w) for w in db.rows(sql, args)]
     if stock == "in":
@@ -825,6 +838,10 @@ def wine_get(request: Request, wine_id: int):
 
 def _check_wine(body: WineIn) -> dict:
     data = body.model_dump()
+    if data.get("category") not in db.CATEGORIES:
+        raise HTTPException(400, "Category must be wine, beer, spirit, mixer or soft")
+    if not data.get("size_ml"):
+        data["size_ml"] = db.DEFAULT_SIZE[data["category"]]
     if data.get("barcode"):
         data["barcode"] = data["barcode"].strip() or None
     if data.get("tier") is None:
@@ -864,6 +881,10 @@ def wine_patch(wine_id: int, body: dict):
                 v = None if v in ("", None) else float(v)
             if f == "barcode":
                 v = (v or "").strip() or None
+            if f == "category" and v not in db.CATEGORIES:
+                raise HTTPException(400, "Category must be wine, beer, spirit, mixer or soft")
+            if f == "size_ml":
+                v = int(v) if v not in ("", None) else None
             sets.append(f"{f}=?")
             args.append(v)
     if sets:
@@ -1060,6 +1081,8 @@ class FieldsIn(BaseModel):
     vintage: str = ""
     region: str = ""
     country: str = ""
+    style: str = ""
+    category: str = ""
 
 
 @app.post("/api/enrich")
@@ -1123,28 +1146,6 @@ def label_image(name: str):
     return FileResponse(p, media_type="image/jpeg")
 
 
-# --------------------------------------------------------------------------- guest menu
-
-@app.get("/api/menu")
-def menu(request: Request):
-    require_display_or_admin(request)
-    level = db.get_setting("guest_level", "good")
-    allowed = TIERS[: TIERS.index(level) + 1] if level in TIERS else ["house"]
-    marks = ",".join("?" * len(allowed))
-    wines = [_wine_summary(w) for w in db.rows(
-        f"SELECT * FROM wines WHERE tier IN ({marks}) ORDER BY colour, producer, name", tuple(allowed))]
-    wines = [w for w in wines if w["in_stock"] > 0]
-    year = time.localtime().tm_year
-    for w in wines:
-        for k in ("price", "barcode", "tier"):
-            w.pop(k, None)  # guests never see prices, barcodes or tiers
-        try:
-            w["ready"] = int(w["drink_from"] or 0) <= year <= int(w["drink_to"] or 9999)
-        except ValueError:
-            w["ready"] = None
-    return {"wines": wines, "bar_open": bar_open()}
-
-
 # --------------------------------------------------------------------------- background
 
 async def _offline_watch() -> None:
@@ -1171,3 +1172,11 @@ async def _offline_watch() -> None:
                     alerted.discard(d["id"])
         except Exception as e:  # noqa: BLE001
             log.warning("Offline watch: %s", e)
+
+
+# --------------------------------------------------------------------------- the bar
+
+from . import bar  # noqa: E402
+
+bar.register(app, require_display_or_admin=require_display_or_admin, require_admin=require_admin,
+             require_stock_role=_require_stock_role, effective_role=effective_role, hub=hub, opts=OPTS)

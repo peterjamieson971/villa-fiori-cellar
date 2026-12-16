@@ -96,13 +96,13 @@ me = c.get("api/displays/me", headers=D).json()
 check(me["target"]["kind"] == "internal" and me["target"]["url"].startswith("http://192.168.1.95:8765/d?k="), "iPad target is the launcher")
 
 menu = c.get("api/menu", headers=D).json()
-names = [x["producer"] for x in menu["wines"]]
+names = [x["producer"] for x in menu["wine"]]
 check("Pétrus" not in names and "Château Musar" in names, f"guest menu hides private: {names}")
 check("Krug" not in names, "guest level good hides special")
-check(all("price" not in x for x in menu["wines"]), "no prices on guest menu")
+check(all("price" not in x for x in menu["wine"]), "no prices on guest menu")
 check(c.post("api/bottles", headers=D, json={"wine_id": w["id"], "count": 1}).status_code == 403, "guest menu screen can't change stock")
 c.patch("api/settings", headers=A, json={"guest_level": "special"})
-names = [x["producer"] for x in c.get("api/menu", headers=D).json()["wines"]]
+names = [x["producer"] for x in c.get("api/menu", headers=D).json()["wine"]]
 check("Krug" in names and "Pétrus" not in names, "level special shows Krug, never Pétrus")
 
 # bar closed → standby
@@ -136,6 +136,77 @@ check(r.status_code == 400, "can't sleep the iPad (browser display)")
 lst = c.get("api/displays", headers=A).json()
 hh = [d for d in lst["displays"] if d["name"] == "Bar handheld"][0]
 check(hh["battery"] == 87, "battery read from Fully Kiosk sensor (mock)")
+
+# ===================================================================== the bar
+def item(**kw):
+    r = c.post("api/wines", headers=A, json=kw)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+gin = item(category="spirit", producer="Tanqueray", name="London Dry", style="London dry gin", price=25)
+check(gin["size_ml"] == 700 and gin["tier"] == "good", "spirit defaults to 700 ml")
+tonic = item(category="mixer", producer="Fever-Tree", name="Indian Tonic", style="tonic water", price=2)
+verm = item(category="spirit", producer="Cocchi", name="Vermouth di Torino", style="sweet vermouth", price=18)
+lager = item(category="beer", producer="Peroni", name="Nastro Azzurro", style="lager", price=3)
+for it, n in ((gin, 1), (tonic, 4), (verm, 1)):
+    c.post("api/bottles", headers=A, json={"wine_id": it["id"], "shelf_id": rack["shelves"][0]["id"], "count": n})
+check(c.post("api/wines", headers=A, json={"category": "cider", "producer": "x"}).status_code == 400, "unknown category refused")
+
+g = c.post("api/cocktails/generate", headers=A, json={"count": 8}).json()
+check(g["added"] == 1, f"only cocktails we can make are kept ({g})")
+cks = {x["name"]: x for x in c.get("api/cocktails", headers=A).json()["cocktails"]}
+check("Negroni" not in cks and "Moon Unicorn" not in cks, "recipes needing missing ingredients dropped")
+check(cks["Gin and Tonic"]["available"], "G&T available")
+c.patch("api/displays/%d" % did, headers=A, json={"role": "bar_guest"})
+m = c.get("api/menu", headers=D).json()
+check([x["name"] for x in m["cocktails"]] == ["Gin and Tonic"], "guest sees only makeable cocktails")
+check([x["producer"] for x in m["spirit"]] == ["Tanqueray", "Cocchi"] or sorted(x["producer"] for x in m["spirit"]) == ["Cocchi", "Tanqueray"], "spirits tab")
+check([x["name"] for x in m["mixers"]] == ["tonic water"], "mixers offered with spirits")
+check(m["taps"] == [], "nothing on tap yet")
+tap = c.get("api/taps", headers=A).json()["taps"][0]
+t2 = c.patch(f"api/taps/{tap['id']}", headers=A, json={"item_id": lager["id"], "keg_ml": 30000, "new_keg": True}).json()
+check(t2["item"]["producer"] == "Peroni" and t2["left_pints"] == 52.8, f"keg on tap: {t2['left_pints']} pints")
+m = c.get("api/menu", headers=D).json()
+check(len(m["taps"]) == 1, "Peroni on tap on the menu")
+
+# guest orders from the iPad
+o = c.post("api/orders", headers=D, json={"guest": "Alastair", "lines": [
+    {"kind": "cocktail", "ref_id": cks["Gin and Tonic"]["id"], "qty": 2},
+    {"kind": "tap", "ref_id": tap["id"], "serve": "pint"},
+    {"kind": "item", "ref_id": gin["id"], "serve": "double", "mixer_id": tonic["id"]},
+    {"kind": "item", "ref_id": w["id"], "serve": "glass"}]})
+check(o.status_code == 200 and o.json()["status"] == "new", "guest order sent")
+oid = o.json()["id"]
+check(c.post("api/orders", headers=D, json={"lines": [{"kind": "item", "ref_id": pw["id"]}]}).status_code == 403, "can't order a Private wine")
+check(c.get("api/orders", headers=D).status_code == 403, "guest screen can't see the queue")
+q = c.get("api/orders", headers=D2).json()["orders"]
+check(len(q) == 1 and q[0]["guest"] == "Alastair", "handheld sees the order")
+rec = [l for l in q[0]["lines"] if l["kind"] == "cocktail"][0]["recipe"]
+gi = [i for i in rec["ingredients"] if i["type"] == "London dry gin"][0]
+check(gi.get("bottle") == "Tanqueray London Dry" and "Cellar rack A" in gi.get("where", ""), f"recipe says which bottle and where: {gi}")
+for l in q[0]["lines"]:
+    r = c.post(f"api/orders/{oid}/lines/{l['id']}/made", headers=D2)
+final = r.json()
+check(final["status"] == "ready", "all made → ready")
+ginw = c.get(f"api/wines/{gin['id']}", headers=A).json()
+check(ginw["opened"] == 1 and ginw["opened_ml"] == 700 - 100 - 50, f"gin level after 2 G&T + double: {ginw['opened_ml']} ml")
+tw = c.get(f"api/wines/{tonic['id']}", headers=A).json()
+check(tw["opened_ml"] == 1000 - 300 - 150, f"tonic level {tw['opened_ml']}")
+check(c.get("api/taps", headers=A).json()["taps"][0]["poured_ml"] == 568, "a pint off the keg")
+mw = c.get(f"api/wines/{w['id']}", headers=A).json()
+check(mw["opened_ml"] == 750 - 175, f"glass of wine poured: {mw['opened_ml']}")
+mine = c.get("api/orders/mine", headers=D).json()["orders"]
+check(mine and mine[0]["status"] == "ready", "guest sees their order is ready")
+c.post(f"api/orders/{oid}/status", headers=D2, json={"status": "done"})
+check(c.get("api/orders", headers=D2).json()["orders"] == [], "done orders leave the queue")
+
+# gin runs out → G&T leaves the menu
+c.post("api/bottles/level", headers=A, json={"wine_id": gin["id"], "level_ml": 0})
+m = c.get("api/menu", headers=D).json()
+check(m["cocktails"] == [] and all(x["producer"] != "Tanqueray" for x in m["spirit"]), "no gin → no G&T, gin off the menu")
+c.patch("api/settings", headers=A, json={"bar_open": False})
+check(c.post("api/orders", headers=D, json={"lines": [{"kind": "tap", "ref_id": tap["id"]}]}).status_code in (403, 409), "no orders while the bar is closed")
+c.patch("api/settings", headers=A, json={"bar_open": True})
 
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

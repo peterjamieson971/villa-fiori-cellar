@@ -36,10 +36,23 @@ async def call_service(domain: str, service: str, data: dict[str, Any],
             task = data.get("task_name", "")
             if task == "Read wine label":
                 w = _mock_wine()
-                return {"service_response": {"data": {k: w[k] for k in QUICK_STRUCTURE if k in w} | {"label_box": "20, 10, 60, 70"}}}
+                return {"service_response": {"data": {k: w[k] for k in QUICK_STRUCTURE if k in w} | {
+                    "label_box": "20, 10, 60, 70", "category": "wine", "style": "Bekaa red", "size_ml": "750"}}}
             if task == "Wine details":
                 w = _mock_wine()
-                return {"service_response": {"data": {k: w[k] for k in ENRICH_STRUCTURE}}}
+                return {"service_response": {"data": {k: w.get(k, "") for k in ENRICH_STRUCTURE} | {"description": "Spiced, savoury and long"}}}
+            if task == "Write cocktails":
+                import json as _json
+                return {"service_response": {"data": {"recipes": _json.dumps([
+                    {"name": "Gin and Tonic", "description": "Crisp and bright", "glass": "Highball",
+                     "method": "1. Fill with ice. 2. Add gin. 3. Top with tonic.", "garnish": "Lime wedge",
+                     "special": False, "ingredients": [{"type": "London dry gin", "ml": 50}, {"type": "tonic water", "ml": 150}, {"type": "ice", "amount": "a glassful"}]},
+                    {"name": "Negroni", "description": "Bitter, sweet, strong", "glass": "Rocks",
+                     "method": "1. Stir with ice. 2. Strain over a large cube.", "garnish": "Orange peel",
+                     "special": False, "ingredients": [{"type": "London dry gin", "ml": 25}, {"type": "sweet vermouth", "ml": 25}, {"type": "bitter aperitivo", "ml": 25}]},
+                    {"name": "Moon Unicorn", "description": "Made up", "glass": "Coupe", "method": "Shake",
+                     "garnish": "", "special": True, "ingredients": [{"type": "unicorn tears", "ml": 50}]},
+                ])}}}
             if task == "Find wine image":
                 return {"service_response": {"data": {"image_url": "", "source_page": "", "web_search_used": "no"}}}
             return {"service_response": {"data": _mock_wine()}}
@@ -122,32 +135,40 @@ def _field(desc: str) -> dict:
 
 # Step 1: read the photo. Only what's on the label, so it comes back in a few seconds.
 QUICK_STRUCTURE = {
-    "producer": _field("Producer or winery as printed"),
-    "name": _field("Wine name or cuvée, without producer or vintage"),
-    "vintage": _field("Vintage year as printed, or NV"),
-    "colour": _field("One of: red, white, rosé, sparkling, sweet, fortified"),
+    "category": _field("Exactly one of: wine, beer, spirit, mixer, soft. Liqueurs, vermouths and bitters are "
+                       "spirit. Tonic, soda, juices, syrups and cordials are mixer. Soft drinks and water are soft."),
+    "producer": _field("Producer, brewery, distillery or brand as printed"),
+    "name": _field("Product name or cuvée, without producer or vintage"),
+    "vintage": _field("Vintage or age statement as printed (e.g. 2016, NV, 12 year old); empty if none"),
+    "style": _field("The style or type, as a short generic name used in recipes and menus: for spirits e.g. "
+                    "'London dry gin', 'Islay single malt whisky', 'blanco tequila', 'sweet vermouth', "
+                    "'orange liqueur'; for mixers e.g. 'tonic water', 'ginger beer', 'lime juice'; for beer e.g. "
+                    "'IPA', 'pilsner', 'stout'; for wine e.g. 'Prosecco', 'Rioja', 'Champagne'"),
+    "colour": _field("For wine only, one of: red, white, rosé, sparkling, sweet, fortified; empty otherwise"),
     "country": _field("Country"),
-    "region": _field("Region and appellation"),
+    "region": _field("Region or appellation, if shown"),
+    "size_ml": _field("Bottle or can size in millilitres as a whole number, e.g. 750, 700, 330; empty if not shown"),
+    "abv": _field("Alcohol by volume as printed, e.g. 13.5%"),
     "confidence": _field("Exactly one word: high, medium or low"),
     "label_box": _field("Where the front label sits in the photo, as four whole numbers 0-100 separated by "
                         "commas: left, top, width, height, as percentages of the photo's width and height"),
 }
 
 QUICK_INSTRUCTIONS = (
-    "Read the wine label in the attached photo. Give only what is printed on the label, plus the colour, "
-    "country and region if the label makes them clear. Use British English. If something isn't on the label, "
-    "return an empty string for that field: never write placeholders such as 'unknown' or 'not visible'. "
-    "Also give label_box: the rectangle of the front label within the photo."
+    "Read the drinks label in the attached photo: wine, beer, a spirit or liqueur, a mixer or a soft drink. "
+    "Give what is printed on the label, plus category and style. Use British English. If something isn't on "
+    "the label, return an empty string for that field: never write placeholders such as 'unknown' or "
+    "'not visible'. Also give label_box: the rectangle of the front label within the photo."
 )
 
 # Step 2: fill in the rest from knowledge, text only, while the person carries on.
 ENRICH_STRUCTURE = {
-    "grapes": _field("Grape varieties, comma separated"),
-    "abv": _field("Typical alcohol by volume, e.g. 13.5%"),
+    "description": _field("One short line for a bar menu, under 12 words, e.g. 'Crisp, citrusy and dry'"),
+    "grapes": _field("Wine only: grape varieties, comma separated; empty for other drinks"),
     "tasting_notes": _field("Two or three sentences of tasting notes"),
-    "food_pairing": _field("A short list of food that suits it"),
-    "drink_from": _field("Year the drinking window opens"),
-    "drink_to": _field("Year the drinking window closes"),
+    "food_pairing": _field("A short list of food that suits it; empty for mixers"),
+    "drink_from": _field("Wine only: year the drinking window opens; empty otherwise"),
+    "drink_to": _field("Wine only: year the drinking window closes; empty otherwise"),
 }
 
 IMAGE_STRUCTURE = {
@@ -159,7 +180,7 @@ IMAGE_STRUCTURE = {
 
 
 def _wine_desc(f: dict) -> str:
-    bits = [f.get("producer"), f.get("name"), f.get("vintage"), f.get("region"), f.get("country")]
+    bits = [f.get("producer"), f.get("name"), f.get("vintage"), f.get("style"), f.get("region"), f.get("country")]
     return ", ".join(b for b in bits if b)
 
 
@@ -196,8 +217,8 @@ async def enrich_wine(fields: dict, ai_task_entity: str) -> dict[str, str]:
         return {}
     return await _generate(
         "Wine details", ai_task_entity,
-        f"For this wine: {desc}. From your knowledge of the wine, producer and vintage, give the grapes, "
-        "typical ABV, tasting notes, food pairing and drinking window. Use British English. Return an empty "
+        f"For this drink: {desc}. From your knowledge of it, give a short menu line, tasting notes and food "
+        "pairing, and for wine the grapes and drinking window. Use British English. Return an empty "
         "string for anything you can't give with reasonable confidence; no placeholders.",
         ENRICH_STRUCTURE, timeout=60)
 
@@ -213,6 +234,50 @@ async def find_image(fields: dict, ai_task_entity: str) -> dict[str, str]:
         "search results; never construct or guess a URL. Give source_page: the product page for this exact "
         "wine, which shows its picture. Answer web_search_used with yes or no only.",
         IMAGE_STRUCTURE, timeout=90)
+
+
+COCKTAIL_STRUCTURE = {
+    "recipes": _field(
+        "A JSON array of cocktail recipes. Each recipe is an object with: name, description (one line for a "
+        "menu), glass, method (short numbered steps in one string), garnish, special (true for a house special, "
+        "false for a classic), and ingredients: an array of objects with type (copied exactly from the list "
+        "of ingredient types given) and either ml (a number) or amount (text such as '2 dashes' or '1 wedge')."),
+}
+
+ALWAYS_AVAILABLE = ["ice", "water", "sugar", "salt"]
+
+
+async def write_cocktails(types: list[str], existing: list[str], ai_task_entity: str, count: int = 8) -> list[dict]:
+    """Ask Claude for cocktails that use only the ingredient types we have."""
+    import json as _json
+    have = sorted(set(types))
+    instructions = (
+        f"Write up to {count} cocktail recipes for a home bar. Use ONLY these ingredient types, spelled exactly "
+        f"as given: {', '.join(have + ALWAYS_AVAILABLE)}. Every ingredient's type must be one of them. "
+        "Include well-known classics that can be made with them, and two or three house specials of your own. "
+        f"Don't repeat these existing cocktails: {', '.join(existing) or 'none'}. Measures in ml, UK style "
+        "(25 ml or 50 ml spirit measures). British English. Return the recipes field as a JSON array only."
+    )
+    out = await _generate("Write cocktails", ai_task_entity, instructions, COCKTAIL_STRUCTURE, timeout=120)
+    raw = out.get("recipes", "").strip()
+    if raw.startswith("```"):
+        raw = raw.strip("`").split("\n", 1)[-1]
+    try:
+        data = _json.loads(raw[raw.index("["): raw.rindex("]") + 1])
+    except Exception:  # noqa: BLE001
+        log.warning("Cocktail reply wasn't JSON: %s", raw[:300])
+        return []
+    allowed = {t.lower() for t in have + ALWAYS_AVAILABLE}
+    good = []
+    for r in data if isinstance(data, list) else []:
+        ings = r.get("ingredients") or []
+        if not r.get("name") or not ings:
+            continue
+        if all(str(i.get("type", "")).lower() in allowed for i in ings):
+            good.append(r)
+        else:
+            log.info("Dropped %s: uses something not in stock", r.get("name"))
+    return good
 
 
 _PLACEHOLDERS = ("unknown", "not visible", "not shown", "not stated", "n/a", "none", "unclear",

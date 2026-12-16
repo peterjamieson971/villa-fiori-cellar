@@ -1,0 +1,486 @@
+"""The bar: guest menu, the draught tap, pouring measures, cocktails and orders.
+
+Registered onto the main app by main.py (bar.register(app, ...)) so it can share
+auth helpers and the live-events hub without circular imports.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import time
+from typing import Any, Optional
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from . import db, ha
+
+log = logging.getLogger("cellar.bar")
+
+SINGLE_ML = 25
+DOUBLE_ML = 50
+GLASS_ML = 175        # a standard glass of wine
+MIXER_ML = 150        # a splash of mixer with a spirit
+PINT_ML = 568
+HALF_ML = 284
+TIERS = ["house", "good", "special", "private"]
+
+GUEST_FIELDS = ["id", "category", "producer", "name", "vintage", "style", "colour", "region", "country",
+                "grapes", "abv", "description", "tasting_notes", "food_pairing", "label_image",
+                "drink_from", "drink_to"]
+
+
+# --------------------------------------------------------------------------- stock helpers
+
+def in_stock_types() -> set[str]:
+    """Ingredient types available right now: styles of items with a full or part bottle in."""
+    rows = db.rows(
+        "SELECT DISTINCT lower(w.style) AS t FROM wines w JOIN bottles b ON b.wine_id=w.id "
+        "WHERE w.style != '' AND b.status='in' AND (b.level_ml IS NULL OR b.level_ml > 0)")
+    return {r["t"] for r in rows}
+
+
+def _bottles_for(item_ids: list[int]) -> list[dict]:
+    """Bottles to pour from: opened ones first (least left first), then unopened, oldest first."""
+    if not item_ids:
+        return []
+    marks = ",".join("?" * len(item_ids))
+    return db.rows(
+        f"SELECT b.*, w.size_ml FROM bottles b JOIN wines w ON w.id=b.wine_id "
+        f"WHERE b.wine_id IN ({marks}) AND b.status='in' "
+        f"ORDER BY (b.level_ml IS NULL), b.level_ml, b.added_at", tuple(item_ids))
+
+
+def pour(c, item_ids: list[int], ml: float) -> float:
+    """Take ml from these items' bottles, opening new ones as needed. Returns ml actually poured."""
+    left = ml
+    for b in _bottles_for(item_ids):
+        if left <= 0:
+            break
+        level = b["level_ml"] if b["level_ml"] is not None else float(b["size_ml"] or 700)
+        take = min(level, left)
+        level -= take
+        left -= take
+        if level <= 1:
+            c.execute("UPDATE bottles SET level_ml=0, status='consumed', removed_at=? WHERE id=?",
+                      (time.time(), b["id"]))
+        else:
+            c.execute("UPDATE bottles SET level_ml=? WHERE id=?", (level, b["id"]))
+    return ml - left
+
+
+def take_bottle(c, item_id: int) -> bool:
+    """Hand over a whole bottle: an unopened one if there is one."""
+    b = db.row("SELECT id FROM bottles WHERE wine_id=? AND status='in' "
+               "ORDER BY (level_ml IS NOT NULL), added_at LIMIT 1", (item_id,))
+    if not b:
+        return False
+    c.execute("UPDATE bottles SET status='consumed', removed_at=? WHERE id=?", (time.time(), b["id"]))
+    return True
+
+
+def items_of_type(t: str) -> list[int]:
+    return [r["id"] for r in db.rows("SELECT id FROM wines WHERE lower(style)=?", (t.lower(),))]
+
+
+def cocktail_out(ck: dict, types: set[str], with_where: bool = False) -> dict:
+    ings = json.loads(ck["ingredients"] or "[]")
+    missing = [i["type"] for i in ings
+               if str(i.get("type", "")).lower() not in types and str(i.get("type", "")).lower() not in ha.ALWAYS_AVAILABLE]
+    out = {k: ck[k] for k in ("id", "name", "description", "glass", "method", "garnish")}
+    out["special"] = bool(ck["special"])
+    out["active"] = bool(ck["active"])
+    out["ingredients"] = ings
+    out["available"] = not missing
+    out["missing"] = missing
+    if with_where:
+        for i in ings:
+            t = str(i.get("type", "")).lower()
+            if t in ha.ALWAYS_AVAILABLE:
+                continue
+            ids = items_of_type(t)
+            b = _bottles_for(ids)[:1]
+            if b:
+                w = db.row("SELECT w.producer, w.name, s.name AS shelf, d.name AS depot FROM wines w "
+                           "LEFT JOIN bottles bb ON bb.id=? LEFT JOIN shelves s ON s.id=bb.shelf_id "
+                           "LEFT JOIN depots d ON d.id=s.depot_id WHERE w.id=?", (b[0]["id"], b[0]["wine_id"]))
+                i["bottle"] = " ".join(x for x in (w["producer"], w["name"] if w["name"] != w["producer"] else "") if x)
+                i["where"] = f"{w['depot']} · {w['shelf']}" if w["depot"] else "Not on a shelf"
+                i["opened"] = b[0]["level_ml"] is not None
+    return out
+
+
+def tap_out(t: dict) -> dict:
+    item = db.row("SELECT * FROM wines WHERE id=?", (t["item_id"],)) if t["item_id"] else None
+    left = max(0.0, t["keg_ml"] - t["poured_ml"])
+    return {"id": t["id"], "name": t["name"], "keg_ml": t["keg_ml"], "poured_ml": round(t["poured_ml"]),
+            "left_ml": round(left), "left_pints": round(left / PINT_ML, 1),
+            "item": {k: item[k] for k in GUEST_FIELDS} if item else None, "changed_at": t["changed_at"]}
+
+
+# --------------------------------------------------------------------------- request bodies
+
+class TapIn(BaseModel):
+    item_id: Optional[int] = None
+    keg_ml: Optional[float] = Field(default=None, ge=1000, le=100000)
+    new_keg: bool = False
+    name: Optional[str] = None
+    adjust_left_ml: Optional[float] = None
+
+
+class LevelIn(BaseModel):
+    wine_id: int
+    level_ml: float = Field(ge=0)
+
+
+class GenIn(BaseModel):
+    count: int = Field(default=8, ge=1, le=12)
+
+
+class CocktailPatch(BaseModel):
+    active: Optional[bool] = None
+    name: Optional[str] = None
+    description: Optional[str] = None
+
+
+class LineIn(BaseModel):
+    kind: str
+    ref_id: int
+    qty: int = Field(default=1, ge=1, le=12)
+    serve: str = ""
+    mixer_id: Optional[int] = None
+
+
+class OrderIn(BaseModel):
+    guest: str = Field(default="", max_length=40)
+    note: str = Field(default="", max_length=200)
+    lines: list[LineIn]
+
+
+class StatusIn(BaseModel):
+    status: str
+
+
+# --------------------------------------------------------------------------- routes
+
+def register(app: FastAPI, *, require_display_or_admin, require_admin, require_stock_role,
+             effective_role, hub, opts) -> None:
+
+    def is_guest_or_service(d: Optional[dict]) -> None:
+        if d is None:
+            return
+        if effective_role(d) not in ("bar_guest", "bar_service"):
+            raise HTTPException(403, "This screen isn't a bar screen right now")
+
+    def push_service(event: dict) -> None:
+        for d in db.rows("SELECT * FROM displays WHERE claimed=1"):
+            if effective_role(d) == "bar_service":
+                hub.push(d["key"], event)
+
+    # ----------------------------------------------------------------- menu
+
+    @app.get("/api/menu")
+    def menu(request: Request):
+        d = require_display_or_admin(request)
+        is_guest_or_service(d)
+        level = db.get_setting("guest_level", "good")
+        allowed = TIERS[: TIERS.index(level) + 1] if level in TIERS else ["house"]
+        year = time.localtime().tm_year
+        marks = ",".join("?" * len(allowed))
+        rows = db.rows(
+            f"SELECT w.*, (SELECT COUNT(*) FROM bottles b WHERE b.wine_id=w.id AND b.status='in' "
+            f"AND (b.level_ml IS NULL OR b.level_ml > 0)) AS n FROM wines w "
+            f"WHERE w.tier IN ({marks}) ORDER BY w.producer, w.name", tuple(allowed))
+        groups: dict[str, list] = {"wine": [], "beer": [], "spirit": [], "soft": []}
+        mixers = []
+        for w in rows:
+            if w["n"] <= 0:
+                continue
+            item = {k: w[k] for k in GUEST_FIELDS}
+            if w["category"] == "wine":
+                try:
+                    item["ready"] = int(w["drink_from"] or 0) <= year <= int(w["drink_to"] or 9999)
+                except ValueError:
+                    item["ready"] = None
+            if w["category"] == "mixer":
+                mixers.append({"id": w["id"], "name": w["style"] or w["name"], "brand": w["producer"]})
+            elif w["category"] in groups:
+                groups[w["category"]].append(item)
+        types = in_stock_types()
+        cocktails = [cocktail_out(c, types) for c in db.rows("SELECT * FROM cocktails WHERE active=1 ORDER BY special DESC, name")]
+        taps = [tap_out(t) for t in db.rows("SELECT * FROM taps ORDER BY id")]
+        taps = [t for t in taps if t["item"] and t["left_ml"] > 0]
+        return {"bar_open": db.get_setting("bar_open", "1") == "1",
+                "cocktails": [c for c in cocktails if c["available"]],
+                "wine": groups["wine"], "beer": groups["beer"], "spirit": groups["spirit"],
+                "soft": groups["soft"], "taps": taps, "mixers": mixers}
+
+    # ----------------------------------------------------------------- tap
+
+
+    @app.get("/api/taps")
+    def taps(request: Request):
+        require_display_or_admin(request)
+        return {"taps": [tap_out(t) for t in db.rows("SELECT * FROM taps ORDER BY id")]}
+
+    @app.patch("/api/taps/{tap_id}")
+    def tap_patch(request: Request, tap_id: int, body: TapIn):
+        require_stock_role(require_display_or_admin(request))
+        t = db.row("SELECT * FROM taps WHERE id=?", (tap_id,))
+        if not t:
+            raise HTTPException(404, "No such tap")
+        with db.tx() as c:
+            if body.item_id is not None:
+                if body.item_id and not db.row("SELECT 1 FROM wines WHERE id=?", (body.item_id,)):
+                    raise HTTPException(404, "No such drink")
+                c.execute("UPDATE taps SET item_id=? WHERE id=?", (body.item_id or None, tap_id))
+            if body.keg_ml is not None:
+                c.execute("UPDATE taps SET keg_ml=? WHERE id=?", (body.keg_ml, tap_id))
+            if body.new_keg:
+                c.execute("UPDATE taps SET poured_ml=0, changed_at=? WHERE id=?", (time.time(), tap_id))
+            if body.adjust_left_ml is not None:
+                keg = body.keg_ml or t["keg_ml"]
+                c.execute("UPDATE taps SET poured_ml=? WHERE id=?", (max(0, keg - body.adjust_left_ml), tap_id))
+            if body.name:
+                c.execute("UPDATE taps SET name=? WHERE id=?", (body.name.strip(), tap_id))
+        hub.push_all({"type": "menu"})
+        return tap_out(db.row("SELECT * FROM taps WHERE id=?", (tap_id,)))
+
+    # ----------------------------------------------------------------- spirit levels
+
+
+    @app.post("/api/bottles/level")
+    def bottle_level(request: Request, body: LevelIn):
+        """Correct the level of the opened bottle by eye (opens one if none is open)."""
+        require_stock_role(require_display_or_admin(request))
+        b = db.row("SELECT * FROM bottles WHERE wine_id=? AND status='in' ORDER BY (level_ml IS NULL), added_at LIMIT 1",
+                   (body.wine_id,))
+        if not b:
+            raise HTTPException(404, "None of these in stock")
+        with db.tx() as c:
+            if body.level_ml <= 1:
+                c.execute("UPDATE bottles SET level_ml=0, status='consumed', removed_at=? WHERE id=?",
+                          (time.time(), b["id"]))
+            else:
+                c.execute("UPDATE bottles SET level_ml=? WHERE id=?", (body.level_ml, b["id"]))
+        hub.push_all({"type": "menu"})
+        return {"ok": True}
+
+    # ----------------------------------------------------------------- cocktails
+
+    @app.get("/api/cocktails")
+    def cocktails(request: Request):
+        require_stock_role(require_display_or_admin(request))
+        types = in_stock_types()
+        return {"cocktails": [cocktail_out(c, types) for c in db.rows("SELECT * FROM cocktails ORDER BY special DESC, name")],
+                "types": sorted(types)}
+
+
+    @app.post("/api/cocktails/generate")
+    async def cocktails_generate(request: Request, body: GenIn):
+        require_stock_role(require_display_or_admin(request))
+        types = sorted(in_stock_types())
+        spirits = db.rows("SELECT DISTINCT w.style FROM wines w JOIN bottles b ON b.wine_id=w.id "
+                          "WHERE w.category IN ('spirit','wine') AND w.style!='' AND b.status='in'")
+        if not spirits:
+            raise HTTPException(400, "Add some spirits (with their style) first; Claude builds cocktails from them.")
+        existing = [r["name"] for r in db.rows("SELECT name FROM cocktails")]
+        t0 = time.time()
+        try:
+            recipes = await ha.write_cocktails(types, existing, opts["ai_task_entity"], body.count)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Cocktail writing failed: %s", e)
+            raise HTTPException(502, "Claude couldn't write cocktails this time. Try again.")
+        added = []
+        with db.tx() as c:
+            for r in recipes:
+                if r["name"].strip().lower() in {e.lower() for e in existing}:
+                    continue
+                cur = c.execute(
+                    "INSERT INTO cocktails(name, description, glass, method, garnish, ingredients, special, created_at) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (r["name"].strip(), str(r.get("description", "")), str(r.get("glass", "")),
+                     str(r.get("method", "")), str(r.get("garnish", "")),
+                     json.dumps(r["ingredients"], ensure_ascii=False), 1 if r.get("special") else 0, time.time()))
+                added.append(cur.lastrowid)
+        log.info("Claude wrote %d cocktails in %.1f s", len(added), time.time() - t0)
+        hub.push_all({"type": "menu"})
+        return {"added": len(added)}
+
+
+    @app.patch("/api/cocktails/{cid}")
+    def cocktail_patch(request: Request, cid: int, body: CocktailPatch):
+        require_stock_role(require_display_or_admin(request))
+        with db.tx() as c:
+            if body.active is not None:
+                c.execute("UPDATE cocktails SET active=? WHERE id=?", (1 if body.active else 0, cid))
+            if body.name:
+                c.execute("UPDATE cocktails SET name=? WHERE id=?", (body.name.strip(), cid))
+            if body.description is not None:
+                c.execute("UPDATE cocktails SET description=? WHERE id=?", (body.description, cid))
+        hub.push_all({"type": "menu"})
+        return {"ok": True}
+
+    @app.delete("/api/cocktails/{cid}")
+    def cocktail_delete(request: Request, cid: int):
+        require_stock_role(require_display_or_admin(request))
+        with db.tx() as c:
+            c.execute("DELETE FROM cocktails WHERE id=?", (cid,))
+        hub.push_all({"type": "menu"})
+        return {"ok": True}
+
+    # ----------------------------------------------------------------- orders
+
+
+
+    def _line_name(l: LineIn) -> str:
+        if l.kind == "cocktail":
+            ck = db.row("SELECT name, active FROM cocktails WHERE id=?", (l.ref_id,))
+            if not ck or not ck["active"]:
+                raise HTTPException(409, "That cocktail isn't on the menu any more")
+            return ck["name"]
+        if l.kind == "tap":
+            t = db.row("SELECT * FROM taps WHERE id=?", (l.ref_id,))
+            if not t or not t["item_id"]:
+                raise HTTPException(409, "Nothing on tap at the moment")
+            w = db.row("SELECT producer, name FROM wines WHERE id=?", (t["item_id"],))
+            return " ".join(x for x in (w["producer"], w["name"]) if x)
+        w = db.row("SELECT * FROM wines WHERE id=?", (l.ref_id,))
+        if not w:
+            raise HTTPException(404, "No such drink")
+        if w["tier"] == "private":
+            raise HTTPException(403, "Not available")
+        return " ".join(x for x in (w["producer"], w["name"] if w["name"] != w["producer"] else "", w["vintage"]) if x)
+
+    def order_out(o: dict, detail: bool = False) -> dict:
+        lines = db.rows("SELECT * FROM order_lines WHERE order_id=? ORDER BY id", (o["id"],))
+        types = in_stock_types() if detail else set()
+        out_lines = []
+        for l in lines:
+            item = dict(l)
+            if l["mixer_id"]:
+                m = db.row("SELECT style, name FROM wines WHERE id=?", (l["mixer_id"],))
+                item["mixer"] = (m["style"] or m["name"]) if m else ""
+            if detail and l["kind"] == "cocktail":
+                ck = db.row("SELECT * FROM cocktails WHERE id=?", (l["ref_id"],))
+                if ck:
+                    item["recipe"] = cocktail_out(ck, types, with_where=True)
+            if detail and l["kind"] == "item":
+                w = db.row("SELECT w.category, w.label_image FROM wines w WHERE w.id=?", (l["ref_id"],))
+                loc = db.row("SELECT s.name AS shelf, d.name AS depot FROM bottles b JOIN shelves s ON s.id=b.shelf_id "
+                             "JOIN depots d ON d.id=s.depot_id WHERE b.wine_id=? AND b.status='in' "
+                             "ORDER BY (b.level_ml IS NULL), b.added_at LIMIT 1", (l["ref_id"],))
+                item["category"] = w["category"] if w else ""
+                item["where"] = f"{loc['depot']} · {loc['shelf']}" if loc else ""
+            out_lines.append(item)
+        return {**o, "lines": out_lines}
+
+    def _push_order(o_id: int) -> None:
+        o = db.row("SELECT * FROM orders WHERE id=?", (o_id,))
+        if not o:
+            return
+        push_service({"type": "orders"})
+        if o["display_id"]:
+            d = db.row("SELECT key FROM displays WHERE id=?", (o["display_id"],))
+            if d:
+                hub.push(d["key"], {"type": "order-status", "id": o_id, "status": o["status"]})
+
+    @app.post("/api/orders")
+    def order_create(request: Request, body: OrderIn):
+        d = require_display_or_admin(request)
+        is_guest_or_service(d)
+        if db.get_setting("bar_open", "1") != "1":
+            raise HTTPException(409, "The bar is closed")
+        if not body.lines:
+            raise HTTPException(400, "Nothing in the order")
+        named = [(l, _line_name(l)) for l in body.lines]
+        t = time.time()
+        with db.tx() as c:
+            cur = c.execute("INSERT INTO orders(guest, note, status, display_id, created_at, updated_at) "
+                            "VALUES (?,?,?,?,?,?)",
+                            (body.guest.strip(), body.note.strip(), "new", d["id"] if d else None, t, t))
+            oid = cur.lastrowid
+            for l, name in named:
+                c.execute("INSERT INTO order_lines(order_id, kind, ref_id, name, serve, mixer_id, qty) "
+                          "VALUES (?,?,?,?,?,?,?)", (oid, l.kind, l.ref_id, name, l.serve, l.mixer_id, l.qty))
+        _push_order(oid)
+        return order_out(db.row("SELECT * FROM orders WHERE id=?", (oid,)))
+
+    @app.get("/api/orders")
+    def orders_list(request: Request, scope: str = "open"):
+        d = require_display_or_admin(request)
+        if d is not None and effective_role(d) != "bar_service":
+            raise HTTPException(403, "Only the bar service screen sees the order queue")
+        if scope == "open":
+            rows = db.rows("SELECT * FROM orders WHERE status IN ('new','making','ready') ORDER BY created_at")
+        else:
+            rows = db.rows("SELECT * FROM orders ORDER BY created_at DESC LIMIT 50")
+        return {"orders": [order_out(o, detail=True) for o in rows]}
+
+    @app.get("/api/orders/mine")
+    def orders_mine(request: Request):
+        d = require_display_or_admin(request)
+        if d is None:
+            return {"orders": []}
+        rows = db.rows("SELECT * FROM orders WHERE display_id=? AND created_at > ? ORDER BY created_at DESC",
+                       (d["id"], time.time() - 6 * 3600))
+        return {"orders": [order_out(o) for o in rows]}
+
+    def _deduct(c, l: dict) -> None:
+        qty = l["qty"] or 1
+        if l["kind"] == "cocktail":
+            ck = db.row("SELECT ingredients FROM cocktails WHERE id=?", (l["ref_id"],))
+            for i in json.loads(ck["ingredients"]) if ck else []:
+                ml = i.get("ml")
+                t = str(i.get("type", "")).lower()
+                if ml and t not in ha.ALWAYS_AVAILABLE:
+                    pour(c, items_of_type(t), float(ml) * qty)
+            return
+        if l["kind"] == "tap":
+            ml = (HALF_ML if l["serve"] == "half" else PINT_ML) * qty
+            c.execute("UPDATE taps SET poured_ml = poured_ml + ? WHERE id=?", (ml, l["ref_id"]))
+            return
+        w = db.row("SELECT category FROM wines WHERE id=?", (l["ref_id"],))
+        cat = w["category"] if w else ""
+        if cat == "wine" and l["serve"] == "glass":
+            pour(c, [l["ref_id"]], GLASS_ML * qty)
+        elif cat == "spirit":
+            pour(c, [l["ref_id"]], (DOUBLE_ML if "double" in l["serve"] else SINGLE_ML) * qty)
+            if l["mixer_id"]:
+                pour(c, [l["mixer_id"]], MIXER_ML * qty)
+        else:
+            for _ in range(qty):
+                take_bottle(c, l["ref_id"])
+
+
+    @app.post("/api/orders/{oid}/lines/{lid}/made")
+    def line_made(request: Request, oid: int, lid: int):
+        d = require_display_or_admin(request)
+        if d is not None and effective_role(d) != "bar_service":
+            raise HTTPException(403, "Only the bar service screen makes drinks")
+        l = db.row("SELECT * FROM order_lines WHERE id=? AND order_id=?", (lid, oid))
+        if not l:
+            raise HTTPException(404, "No such drink in this order")
+        if l["made"]:
+            return order_out(db.row("SELECT * FROM orders WHERE id=?", (oid,)), detail=True)
+        with db.tx() as c:
+            _deduct(c, l)
+            c.execute("UPDATE order_lines SET made=1 WHERE id=?", (lid,))
+            left = c.execute("SELECT COUNT(*) FROM order_lines WHERE order_id=? AND made=0", (oid,)).fetchone()[0]
+            c.execute("UPDATE orders SET status=?, updated_at=? WHERE id=?",
+                      ("ready" if left == 0 else "making", time.time(), oid))
+        hub.push_all({"type": "menu"})
+        _push_order(oid)
+        return order_out(db.row("SELECT * FROM orders WHERE id=?", (oid,)), detail=True)
+
+    @app.post("/api/orders/{oid}/status")
+    def order_status(request: Request, oid: int, body: StatusIn):
+        d = require_display_or_admin(request)
+        if d is not None and effective_role(d) != "bar_service":
+            raise HTTPException(403, "Only the bar service screen updates orders")
+        if body.status not in ("making", "ready", "done", "cancelled"):
+            raise HTTPException(400, "Unknown status")
+        with db.tx() as c:
+            c.execute("UPDATE orders SET status=?, updated_at=? WHERE id=?", (body.status, time.time(), oid))
+        _push_order(oid)
+        return {"ok": True}

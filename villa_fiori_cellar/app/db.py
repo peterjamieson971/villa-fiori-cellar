@@ -116,7 +116,67 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
     token      TEXT PRIMARY KEY,
     expires_at REAL NOT NULL
 );
+
+-- The draught machine. Each tap has the item on it (a beer) and its keg.
+CREATE TABLE IF NOT EXISTS taps (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    item_id    INTEGER REFERENCES wines(id) ON DELETE SET NULL,
+    keg_ml     REAL NOT NULL DEFAULT 30000,
+    poured_ml  REAL NOT NULL DEFAULT 0,
+    changed_at REAL
+);
+
+-- Cocktail recipes, written by Claude from what's in stock (or by hand).
+-- ingredients: JSON list of {"type": "london dry gin", "ml": 50} or {"type": "lime", "amount": "1 wedge"}
+CREATE TABLE IF NOT EXISTS cocktails (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    glass       TEXT NOT NULL DEFAULT '',
+    method      TEXT NOT NULL DEFAULT '',
+    garnish     TEXT NOT NULL DEFAULT '',
+    ingredients TEXT NOT NULL DEFAULT '[]',
+    special     INTEGER NOT NULL DEFAULT 0,
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    guest       TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'making', 'ready', 'done', 'cancelled')),
+    display_id  INTEGER,
+    created_at  REAL NOT NULL,
+    updated_at  REAL NOT NULL
+);
+
+-- kind: item (a bottle, glass or measure of something in stock), tap, cocktail
+CREATE TABLE IF NOT EXISTS order_lines (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id  INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    kind      TEXT NOT NULL CHECK (kind IN ('item', 'tap', 'cocktail')),
+    ref_id    INTEGER NOT NULL,
+    name      TEXT NOT NULL,
+    serve     TEXT NOT NULL DEFAULT '',
+    mixer_id  INTEGER,
+    qty       INTEGER NOT NULL DEFAULT 1,
+    made      INTEGER NOT NULL DEFAULT 0
+);
 """
+
+# Columns added after the first release. SQLite has no ADD COLUMN IF NOT EXISTS.
+MIGRATIONS = [
+    ("wines", "category", "TEXT NOT NULL DEFAULT 'wine'"),   # wine, beer, spirit, mixer, soft
+    ("wines", "style", "TEXT NOT NULL DEFAULT ''"),          # e.g. London dry gin, IPA, tonic water, Prosecco
+    ("wines", "size_ml", "INTEGER"),
+    ("wines", "description", "TEXT NOT NULL DEFAULT ''"),
+    ("bottles", "level_ml", "REAL"),                          # NULL = unopened; else what's left
+]
+
+CATEGORIES = ["wine", "beer", "spirit", "mixer", "soft"]
+DEFAULT_SIZE = {"wine": 750, "beer": 330, "spirit": 700, "mixer": 1000, "soft": 330}
 
 DEFAULT_ROLES = [
     # key, name, kind, url, is_bar, sort
@@ -178,6 +238,12 @@ def init() -> None:
             )
         for k, v in DEFAULT_SETTINGS.items():
             c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?,?)", (k, v))
+        for table, col, decl in MIGRATIONS:
+            have = {r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
+            if col not in have:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+        if not c.execute("SELECT 1 FROM taps").fetchone():
+            c.execute("INSERT INTO taps(name) VALUES ('Tap')")
 
 
 def rows(sql: str, args: tuple = ()) -> list[dict[str, Any]]:

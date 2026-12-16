@@ -168,12 +168,13 @@ function page(title, ...content) {
       h("span", { class: "spacer" }),
       barSwitch()));
   } else {
+    const nav = [["Orders", () => window.Cellar.viewOrders()], ["Stock", () => viewStock()], ["Bar", () => window.Cellar.viewBar()]];
     r.append(h("header", { class: "top" },
       h("span", { class: "brand" }, "Bar service"),
       h("span", { class: "spacer" }),
-      title ? h("span", { class: "muted" }, title) : null));
+      nav.map(([l, go]) => h("button", { class: "small " + (title === l ? "primary" : "ghost"), onclick: go }, l))));
   }
-  r.append(h("main", {}, ...content));
+  r.append(h("main", { "data-view": title || "Home" }, ...content));
   window.scrollTo(0, 0);
 }
 
@@ -200,7 +201,9 @@ function viewHome() {
   page("",
     h("div", { class: "tiles" },
       tile("#/stock", "📦", "Stock in & out", "Scan bottles and shelves"),
-      tile("#/wines", "🍷", "Wines", "Everything in the cellar"),
+      tile("#/wines", "🍷", "Stock list", "Wine, beer, spirits, mixers"),
+      tile("#/orders", "🧾", "Orders", "What guests have asked for"),
+      tile("#/bar", "🍸", "Bar & cocktails", "The tap and Claude's cocktails"),
       tile("#/depots", "🗄️", "Depots & shelves", "Fridges, racks, labels"),
       tile("#/displays", "📱", "Displays", "Tablets and their roles"),
       tile("#/settings", "⚙️", "Settings", "Guest level and roles")));
@@ -297,7 +300,19 @@ function wineCard(w, extra) {
             h("div", { class: "grow" }, `${l.depot} · ${l.shelf}`), h("span", { class: "count" }, l.n))))
       : null,
     w.unplaced ? h("div", { class: "muted small", style: "margin-top:8px" }, `${w.unplaced} not on a shelf yet`) : null,
+    w.opened ? levelControl(w) : null,
     extra || null);
+}
+
+function levelControl(w) {
+  // Correct the open bottle's level by eye: quarters of the bottle.
+  const size = w.size_ml || 700;
+  const row = h("div", { class: "row", style: "margin-top:10px" }, h("span", { class: "small muted" }, `Open bottle: about ${w.opened_ml} ml left. Set:`));
+  [[1, "Full"], [0.75, "¾"], [0.5, "½"], [0.25, "¼"], [0, "Empty"]].forEach(([f, l]) => row.append(
+    h("button", { class: "small", onclick: async () => {
+      try { await api("api/bottles/level", { method: "POST", body: { wine_id: w.id, level_ml: Math.round(size * f) } }); toast("Level set"); location.hash === "#/wine/" + w.id ? viewWine(w.id) : null; }
+      catch (e) { toast(e.message, true); } } }, l)));
+  return row;
 }
 
 function pickShelfThen(title, done) {
@@ -427,26 +442,32 @@ async function shrink(file, max = 1600) {
 }
 
 const WINE_FORM = [
-  ["producer", "Producer"], ["name", "Wine"], ["vintage", "Vintage"], ["colour", "Colour"],
-  ["region", "Region"], ["country", "Country"], ["grapes", "Grapes"], ["abv", "ABV"],
-  ["drink_from", "Drink from"], ["drink_to", "Drink until"],
+  ["category", "Category"], ["style", "Style (e.g. London dry gin, IPA, tonic water)"],
+  ["producer", "Producer / brand"], ["name", "Name"], ["vintage", "Vintage or age"], ["colour", "Colour (wine)"],
+  ["region", "Region"], ["country", "Country"], ["grapes", "Grapes (wine)"], ["abv", "ABV"],
+  ["size_ml", "Bottle size (ml)"], ["drink_from", "Drink from (wine)"], ["drink_to", "Drink until (wine)"],
 ];
+const CATEGORY_NAMES = { wine: "Wine", beer: "Beer", spirit: "Spirit or liqueur", mixer: "Mixer, juice or syrup", soft: "Soft drink" };
 
 function wineFields(w) {
   const inputs = {};
   const grid = h("div", { class: "grid2" }, WINE_FORM.map(([k, l]) => {
     inputs[k] = k === "colour"
       ? h("select", {}, ["", "red", "white", "rosé", "sparkling", "sweet", "fortified"].map(c => h("option", { value: c, selected: (w[k] || "").toLowerCase() === c }, c || "—")))
-      : h("input", { value: w[k] || "" });
+      : k === "category"
+      ? h("select", {}, Object.entries(CATEGORY_NAMES).map(([v, l]) => h("option", { value: v, selected: (w.category || "wine") === v }, l)))
+      : h("input", { value: w[k] ?? "", inputmode: k === "size_ml" ? "numeric" : null });
     return h("div", {}, h("label", {}, l), inputs[k]);
   }));
   inputs.tasting_notes = h("textarea", {}, w.tasting_notes || "");
   inputs.food_pairing = h("input", { value: w.food_pairing || "" });
+  inputs.description = h("input", { value: w.description || "", placeholder: "One line for the guest menu" });
   inputs.price = h("input", { type: "number", step: "0.01", inputmode: "decimal", value: w.price ?? "" });
   inputs.tier = h("select", {}, h("option", { value: "" }, "Set from price"),
     ["house", "good", "special", "private"].map(t => h("option", { value: t, selected: w.tier === t }, t[0].toUpperCase() + t.slice(1))));
   inputs.barcode = h("input", { value: w.barcode || "" });
   const el = h("div", { class: "stack" }, grid,
+    h("div", {}, h("label", {}, "Menu line"), inputs.description),
     h("div", {}, h("label", {}, "Tasting notes"), inputs.tasting_notes),
     h("div", {}, h("label", {}, "Food"), inputs.food_pairing),
     h("div", { class: "grid2" },
@@ -465,6 +486,7 @@ function wineFields(w) {
     const out = {};
     for (const [k, inp] of Object.entries(inputs)) out[k] = inp.value.trim();
     out.price = out.price === "" ? null : parseFloat(out.price);
+    out.size_ml = out.size_ml === "" ? null : parseInt(out.size_ml, 10);
     if (!out.tier) delete out.tier;
     return out;
   };
@@ -503,7 +525,7 @@ function wineForm(w, labelImage, opts = {}) {
   if (opts.enrich) {
     enrichNote.textContent = "Claude is adding grapes, tasting notes and the drinking window…";
     const f = fields.read();
-    api("api/enrich", { method: "POST", body: { producer: f.producer, name: f.name, vintage: f.vintage, region: f.region, country: f.country } })
+    api("api/enrich", { method: "POST", body: { producer: f.producer, name: f.name, vintage: f.vintage, region: f.region, country: f.country, style: f.style, category: f.category } })
       .then(r => {
         const added = fields.fill(r.fields);
         enrichNote.textContent = added.length ? "✓ Tasting notes and details added. Check them before saving." : "";
@@ -549,19 +571,28 @@ async function viewWines() {
   const q = h("input", { placeholder: "Search producer, wine, region, grape…", value: sessionStorage.getItem("cellar_q") || "" });
   const onlyIn = h("input", { type: "checkbox", checked: sessionStorage.getItem("cellar_in") !== "0" });
   const list = h("div", { class: "list" }, h("div", { class: "spinner" }));
-  page("Wines",
+  let cat = sessionStorage.getItem("cellar_cat") || "";
+  const catRow = h("div", { class: "row", style: "margin-bottom:12px" });
+  const drawCats = () => {
+    catRow.innerHTML = "";
+    [["", "All"], ["wine", "Wine"], ["beer", "Beer"], ["spirit", "Spirits"], ["mixer", "Mixers"], ["soft", "Soft"]].forEach(([v, l]) =>
+      catRow.append(h("button", { class: "small " + (cat === v ? "primary" : ""), onclick: () => { cat = v; sessionStorage.setItem("cellar_cat", v); drawCats(); load(); } }, l)));
+  };
+  drawCats();
+  page("Stock list", catRow,
     h("div", { class: "row", style: "margin-bottom:12px" }, h("div", { style: "flex:1;min-width:220px" }, q),
       h("label", { class: "row", style: "margin:0;color:var(--text)" }, h("span", { class: "switch" }, onlyIn, h("span")), "In stock only")),
     list);
   const load = async () => {
     sessionStorage.setItem("cellar_q", q.value);
     sessionStorage.setItem("cellar_in", onlyIn.checked ? "1" : "0");
-    const { wines } = await api(`api/wines?q=${encodeURIComponent(q.value)}&stock=${onlyIn.checked ? "in" : "any"}`);
+    const { wines } = await api(`api/wines?q=${encodeURIComponent(q.value)}&stock=${onlyIn.checked ? "in" : "any"}&category=${cat}`);
     list.innerHTML = "";
-    if (!wines.length) list.append(h("div", { class: "muted" }, "No wines yet. Use Stock in & out to add the first bottle."));
+    if (!wines.length) list.append(h("div", { class: "muted" }, "Nothing here yet. Use Stock in & out to scan the first bottle."));
     wines.forEach(w => list.append(h("a", { class: "item", href: "#/wine/" + w.id },
       h("div", { class: "grow" }, h("div", { class: "title" }, wineTitle(w)),
-        h("div", { class: "sub" }, [w.region, w.tier !== "house" ? w.tier : ""].filter(Boolean).join(" · "))),
+        h("div", { class: "sub" }, [CATEGORY_NAMES[w.category] || "", w.style || w.region, w.tier !== "house" ? w.tier : "",
+          w.opened ? `open bottle ~${w.opened_ml} ml left` : ""].filter(Boolean).join(" · "))),
       colourPill(w.colour), h("span", { class: "count" }, w.in_stock))));
   };
   let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 250); });
@@ -807,29 +838,6 @@ async function viewSettings() {
   onScan(handleScanFromAnywhere);
 }
 
-/* ------------------------------------------------------------------ guest menu (display role) */
-
-async function renderMenu() {
-  const r = root();
-  let data;
-  try { data = await api("api/menu"); } catch (e) { r.innerHTML = ""; r.append(h("div", { class: "closed" }, "The wine list is resting.")); return; }
-  r.innerHTML = "";
-  const groups = {};
-  data.wines.forEach(w => { (groups[w.colour || "other"] = groups[w.colour || "other"] || []).push(w); });
-  const order = ["sparkling", "white", "rosé", "red", "sweet", "fortified", "other"];
-  r.append(h("main", {},
-    h("div", { class: "menu-head" }, h("h1", {}, "The Villa Fiori Cellar"), h("div", { class: "muted" }, "Ask and we'll bring it over")),
-    data.wines.length ? order.filter(k => groups[k]).map(k => [
-      h("div", { class: "menu-sec" }, k === "other" ? "More" : k),
-      groups[k].map(w => h("div", { class: "wine-card" },
-        h("div", { class: "t" }, wineTitle(w)),
-        h("div", { class: "r" }, [w.region, w.country, w.grapes].filter(Boolean).join(" · ")),
-        w.tasting_notes ? h("div", { class: "n" }, w.tasting_notes) : null,
-        w.food_pairing ? h("div", { class: "muted small", style: "margin-top:6px" }, "With: " + w.food_pairing) : null,
-        w.ready === false ? h("div", { class: "muted small", style: "margin-top:6px" }, `Best from ${w.drink_from}`) : null)),
-    ]) : h("div", { class: "closed" }, "The wine list is being prepared.")));
-}
-
 /* ------------------------------------------------------------------ router (admin) */
 
 async function route() {
@@ -846,8 +854,10 @@ async function route() {
     if (view === "depot") return await viewDepot(arg);
     if (view === "displays") return await viewDisplays();
     if (view === "settings") return await viewSettings();
+    if (view === "orders") return await window.Cellar.viewOrders();
+    if (view === "bar") return await window.Cellar.viewBar();
     viewHome();
   } catch (e) { toast(e.message, true); }
 }
 
-window.Cellar = { C, api, h, toast, route, viewStock, renderMenu, onScan };
+window.Cellar = { C, api, h, toast, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper };
