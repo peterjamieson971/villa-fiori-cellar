@@ -123,3 +123,6 @@
 
 ## 0.1.30
 - Kitchen tablet: Stock in & out (and choosing a shelf) has Scan with the camera. Take a photo of a barcode or shelf label and it is read on the tablet (ZXing, Apache 2.0, loaded only when needed), then works exactly like a scan on the handheld. The handheld keeps its side-button scanner.
+
+## 0.1.31
+- Live camera scanning: where the page is allowed the camera (https, or the Chrome flag for this address), Scan with the camera opens a viewfinder that spots the barcode by itself, beeps and carries on. Torch button where the camera has one. Elsewhere it falls back to taking a photo.

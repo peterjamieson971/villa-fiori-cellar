@@ -185,3 +185,10 @@ body:has(.gm-basket) #app-version { display: none; }
 
 .cam-btn { min-height: 58px; padding: 0 26px; font-size: 18px; gap: 10px; }
 .cam-wrap { display: inline-flex; }
+
+.live-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 20px; }
+.live-frame { position: relative; width: min(92vw, 900px); aspect-ratio: 16 / 10; border-radius: 26px; overflow: hidden; background: #000; }
+.live-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.live-guide { position: absolute; left: 12%; right: 12%; top: 30%; bottom: 30%; border: 3px solid rgba(255,179,64,.95); border-radius: 18px; box-shadow: 0 0 0 9999px rgba(0,0,0,.35); }
+.live-overlay.hit .live-guide { border-color: #30d158; }
+.live-status { color: #fff; font-size: 19px; font-weight: 600; }

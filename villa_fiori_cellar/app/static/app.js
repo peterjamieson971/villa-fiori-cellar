@@ -359,10 +359,111 @@ async function readBarcode(file) {
   return null;
 }
 
-// A big "Scan with the camera" button that hands what it reads to whoever is listening for scans.
+/* Live camera: point it at a barcode and it beeps and carries on, no button to press. Browsers only allow
+   live camera video on a secure page (https, or a Chrome flag for this address), so this is used whenever
+   it's allowed and the photo button otherwise. Uses the built-in BarcodeDetector where there is one
+   (Chrome on Android), ZXing on video frames where not. */
+const liveCameraOK = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+
+function beep() {
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)();
+    const o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = 1760; o.type = "square";
+    g.gain.setValueAtTime(0.0001, a.currentTime); g.gain.exponentialRampToValueAtTime(0.18, a.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.12);
+    o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.13);
+    setTimeout(() => a.close(), 300);
+  } catch (_) { /* no sound */ }
+  if (navigator.vibrate) navigator.vibrate(40);
+}
+
+async function liveScan(title = "Point the camera at a barcode") {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+  } catch (e) {
+    toast(e.name === "NotAllowedError" ? "The camera is blocked for this page. Allow it in the browser's site settings." : "Couldn't start the camera.", true);
+    return null;
+  }
+  const video = h("video", { playsinline: true, muted: true, autoplay: true, class: "live-video" });
+  video.srcObject = stream;
+  const status = h("div", { class: "live-status" }, title);
+  const track = stream.getVideoTracks()[0];
+  let torchOn = false;
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  const torch = caps.torch ? h("button", { class: "small", onclick: async () => {
+    torchOn = !torchOn; try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (_) {} torch.textContent = torchOn ? "Light off" : "Light on";
+  } }, "Light on") : null;
+  let done = false, timer = null;
+  return new Promise(resolve => {
+    const finish = code => {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      stream.getTracks().forEach(t => t.stop());
+      ov.remove();
+      resolve(code);
+    };
+    const ov = h("div", { class: "live-overlay" },
+      h("div", { class: "live-frame" }, video, h("div", { class: "live-guide" })),
+      status,
+      h("div", { class: "row", style: "justify-content:center;gap:10px" }, torch,
+        h("button", { class: "small", onclick: () => finish(null) }, "Cancel")));
+    document.body.append(ov);
+    let detector = null;
+    if ("BarcodeDetector" in window) {
+      try { detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "qr_code"] }); } catch (_) { detector = null; }
+    }
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    let reader = null;
+    const tick = async () => {
+      if (done) return;
+      if (video.readyState >= 2) {
+        try {
+          let code = null;
+          if (detector) {
+            const found = await detector.detect(video);
+            if (found.length) code = found[0].rawValue;
+          } else {
+            if (!reader) {
+              await loadZXing();
+              const Z = window.ZXing, hints = new Map();
+              hints.set(Z.DecodeHintType.TRY_HARDER, true);
+              hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A,
+                Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.ITF, Z.BarcodeFormat.QR_CODE]);
+              reader = new Z.MultiFormatReader(); reader.setHints(hints);
+            }
+            const Z = window.ZXing;
+            const k = Math.min(1, 1000 / video.videoWidth);
+            canvas.width = Math.round(video.videoWidth * k); canvas.height = Math.round(video.videoHeight * k);
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            try { code = reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)))).getText(); }
+            catch (_) { code = null; }
+          }
+          if (code) { beep(); status.textContent = "Got it"; ov.classList.add("hit"); setTimeout(() => finish(code.trim()), 250); return; }
+        } catch (_) { /* keep looking */ }
+      }
+      timer = setTimeout(tick, detector ? 120 : 220);
+    };
+    video.addEventListener("loadeddata", tick, { once: true });
+  });
+}
+
+// A big "Scan with the camera" button that hands what it reads to whoever is listening for scans:
+// a live viewfinder that beeps when it sees a barcode where the page allows it, a photo otherwise.
 function cameraButton(label = "Scan with the camera") {
   const file = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
-  const btn = h("button", { class: "primary cam-btn", onclick: () => { file.value = ""; file.click(); } });
+  const btn = h("button", { class: "primary cam-btn", onclick: async () => {
+    if (liveCameraOK()) {
+      const handler = scanHandler;
+      const code = await liveScan();
+      if (code && handler) handler(code);
+      return;
+    }
+    file.value = ""; file.click();
+  } });
   const setLabel = t => { btn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>'; btn.append(t); };
   setLabel(label);
   file.addEventListener("change", async () => {
@@ -401,7 +502,7 @@ function viewStock() {
     context,
     h("div", { class: "scanbox live" }, h("div", { class: "big" }, prompt),
       h("div", { class: "muted small", style: "margin:6px 0 16px" },
-        C.mode === "admin" ? "Take a photo of the barcode or shelf label. A plug-in scanner works too." : "Press the scan button on the side of the handheld"),
+        C.mode === "admin" ? (liveCameraOK() ? "Point the camera at the barcode or shelf label: it beeps when it has it." : "Take a photo of the barcode or shelf label. A plug-in scanner works too.") : "Press the scan button on the side of the handheld"),
       cameraButton()),
     h("div", { class: "stack", style: "margin-top:14px" }, manual, photoBtn),
     h("div", { id: "stock-result", style: "margin-top:16px" }));
@@ -1222,7 +1323,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.30";
+const APP_VERSION = "0.1.31";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
