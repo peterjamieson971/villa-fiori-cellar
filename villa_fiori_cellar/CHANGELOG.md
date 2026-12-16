@@ -167,3 +167,6 @@
 
 ## 0.1.41
 - Picture search is far more dependable for bottled and canned drinks: it looks the barcode up on Open Food Facts first (an exact match, in a second or two), then Claude's web search, then Open Food Facts by brand and name, then Wikipedia for cocktails, slushies and plain things like water or tonic. If Claude's search fails or is switched off, the open sources still run.
+
+## 0.1.42
+- Picture search fixes after "Water" found nothing: Wikipedia was refusing us (it now gets a proper User-Agent with a contact address), Open Food Facts' old search was switched off (now its new search service, then the product record for the photo), and a last resort of Wikimedia Commons' freely licensed photos ("Water bottle", "Mojito"). An unbranded water or tonic gets a generic picture rather than someone's branded bottle.

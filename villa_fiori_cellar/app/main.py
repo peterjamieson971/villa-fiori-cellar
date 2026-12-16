@@ -1400,16 +1400,26 @@ async def web_picture(fields: dict) -> dict:
         if name:
             return {"image": name, "source": page or url}
     # 3. Open Food Facts by name: most bottled and canned drinks are there, and its photos download.
-    if body.category not in ("cocktail", "slushy"):
+    # (Not for a plain "Water" or "Tonic" with no brand: that would put someone's branded bottle on it.)
+    if body.category not in ("cocktail", "slushy") and (body.producer or body.category not in ("soft", "mixer")):
         url, page = await _off_by_name(body.producer, body.name, body.category)
         if url:
             name = await _save_picture(url, page)
             if name:
                 return {"image": name, "source": "Open Food Facts"}
-    # 4. Wikipedia's photo of the drink, which can always be downloaded: cocktails, slushies, and plain
-    #    things like water, tonic or cola.
+    # 4. Wikipedia's photo of the drink: cocktails, slushies, and plain things like water, tonic or cola.
     if body.category in ("cocktail", "slushy", "soft", "mixer"):
-        url, page = await _wikipedia_picture(body.name or body.producer)
+        url, page = await _wikipedia_picture(body.name or body.producer, body.category)
+        if url:
+            name = await _save_picture(url, page)
+            if name:
+                return {"image": name, "source": page}
+    # 5. Wikimedia Commons: a freely licensed photo of anything, e.g. "Water bottle", "Mojito".
+    what = " ".join(x for x in (body.producer, body.name if body.name != body.producer else "") if x).strip()
+    for q in ([f"{what} cocktail", what] if body.category in ("cocktail", "slushy")
+              else [f"{what} bottle", f"{what} can", what] if body.category in ("beer", "cider", "soft", "mixer")
+              else [f"{what} bottle", what]):
+        url, page = await _commons_picture(q)
         if url:
             name = await _save_picture(url, page)
             if name:
@@ -1423,7 +1433,9 @@ async def web_picture(fields: dict) -> dict:
     raise HTTPException(404, "No good picture of this turned up online. Try again, or upload your own.")
 
 
-OFF_UA = {"User-Agent": "StaggerInnCellar/1.0 (home bar stock app; Home Assistant add-on)"}
+# Wikimedia and Open Food Facts refuse requests whose User-Agent doesn't say who's asking and how to reach them.
+APP_UA = "StaggerInnCellar/1.0 (+https://github.com/peterjamieson971/villa-fiori-cellar; home bar Home Assistant add-on)"
+OFF_UA = {"User-Agent": APP_UA}
 
 
 def _off_image(p: dict) -> str:
@@ -1458,23 +1470,56 @@ async def _off_by_name(producer: str, name: str, category: str) -> tuple[str, st
     q = " ".join(dict.fromkeys((producer + " " + name).split())).strip()
     if not q:
         return "", ""
+    prods: list = []
     try:
         async with httpx.AsyncClient(timeout=12, headers=OFF_UA) as client:
-            r = await client.get("https://world.openfoodfacts.org/cgi/search.pl", params={
-                "search_terms": q, "search_simple": 1, "action": "process", "json": 1, "page_size": 20,
-                "sort_by": "unique_scans_n", "fields": "code,product_name,brands,image_front_url,image_url"})
-        prods = r.json().get("products", []) if r.status_code == 200 else []
-        for p in prods:
-            u = _off_image(p)
-            if not u:
-                continue
-            title = _fold(f"{p.get('brands', '')} {p.get('product_name', '')}")   # letters only, so "in" works
-            if not words or any(w in title for w in words):
-                log.info("Open Food Facts search %r: %s %s", q, p.get("brands"), p.get("product_name"))
-                return u, f"https://world.openfoodfacts.org/product/{p.get('code', '')}"
+            r = await client.get("https://search.openfoodfacts.org/search", params={
+                "q": q, "page_size": 20, "langs": "en", "fields": "code,product_name,brands,unique_scans_n"})
+            if r.status_code == 200:
+                prods = r.json().get("hits", [])
+            else:
+                log.info("Open Food Facts search service: HTTP %s", r.status_code)
+            prods.sort(key=lambda p: -(p.get("unique_scans_n") or 0))
+            for p in prods:
+                title = _fold(f"{p.get('brands', '')} {p.get('product_name', '')}")
+                if words and not any(w in title for w in words):
+                    continue
+                code = str(p.get("code") or "")
+                if not code:
+                    continue
+                url, page = await _off_by_barcode(code)
+                if url:
+                    log.info("Open Food Facts search %r: %s %s", q, p.get("brands"), p.get("product_name"))
+                    return url, page
         log.info("Open Food Facts search %r: nothing with a picture (%d results)", q, len(prods))
     except Exception as e:  # noqa: BLE001
         log.info("Open Food Facts search failed: %s", e)
+    return "", ""
+
+
+async def _commons_picture(query: str) -> tuple[str, str]:
+    """A freely licensed photo from Wikimedia Commons, e.g. "water bottle" or "glass of mojito"."""
+    if ha.MOCK or not query.strip():
+        return "", ""
+    want = {_fold(w) for w in query.split() if len(_fold(w)) > 3}
+    try:
+        async with httpx.AsyncClient(timeout=12, headers={"User-Agent": APP_UA}) as client:
+            r = await client.get("https://commons.wikimedia.org/w/api.php", params={
+                "action": "query", "format": "json", "generator": "search", "gsrnamespace": 6,
+                "gsrsearch": f"{query} filetype:bitmap", "gsrlimit": 12, "prop": "imageinfo",
+                "iiprop": "url|mime|size", "iiurlwidth": 1200})
+            pages = sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
+        for p in pages:
+            info = (p.get("imageinfo") or [{}])[0]
+            if info.get("mime") not in ("image/jpeg", "image/png") or min(info.get("width", 0), info.get("height", 0)) < 300:
+                continue
+            title = {_fold(w) for w in p.get("title", "").replace("_", " ").replace(".", " ").split()}
+            if want and not want & title:
+                continue
+            return info.get("thumburl") or info.get("url", ""), info.get("descriptionurl", "")
+        log.info("Wikimedia Commons %r: nothing suitable (%d results)", query, len(pages))
+    except Exception as e:  # noqa: BLE001
+        log.info("Wikimedia Commons search failed for %r: %s", query, e)
     return "", ""
 
 
@@ -1484,7 +1529,9 @@ async def _save_picture(url: str, page: str = "") -> str:
     origin = "{0.scheme}://{0.netloc}/".format(urlsplit(page or url))
     headers = {"Accept": "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8", "Referer": page or origin}
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers=BROWSER_HEADERS) as client:
+        host = urlsplit(url).netloc
+        ua = {"User-Agent": APP_UA} if host.endswith(("wikimedia.org", "wikipedia.org", "openfoodfacts.org")) else {}
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers={**BROWSER_HEADERS, **ua}) as client:
             r = await client.get(url, headers=headers)
             if r.status_code in (401, 403) and page:
                 r = await client.get(url, headers={**headers, "Referer": origin})   # some sites only check the site
@@ -1512,7 +1559,7 @@ def _fold(w: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", w.lower()) if c.isalnum())
 
 
-async def _wikipedia_picture(name: str) -> tuple[str, str]:
+async def _wikipedia_picture(name: str, kind: str = "cocktail") -> tuple[str, str]:
     """The lead photo of the Wikipedia article for a drink (Daiquiri, Piña colada…). Tries the name as given,
     then without words like Frozen or Slushy."""
     import re
@@ -1521,16 +1568,18 @@ async def _wikipedia_picture(name: str) -> tuple[str, str]:
     plain = re.sub(r"\b(frozen|slushy|slushie|slush|house|our|the)\b", " ", name, flags=re.I)
     plain = re.sub(r"\s+", " ", plain).strip()
     tries = [name] + ([plain] if plain and plain.lower() != name.lower() else [])
-    if plain:
+    drink = kind in ("cocktail", "slushy")
+    if not drink:
+        tries = [f"Bottled {name}", name]     # "Bottled water" has a photo of bottles; "Water" has a raindrop
+    if plain and drink:
         words = plain.split()
         if len(words) > 1:
             tries.append(words[-1])      # "Strawberry Daiquiri" → "Daiquiri"
-    ua = {"User-Agent": "StaggerInnCellar/1.0 (home bar app; Home Assistant add-on)"}
     try:
-        async with httpx.AsyncClient(timeout=10, headers=ua) as client:
+        async with httpx.AsyncClient(timeout=10, headers={"User-Agent": APP_UA}) as client:
             for q in tries:
                 r = await client.get("https://en.wikipedia.org/w/api.php", params={
-                    "action": "query", "format": "json", "generator": "search", "gsrsearch": q + " cocktail OR drink",
+                    "action": "query", "format": "json", "generator": "search", "gsrsearch": q + " cocktail OR drink" if drink else q,
                     "gsrlimit": 3, "prop": "pageimages", "piprop": "thumbnail|name", "pithumbsize": 1200})
                 pages = sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
                 want = {_fold(w) for w in q.split() if len(w) > 3}
