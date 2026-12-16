@@ -195,3 +195,6 @@
 
 ## 0.1.49
 - Always-available drinks (colas, coffee, tea, water) show in the stock list with "In stock only" on, marked "Always" instead of a count, and in the handheld's Pour search.
+
+## 0.1.50
+- "Take an order" on the kitchen screen's home: the guest menu with everything on it, Private included, for orders given out loud. Pick drinks and choices as guests do, say who it's for, and it goes to the bar's queue marked "Kitchen". Works with the bar closed too. "Back to the kitchen app" returns home.

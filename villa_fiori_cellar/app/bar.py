@@ -666,7 +666,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
     def order_create(request: Request, body: OrderIn):
         d = require_display_or_admin(request)
         is_guest_or_service(d)
-        if db.get_setting("bar_open", "1") != "1":
+        if db.get_setting("bar_open", "1") != "1" and d is not None:     # the kitchen till takes orders anyway
             raise HTTPException(409, "The bar is closed")
         if not body.lines:
             raise HTTPException(400, "Nothing in the order")

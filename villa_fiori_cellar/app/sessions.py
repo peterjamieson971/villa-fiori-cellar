@@ -86,7 +86,7 @@ def via_of(o: dict, phone_ids: Optional[set] = None, names: Optional[dict] = Non
     if o.get("source") == "bar":
         return "Handheld"
     if not o.get("display_id"):
-        return "Admin"
+        return "Kitchen"
     d = db.row("SELECT name, phone FROM displays WHERE id=?", (o["display_id"],))
     if not d:
         return "A screen"

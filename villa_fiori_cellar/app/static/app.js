@@ -379,6 +379,7 @@ const TILE_ICONS = {
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
   levels: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
   orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  till: '<rect x="3" y="10" width="18" height="10" rx="2"/><path d="M7 10V5h10v5"/><path d="M8 14h2M12 14h2M16 14h0M8 17h8"/>',
   bar: '<path d="M5 4h14l-7 8z"/><path d="M12 12v7M8 20h8"/>',
   depots: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16"/>',
   displays: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
@@ -402,6 +403,7 @@ function viewHome() {
     h("div", { class: "adm-hero" }, status, h("div", { class: "adm-stats" }, sOrders.a, sGuests.a, sDrinks.a, sCheck.a)),
     h("div", { class: "adm-sec" }, "Behind the bar"),
     h("div", { class: "tiles" },
+      tile("#/till", "till", "#ffb340", "Take an order", "For orders given out loud"),
       tile("#/orders", "orders", "#ff9f0a", "Orders", "Queue, guests and tonight"),
       tile("#/bar", "bar", "#d94a64", "Bar & cocktails", "PerfectDraft, slushy, cocktails"),
       tile("#/levels", "levels", "#30d158", "Levels", "What's open, what's low"),
@@ -1791,6 +1793,7 @@ async function route() {
   const hsh = location.hash || "#/";
   const [, view, arg] = hsh.match(/^#\/([^/]*)\/?(.*)$/) || [];
   onScan(handleScanFromAnywhere);
+  if (view !== "till") { document.documentElement.classList.remove("till-on"); if (window.Cellar.leaveTill) window.Cellar.leaveTill(); }
   try {
     if (C.mode === "display") { viewStock(); return; }
     if (!view) return viewHome();
@@ -1804,13 +1807,14 @@ async function route() {
     if (view === "orders") return await window.Cellar.viewOrders();
     if (view === "levels") return await window.Cellar.viewLevels();
     if (view === "bar") return await window.Cellar.viewBar();
+    if (view === "till") { document.documentElement.classList.add("till-on"); return await window.Cellar.renderTill(root()); }
     viewHome();
   } catch (e) { toast(e.message, true); }
 }
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.49";
+const APP_VERSION = "0.1.50";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

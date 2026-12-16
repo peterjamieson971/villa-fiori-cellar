@@ -112,7 +112,7 @@
     root.innerHTML = "";
     document.querySelectorAll(".sg-dock").forEach(e => e.remove());
     const d = state.data;
-    if (!d.bar_open) { root.append(closedScreen()); return; }
+    if (!d.bar_open && !state.till) { root.append(closedScreen()); return; }
     if (C.phone && !localStorage.getItem("stagger_name") && !localStorage.getItem("stagger_name_skip")) { root.append(welcome()); return; }
 
     const cats = CATS.filter(([k]) => state.items.some(i => i.cat === k));
@@ -125,7 +125,12 @@
 
     // Header
     const name = myName();
-    main.append(h("div", { class: "sg-head" },
+    main.append(state.till
+      ? h("div", { class: "sg-head" },
+          h("button", { class: "sg-round g-glass till-back", "aria-label": "Back", onclick: () => { state.till = false; location.hash = "#/"; } }, "‹"),
+          h("div", { class: "grow" }, h("div", { class: "sg-eyebrow" }, "Ordering for guests · everything, Private included" + (d.bar_open ? "" : " · bar closed")),
+            h("h1", { class: "sg-title" }, "Take an order")))
+      : h("div", { class: "sg-head" },
       h("div", { class: "grow" }, h("div", { class: "sg-eyebrow" }, greeting() + (name ? ", " + name : "")), h("h1", { class: "sg-title" }, BAR_NAME)),
       C.phone ? null : html(h("button", { class: "sg-round g-glass", "aria-label": "Order from your phone", onclick: phoneSheet }), I.phone),
       mineButton("sg-round g-glass")));
@@ -243,13 +248,16 @@
 
   function sideBar(cats) {
     if (C.phone) return null;
+    const till = state.till;
     const side = h("nav", { class: "sg-side g-sheet" },
-      h("div", { class: "eb" }, greeting()), h("div", { class: "ttl" }, BAR_NAME),
+      till ? h("button", { class: "phone g-card till-home", onclick: () => { state.till = false; location.hash = "#/"; } }, "‹  Back to the kitchen app") : null,
+      h("div", { class: "eb" }, till ? "Ordering for guests" : greeting()), h("div", { class: "ttl" }, till ? "Take an order" : BAR_NAME),
+      till ? h("div", { class: "eb", style: "margin:-4px 0 10px;text-transform:none;letter-spacing:0" }, "Everything, Private included" + (state.data && !state.data.bar_open ? " · bar closed" : "")) : null,
       cats.map(([k, l]) => h("button", { class: "cat" + (state.cat === k ? " on" : ""), "data-cat": k,
         onclick: () => { state.cat = k; state.q = ""; const i = document.querySelector(".sg-search input"); if (i) i.value = ""; state.drawBody(); } }, l)),
       h("div", { class: "grow" }),
-      mineButton("mine g-card", true),
-      h("button", { class: "phone g-card", onclick: phoneSheet },
+      till ? null : mineButton("mine g-card", true),
+      till ? null : h("button", { class: "phone g-card", onclick: phoneSheet },
         h("img", { src: "api/qr/wifi.svg", alt: "" }),
         h("span", { class: "x" }, h("b", {}, "Order from your phone"), h("br"), "Scan to join the Wi-Fi and open the menu")));
     return side;
@@ -412,16 +420,16 @@
     const redraw = () => { renderOrder(); if (!inPanel) { if (!state.basket.length) close(); else drawOrderInto(box, false, close); } };
     const recent = JSON.parse(localStorage.getItem("cellar_guest_names") || "[]");
     const phoneName = myName();
-    const nameIn = h("input", { placeholder: "Your name", value: inPanel ? (box.dataset.name || "") : (phoneName || sessionStorage.getItem("cellar_guest") || ""),
+    const nameIn = h("input", { placeholder: state.till ? "Who's it for?" : "Your name", value: inPanel ? (box.dataset.name || "") : (phoneName || sessionStorage.getItem("cellar_guest") || ""),
       autocomplete: "off", autocapitalize: "words", enterkeyhint: "done", "aria-label": "Your name" });
     nameIn.addEventListener("input", () => { box.dataset.name = nameIn.value; });
     const noteIn = h("input", { placeholder: "Less ice, no garnish…", value: state.note, "aria-label": "Note for the bar" });
     noteIn.addEventListener("input", () => { state.note = noteIn.value; });
     const n = count();
-    const send = h("button", { class: "sg-cta g-amber", style: "flex:none;width:100%", disabled: !n }, n ? `Send ${drinks(n)} to the bar` : "Choose a drink");
+    const send = h("button", { class: "sg-cta g-amber", style: "flex:none;width:100%", disabled: !n }, n ? `Send ${drinks(n)} to the bar` : (state.till ? "Tap drinks to add them" : "Choose a drink"));
     send.addEventListener("click", async () => {
       const who = nameIn.value.trim();
-      if (!who) { nameIn.focus(); toast("Add your name so we know who it's for", true); return; }
+      if (!who) { nameIn.focus(); toast(state.till ? "Add who it's for" : "Add your name so we know who it's for", true); return; }
       send.disabled = true; send.textContent = "Sending…";
       try {
         const o = await api("api/orders", { method: "POST", body: { guest: who, note: state.note.trim(),
@@ -432,6 +440,7 @@
         state.basket = []; state.note = ""; box.dataset.name = "";
         if (close) close();
         renderOrder();
+        if (state.till) { toast(`Sent to the bar for ${who}`); return; }
         await refreshMine();
         track(o.id, o);
       } catch (e) { toast(e.message, true); send.disabled = false; send.textContent = `Send ${drinks(count())} to the bar`; }
@@ -456,7 +465,7 @@
       if (!C.phone && recent.length) scroll.append(h("div", { class: "sg-recent" }, recent.map(r => h("button", { onclick: () => { nameIn.value = r; box.dataset.name = r; } }, r))));
       scroll.append(h("label", { class: "sg-field col g-card" }, h("span", { class: "k" }, "Note for the bar"), noteIn));
     }
-    if (!inPanel) scroll.append(h("div", { class: "sg-meta", style: "text-align:center;line-height:1.4" }, "We'll bring it over when it's ready.", h("br"), "You can watch it being made here."));
+    if (!inPanel && !state.till) scroll.append(h("div", { class: "sg-meta", style: "text-align:center;line-height:1.4" }, "We'll bring it over when it's ready.", h("br"), "You can watch it being made here."));
     box.append(scroll, send);
   }
 
@@ -632,6 +641,16 @@
     render();
     refreshMine();
   };
+  // The till on the kitchen screen: the guest menu with everything on it, Private included, for orders
+  // given out loud. It sends to the bar's queue like any other order.
+  window.Cellar.renderTill = async function (rootEl) {
+    state.till = true;
+    state.root = rootEl;
+    try { await load(); } catch (e) { toast(e.message, true); return; }
+    state.basket = state.basket.filter(l => state.items.some(i => i.kind === l.kind && i.ref === l.ref_id));
+    render();
+  };
+  window.Cellar.leaveTill = () => { state.till = false; };
   window.Cellar.menuEvent = async function (msg) {
     if (msg.type === "order-status") {
       await refreshMine();

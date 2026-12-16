@@ -632,3 +632,10 @@ _nb = [w["name"] for w in c.get("api/wines?nobarcode=1", headers=A).json()["wine
 check("Diet Coke" in _nb and "Tea" not in _nb, f"items without a barcode offered for linking: {_nb[:6]}")
 _inl = [w["name"] for w in c.get("api/wines?stock=in&category=soft", headers=A).json()["wines"]]
 check("Diet Coke" in _inl and "Tea" in _inl, "always-available drinks show in the stock list's in-stock view")
+
+# ---- the till: admin orders anything, Private included, marked Till
+_pw = c.post("api/wines", headers=A, json={"producer": "Till Test", "name": "Private Red", "colour": "red", "tier": "private"}).json()
+c.post("api/bottles", headers=A, json={"wine_id": _pw["id"], "count": 1})
+check(any(w["id"] == _pw["id"] for w in c.get("api/menu", headers=A).json()["wine"]), "till menu has Private wine")
+_o = c.post("api/orders", headers=A, json={"guest": "Mum", "lines": [{"kind": "item", "ref_id": _pw["id"], "qty": 1, "serve": "glass"}]})
+check(_o.status_code == 200 and _o.json().get("via") == "Kitchen", f"till order placed, via {_o.json().get('via') if _o.status_code == 200 else _o.status_code}")

@@ -83,11 +83,11 @@ html.adm .adm-title .eb { font-size: 15px; font-weight: 600; color: var(--muted)
 html.adm .adm-title h1 { margin: 2px 0 0; }
 
 /* ---------------------------------------------------------------- controls */
-html.adm button, html.adm .btn {
+html.adm button:not(:is(.sg, .sg-sheet-bg) button), html.adm .btn {
   border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.12); color: #fff;
   -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); min-height: var(--tap); padding: 0 20px; font-weight: 600;
 }
-html.adm button:active, html.adm .btn:active { background: rgba(255, 255, 255, 0.2); }
+html.adm button:not(:is(.sg, .sg-sheet-bg) button):active, html.adm .btn:active { background: rgba(255, 255, 255, 0.2); }
 html.adm button.primary, html.adm .btn.primary, html.adm button.gold { background: var(--gold); border-color: var(--gold); color: #1d1208; font-weight: 700; }
 html.adm button.ghost { background: transparent; border-color: transparent; color: var(--gold); }
 html.adm button.danger { color: var(--red); border-color: rgba(255, 105, 97, 0.35); background: rgba(255, 69, 58, 0.1); }
@@ -170,3 +170,8 @@ html.adm .tile .big { font-size: 19px; font-weight: 700; }
   html.adm .print-sheet, html.adm .print-sheet * { color: #000 !important; }
   html.adm .print-sheet .lab { background: #fff !important; }
 }
+
+/* The till: the guest menu inside the kitchen app */
+html.adm.till-on .sg { position: fixed; inset: 0; z-index: 20; }
+html.adm .till-back { font-size: 28px; line-height: 1; margin-right: 12px; }
+html.adm .till-home { justify-content: flex-start; font-weight: 600; margin-bottom: 14px; min-height: 48px; }
