@@ -398,7 +398,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 mixers.append({"id": w["id"], "name": w["style"] or w["name"], "brand": w["producer"]})
             elif w["category"] in groups:
                 groups[w["category"]].append(item)
-                if w["category"] == "soft" and w["also_mixer"] and w["n"] > 0:
+                if w["category"] == "soft" and w["also_mixer"] and (w["n"] > 0 or w["untracked"]):
                     # A cola is a soft drink on its own and a mixer with a spirit: "With Coca-Cola".
                     mixers.append({"id": w["id"], "name": w["producer"] or w["name"], "brand": ""})
         # Wine already open: guests are nudged towards these so fewer bottles get opened.
@@ -737,7 +737,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             pour(c, [l["ref_id"]], GLASS_ML * qty)
         elif cat == "spirit":
             pour(c, [l["ref_id"]], (DOUBLE_ML if "double" in l["serve"] else SINGLE_ML) * qty)
-            if l["mixer_id"]:
+            if l["mixer_id"] and not (db.row("SELECT untracked FROM wines WHERE id=?", (l["mixer_id"],)) or {}).get("untracked"):
                 pour(c, [l["mixer_id"]], MIXER_ML * qty)
         else:
             for _ in range(qty):

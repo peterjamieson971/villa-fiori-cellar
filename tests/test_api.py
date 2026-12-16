@@ -161,7 +161,7 @@ c.patch("api/displays/%d" % did, headers=A, json={"role": "bar_guest"})
 m = c.get("api/menu", headers=D).json()
 check([x["name"] for x in m["cocktails"]] == ["Gin and Tonic"], "guest sees only makeable cocktails")
 check([x["producer"] for x in m["spirit"]] == ["Tanqueray", "Cocchi"] or sorted(x["producer"] for x in m["spirit"]) == ["Cocchi", "Tanqueray"], "spirits tab")
-check([x["name"] for x in m["mixers"]] == ["tonic water"], "mixers offered with spirits")
+check("tonic water" in [x["name"] for x in m["mixers"]], "mixers offered with spirits")
 check(m["taps"] == [], "nothing on tap yet")
 tap = c.get("api/taps", headers=A).json()["taps"][0]
 t2 = c.patch(f"api/taps/{tap['id']}", headers=A, json={"item_id": lager["id"], "keg_ml": 30000, "new_keg": True}).json()
@@ -623,6 +623,7 @@ _softs = {(w["producer"], w["name"]): w for w in c.get("api/wines?category=soft"
 check(("Coca-Cola", "Original") in _softs and ("Diet Coke", "Diet Coke") in _softs and ("Irn-Bru", "Irn-Bru") in _softs, "colas added")
 _coke = _softs[("Coca-Cola", "Original")]; _irn = _softs[("Irn-Bru", "Irn-Bru")]
 check(_coke["also_mixer"] == 1 and _irn["also_mixer"] == 0, "Coke is a mixer, Irn-Bru isn't")
+check(_coke["untracked"] == 1 and _irn["untracked"] == 1, "colas always available")
 c.post("api/bottles", headers=A, json={"wine_id": _coke["id"], "count": 6}); c.post("api/bottles", headers=A, json={"wine_id": _irn["id"], "count": 6})
 _m = c.get("api/menu", headers=D).json()
 check(any(x["name"] == "Coca-Cola" for x in _m["mixers"]) and not any(x["name"] == "Irn-Bru" for x in _m["mixers"]), f"mixers: {[x['name'] for x in _m['mixers']]}")

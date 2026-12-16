@@ -299,6 +299,11 @@ def init() -> None:
         c.execute("UPDATE taps SET keg_ml=6000 WHERE keg_ml=30000 AND item_id IS NULL")
         _tidy_soft_v1(c)
         _seed_colas_v1(c)
+        if not c.execute("SELECT 1 FROM settings WHERE key='colas_always_v1'").fetchone():
+            # Bought in multipacks with no barcode on the cans: always on the menu, not counted.
+            for producer, name, _, _ in SEEDED_COLAS:
+                c.execute("UPDATE wines SET untracked=1 WHERE producer=? AND name=? AND category='soft'", (producer, name))
+            c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('colas_always_v1', '1')")
 
 
 SEEDED_COLAS = [

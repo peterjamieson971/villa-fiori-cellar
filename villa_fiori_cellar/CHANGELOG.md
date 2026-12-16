@@ -189,3 +189,6 @@
 - Coca-Cola Original, Diet Coke and Irn-Bru added as soft drinks (330 ml cans), with pictures found online after start-up. They appear on the menu once there's stock.
 - "Also a mixer" on a soft drink: the two Cokes are offered with spirits ("With Coca-Cola", "With Diet Coke") as well as on their own; Irn-Bru is soft drink only. A mixer pour takes 200 ml off the can or bottle.
 - Scanning a new barcode offers "Or is it one of these?": items saved without a barcode (like the colas). One tap gives that item the barcode, so the next scan finds it. Kitchen screen and handheld.
+
+## 0.1.48
+- Coca-Cola Original, Diet Coke and Irn-Bru are always available (bought in multipacks, no barcodes on the cans): on the menu now and not counted. The Cokes as mixers take nothing off stock either.
