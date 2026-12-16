@@ -617,3 +617,15 @@ _p = c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": _tea[0]["id"
 check(_p.get("reason") == "choose" and ["Peppermint", "Peppermint"] in _p["choices"], "handheld pour asks which tea")
 _p = c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": _tea[0]["id"], "serve": "Peppermint"}).json()
 check(_p.get("poured") is True, "handheld pours a peppermint tea without stock")
+
+# ---- colas: soft drinks, the Cokes also mixers
+_softs = {(w["producer"], w["name"]): w for w in c.get("api/wines?category=soft", headers=A).json()["wines"]}
+check(("Coca-Cola", "Original") in _softs and ("Diet Coke", "Diet Coke") in _softs and ("Irn-Bru", "Irn-Bru") in _softs, "colas added")
+_coke = _softs[("Coca-Cola", "Original")]; _irn = _softs[("Irn-Bru", "Irn-Bru")]
+check(_coke["also_mixer"] == 1 and _irn["also_mixer"] == 0, "Coke is a mixer, Irn-Bru isn't")
+c.post("api/bottles", headers=A, json={"wine_id": _coke["id"], "count": 6}); c.post("api/bottles", headers=A, json={"wine_id": _irn["id"], "count": 6})
+_m = c.get("api/menu", headers=D).json()
+check(any(x["name"] == "Coca-Cola" for x in _m["mixers"]) and not any(x["name"] == "Irn-Bru" for x in _m["mixers"]), f"mixers: {[x['name'] for x in _m['mixers']]}")
+check(any(x["id"] == _coke["id"] for x in _m["soft"]), "Coke on the soft drinks list too")
+_nb = [w["name"] for w in c.get("api/wines?nobarcode=1", headers=A).json()["wines"]]
+check("Diet Coke" in _nb and "Tea" not in _nb, f"items without a barcode offered for linking: {_nb[:6]}")

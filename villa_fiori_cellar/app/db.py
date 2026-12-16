@@ -205,7 +205,8 @@ MIGRATIONS = [
     ("bottles", "last_poured_at", "REAL"),
     ("displays", "offline_alert", "INTEGER NOT NULL DEFAULT 0"),
     ("wines", "options", "TEXT NOT NULL DEFAULT ''"),        # choices guests pick from, e.g. "Still, Sparkling"
-    ("wines", "untracked", "INTEGER NOT NULL DEFAULT 0"),    # always available, not counted (coffee, tea, water)   # phone alert if it's gone 10 minutes
+    ("wines", "untracked", "INTEGER NOT NULL DEFAULT 0"),    # always available, not counted (coffee, tea, water)
+    ("wines", "also_mixer", "INTEGER NOT NULL DEFAULT 0"),   # a soft drink that's also offered as a mixer (cola)   # phone alert if it's gone 10 minutes
     ("cocktails", "image", "TEXT NOT NULL DEFAULT ''"),      # a picture of the drink, found online or uploaded
     ("taps", "image", "TEXT NOT NULL DEFAULT ''"),           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
 ]
@@ -297,6 +298,32 @@ def init() -> None:
         c.execute("UPDATE taps SET code = printf('VFC-T%04d', id) WHERE code = ''")   # blank barcodes collided
         c.execute("UPDATE taps SET keg_ml=6000 WHERE keg_ml=30000 AND item_id IS NULL")
         _tidy_soft_v1(c)
+        _seed_colas_v1(c)
+
+
+SEEDED_COLAS = [
+    # producer, name, style, also a mixer
+    ("Coca-Cola", "Original", "cola", 1),
+    ("Diet Coke", "Diet Coke", "diet cola", 1),
+    ("Irn-Bru", "Irn-Bru", "Irn-Bru", 0),
+]
+
+
+def _seed_colas_v1(c) -> None:
+    """Once: Coca-Cola Original, Diet Coke and Irn-Bru as soft drinks; both Cokes also offered as mixers.
+    Skipped for any that's already there. Their pictures are found online after start-up."""
+    if c.execute("SELECT 1 FROM settings WHERE key='seed_colas_v1'").fetchone():
+        return
+    t = time.time()
+    have = " | ".join(f"{r[0]} {r[1]}".lower() for r in c.execute("SELECT producer, name FROM wines WHERE category IN ('soft','mixer')"))
+    probes = {"Original": ("coca-cola", "coca cola", "coke original"), "Diet Coke": ("diet coke",),
+              "Irn-Bru": ("irn-bru", "irn bru", "iron brew")}
+    for producer, name, style, mixer in SEEDED_COLAS:
+        if any(p in have for p in probes[name]):
+            continue
+        c.execute("INSERT INTO wines(producer, name, category, style, size_ml, tier, also_mixer, created_at, updated_at) "
+                  "VALUES (?, ?, 'soft', ?, 330, 'house', ?, ?, ?)", (producer, name, style, mixer, t, t))
+    c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('seed_colas_v1', '1')")
 
 
 def _tidy_soft_v1(c) -> None:

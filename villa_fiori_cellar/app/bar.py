@@ -28,7 +28,7 @@ TIERS = ["house", "good", "special", "private"]
 
 GUEST_FIELDS = ["id", "category", "producer", "name", "vintage", "style", "colour", "region", "country",
                 "grapes", "abv", "description", "tasting_notes", "food_pairing", "label_image",
-                "drink_from", "drink_to", "options", "untracked"]
+                "drink_from", "drink_to", "options", "untracked", "also_mixer"]
 
 
 # --------------------------------------------------------------------------- stock helpers
@@ -398,6 +398,9 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 mixers.append({"id": w["id"], "name": w["style"] or w["name"], "brand": w["producer"]})
             elif w["category"] in groups:
                 groups[w["category"]].append(item)
+                if w["category"] == "soft" and w["also_mixer"] and w["n"] > 0:
+                    # A cola is a soft drink on its own and a mixer with a spirit: "With Coca-Cola".
+                    mixers.append({"id": w["id"], "name": w["producer"] or w["name"], "brand": ""})
         # Wine already open: guests are nudged towards these so fewer bottles get opened.
         opened = {r["wine_id"]: r["ml"] for r in db.rows(
             "SELECT b.wine_id, SUM(b.level_ml) AS ml FROM bottles b JOIN wines w ON w.id=b.wine_id "
@@ -631,8 +634,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         for l in lines:
             item = dict(l)
             if l["mixer_id"]:
-                m = db.row("SELECT style, name FROM wines WHERE id=?", (l["mixer_id"],))
-                item["mixer"] = (m["style"] or m["name"]) if m else ""
+                m = db.row("SELECT category, producer, style, name FROM wines WHERE id=?", (l["mixer_id"],))
+                item["mixer"] = ((m["producer"] or m["name"]) if m["category"] == "soft" else (m["style"] or m["name"])) if m else ""
             if detail and l["kind"] == "cocktail":
                 ck = db.row("SELECT * FROM cocktails WHERE id=?", (l["ref_id"],))
                 if ck:

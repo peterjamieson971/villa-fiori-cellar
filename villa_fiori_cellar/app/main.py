@@ -121,12 +121,30 @@ async def _fresh_static(request: Request, call_next):
     return resp
 
 
+async def _pictures_for_new_soft() -> None:
+    """After start-up: find a picture for the drinks added by the app itself (the colas) that have none."""
+    await asyncio.sleep(90)
+    for producer, name, style, _ in db.SEEDED_COLAS:
+        w = db.row("SELECT * FROM wines WHERE producer=? AND name=? AND category='soft' AND label_image=''", (producer, name))
+        if not w:
+            continue
+        try:
+            got = await web_picture({"producer": producer, "name": name if name != producer else "", "style": style,
+                                     "category": "soft"})
+            with db.tx() as c:
+                c.execute("UPDATE wines SET label_image=? WHERE id=?", (got["image"], w["id"]))
+            log.info("Picture for %s %s from %s", producer, name, got.get("source"))
+        except Exception as e:  # noqa: BLE001
+            log.info("No picture for %s %s: %s", producer, name, getattr(e, "detail", e))
+
+
 @app.on_event("startup")
 async def startup() -> None:
     db.init()
     LABEL_DIR.mkdir(parents=True, exist_ok=True)
     asyncio.create_task(_offline_watch())
     asyncio.create_task(guest_wifi_follow_bar())
+    asyncio.create_task(_pictures_for_new_soft())
     log.info("Cellar started. HA %s, app %s, mock=%s", OPTS["ha_url"], OPTS["app_url"], ha.MOCK)
 
 
@@ -941,11 +959,12 @@ class WineIn(BaseModel):
     description: str = ""
     options: str = ""
     untracked: bool = False
+    also_mixer: bool = False
 
 
 WINE_FIELDS = ["barcode", "producer", "name", "vintage", "colour", "country", "region", "grapes", "abv",
                "tasting_notes", "food_pairing", "drink_from", "drink_to", "price", "tier", "label_image",
-               "category", "style", "size_ml", "description", "options", "untracked"]
+               "category", "style", "size_ml", "description", "options", "untracked", "also_mixer"]
 
 
 def tier_for_price(price: Optional[float]) -> str:
@@ -959,10 +978,12 @@ def tier_for_price(price: Optional[float]) -> str:
 
 
 @app.get("/api/wines")
-def wines_list(request: Request, q: str = "", stock: str = "any", category: str = ""):
+def wines_list(request: Request, q: str = "", stock: str = "any", category: str = "", nobarcode: int = 0):
     _require_stock_role(require_display_or_admin(request))
     sql = "SELECT * FROM wines WHERE 1=1"
     args: tuple = ()
+    if nobarcode:
+        sql += " AND barcode IS NULL AND untracked=0 AND category != 'keg'"
     if q.strip():
         like = f"%{q.strip()}%"
         sql += (" AND (producer LIKE ? OR name LIKE ? OR region LIKE ? OR grapes LIKE ? OR vintage LIKE ?"
@@ -1044,7 +1065,7 @@ def wine_patch(request: Request, wine_id: int, body: dict):
                 raise HTTPException(400, "Category must be one of: " + ", ".join(db.CATEGORIES))
             if f == "size_ml":
                 v = int(v) if v not in ("", None) else None
-            if f == "untracked":
+            if f in ("untracked", "also_mixer"):
                 v = 1 if v else 0
             if f == "options":
                 v = ", ".join(o.strip() for o in str(v or "").split(",") if o.strip())

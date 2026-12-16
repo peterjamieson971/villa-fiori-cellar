@@ -684,11 +684,22 @@
     return [top].concat(await [null, wiz1, wiz2, wiz3, wiz4, wiz5][z.step](z));
   }
   function wiz1(z) {
+    const link = h("div");
+    if (z.barcode) api("api/wines?nobarcode=1").then(({ wines }) => {
+      if (!wines.length) return;
+      link.append(h("div", { class: "hh-sec" }, "Or is it one of these?"),
+        h("div", { class: "hh-card" }, wines.slice(0, 10).map(w => h("button", { class: "hh-row", onclick: async () => {
+          try {
+            await api("api/wines/" + w.id, { method: "PATCH", body: { barcode: z.barcode } });
+            feedback(true, "Barcode saved", title(w)); S.wiz = null; reopen(w.id);
+          } catch (e) { feedback(false, e.message); }
+        } }, h("span", { class: "grow hh-t" }, title(w)), h("span", { class: "hh-n" }, String(w.in_stock))))));
+    }).catch(() => {});
     return [h("h1", { style: "font-size:28px" }, "What are you adding?"),
       h("div", { class: "hh-sub" }, z.barcode ? `Barcode ${z.barcode} isn't in stock yet.` : "No barcode? No problem."),
       h("div", { class: "hh-grid2" }, Object.entries(KINDS).map(([key, k]) => h("button", { class: "hh-kind", onclick: () => {
         z.kind = key; z.fields = { category: key, barcode: z.barcode, size_ml: k.fixedSize || (k.sizes ? k.sizes[0][0] : "") }; z.step = 2; show("add");
-      } }, h("span", { class: "ic", style: "background:" + grad(key) }, kindIcon(key)), h("b", {}, k.label), h("small", {}, k.sub))))];
+      } }, h("span", { class: "ic", style: "background:" + grad(key) }, kindIcon(key)), h("b", {}, k.label), h("small", {}, k.sub)))), link];
   }
   function wiz2(z) {
     const k = K(z.kind);

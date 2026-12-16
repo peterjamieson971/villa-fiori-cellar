@@ -1127,6 +1127,7 @@ function newItemFlow(barcodeValue, kind) {
     stockResult(kindPicker("What are you adding?",
       barcodeValue ? `Barcode ${barcodeValue} isn't in stock yet.` : "",
       k => newItemFlow(barcodeValue, k)));
+    if (barcodeValue) linkBarcodeCard(barcodeValue);
     return;
   }
   const K = KINDS[kind];
@@ -1196,6 +1197,25 @@ function newItemFlow(barcodeValue, kind) {
 }
 const newWineFlow = newItemFlow;   // older name
 
+/* A new barcode might belong to something already saved without one (e.g. Coca-Cola added by name):
+   offer those, and one tap saves the barcode on it. */
+async function linkBarcodeCard(code) {
+  const { wines } = await api("api/wines?nobarcode=1").catch(() => ({ wines: [] }));
+  const el = document.getElementById("stock-result");
+  if (!wines.length || !el) return;
+  el.append(h("div", { class: "card", style: "margin-top:12px" },
+    h("h3", { style: "margin-top:0" }, "Or is it one of these?"),
+    h("div", { class: "muted small", style: "margin-bottom:8px" }, `Saved without a barcode. Tap one to give it ${code}.`),
+    h("div", { class: "list" }, wines.slice(0, 12).map(w => h("button", { class: "item", style: "width:100%;text-align:left", onclick: async () => {
+      try {
+        await api("api/wines/" + w.id, { method: "PATCH", body: { barcode: code } });
+        toast(`${wineTitle(w)} now has barcode ${code}`);
+        wineScanned(await api("api/wines/" + w.id));
+      } catch (e) { toast(e.message, true); }
+    } }, h("span", { class: "grow" }, h("div", { class: "title" }, wineTitle(w)), h("div", { class: "sub" }, CATEGORY_NAMES[w.category] || "")),
+      h("span", { class: "count" }, w.in_stock))))));
+}
+
 async function shrink(file, max = 1600) {
   // Phone cameras make 4–12 MB photos; 1600 px is plenty to read a label.
   try {
@@ -1252,13 +1272,19 @@ function wineFields(w) {
       inputs.options = h("input", { value: values.options || "", placeholder: "e.g. Still, Sparkling" });
       inputs.untracked = h("input", { type: "checkbox", style: "width:22px;height:22px" });
       inputs.untracked.checked = !!(values.untracked === true || values.untracked === 1 || values.untracked === "1");
+      if (kind === "soft") {
+        inputs.also_mixer = h("input", { type: "checkbox", style: "width:22px;height:22px" });
+        inputs.also_mixer.checked = !!(values.also_mixer === true || values.also_mixer === 1 || values.also_mixer === "1");
+      }
     }
     el.append(...[
       softish ? h("div", { class: "card stack", style: "padding:12px" },
         h("div", {}, h("label", {}, "Choices guests pick from"), inputs.options,
           h("div", { class: "muted small", style: "margin-top:4px" }, "Separate with commas: one menu item, and guests choose, e.g. Black, With milk, Latte.")),
         h("label", { class: "row", style: "gap:10px;align-items:center;text-transform:none;letter-spacing:0" }, inputs.untracked,
-          h("span", {}, "Always available: don't count stock (coffee, tea, tap water)"))) : null,
+          h("span", {}, "Always available: don't count stock (coffee, tea, tap water)")),
+        kind === "soft" ? h("label", { class: "row", style: "gap:10px;align-items:center;text-transform:none;letter-spacing:0" }, inputs.also_mixer,
+          h("span", {}, "Also a mixer: offer it with spirits (e.g. Coca-Cola)")) : null) : null,
       h("div", {}, h("label", {}, "Type"), inputs.category),
       h("div", { class: "grid2" }, cells),
       K.fixedSize ? h("div", { class: "muted small" }, "PerfectDraft kegs are always 6 litres (about 10 pints).") : null,
@@ -1784,7 +1810,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.46";
+const APP_VERSION = "0.1.47";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

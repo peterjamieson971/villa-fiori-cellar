@@ -184,3 +184,8 @@
 - Drinks with choices: one menu item, and guests pick (Water: Still or Sparkling; Coffee: Black, With milk or Latte; Tea: English breakfast or Peppermint). Set on a soft drink or mixer as "Choices guests pick from". The choice shows on the order, the handheld and the journal; the handheld's Pour asks which.
 - "Always available: don't count stock" for coffee, tea and tap water: on the menu with no bottles, and serving one takes nothing off stock.
 - Once: the separate sparkling and still waters merge into one Water item (keeping a picture if either had one), Coffee gets its three choices, and Tea is added.
+
+## 0.1.47
+- Coca-Cola Original, Diet Coke and Irn-Bru added as soft drinks (330 ml cans), with pictures found online after start-up. They appear on the menu once there's stock.
+- "Also a mixer" on a soft drink: the two Cokes are offered with spirits ("With Coca-Cola", "With Diet Coke") as well as on their own; Irn-Bru is soft drink only. A mixer pour takes 200 ml off the can or bottle.
+- Scanning a new barcode offers "Or is it one of these?": items saved without a barcode (like the colas). One tap gives that item the barcode, so the next scan finds it. Kitchen screen and handheld.
