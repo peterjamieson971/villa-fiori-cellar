@@ -231,5 +231,14 @@ c.patch(f"api/taps/{t0['id']}", headers=D2, json={"item_id": kg["id"], "new_keg"
 r = c.patch(f"api/taps/{t0['id']}", headers=D2, json={"item_id": kg["id"], "new_keg": True, "from_stock": True})
 check(r.status_code == 409, "no kegs left → refused")
 
+# Saving the same barcode twice is a clear message, not a crash
+a1 = c.post("api/wines", headers=A, json={"category": "keg", "producer": "Camden", "name": "Hells", "barcode": "5060000000017"})
+a2 = c.post("api/wines", headers=A, json={"category": "keg", "producer": "Camden", "name": "Hells", "barcode": "5060000000017"})
+check(a1.status_code == 200 and a2.status_code == 409 and "Camden Hells" in a2.json()["detail"], f"duplicate barcode: {a2.status_code} {a2.text[:80]}")
+r = c.patch(f"api/wines/{a1.json()['id']}", headers=D2, json={"description": "Crisp Bavarian-style lager"})
+check(r.status_code == 200, "handheld can add details after saving")
+check(c.patch(f"api/wines/{a1.json()['id']}", headers=D, json={"description": "x"}).status_code == 403, "guest iPad can't edit stock")
+check(c.get("static/app.js").headers.get("cache-control") == "no-cache", "screens aren't cached stale")
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

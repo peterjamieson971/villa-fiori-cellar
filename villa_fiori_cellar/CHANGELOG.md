@@ -16,3 +16,9 @@
 - Claude is told what kind of thing the label is on, so it fills in brand, style and age properly.
 - Photograph the label or choose a photo from the gallery.
 - PerfectDraft: 6-litre kegs, a keg store, "Put on tap" takes a keg out of stock, copy the litres from the machine's screen, and a phone alert at about two pints left saying how many spares there are.
+
+## 0.1.9
+- A double tap on Save no longer gives "Request failed (500)". Save works once per tap, and if the barcode is already saved it adds to that item.
+- A duplicate barcode says what it is already saved as.
+- The handheld can add pictures and tasting notes after saving.
+- Tablets always load the latest screens after an update (no stale cache).

@@ -12,6 +12,7 @@ import html
 import json
 import logging
 import os
+import sqlite3
 import time
 import uuid
 
@@ -67,6 +68,14 @@ app = FastAPI(title="Villa Fiori Cellar", docs_url=None, redoc_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"],
                    allow_headers=["*"])
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def _fresh_static(request: Request, call_next):
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/") or request.url.path.endswith(".js"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.on_event("startup")
@@ -839,7 +848,7 @@ def wine_get(request: Request, wine_id: int):
 def _check_wine(body: WineIn) -> dict:
     data = body.model_dump()
     if data.get("category") not in db.CATEGORIES:
-        raise HTTPException(400, "Category must be wine, beer, spirit, mixer or soft")
+        raise HTTPException(400, "Category must be one of: " + ", ".join(db.CATEGORIES))
     if not data.get("size_ml"):
         data["size_ml"] = db.DEFAULT_SIZE[data["category"]]
     if data.get("barcode"):
@@ -855,20 +864,29 @@ def _check_wine(body: WineIn) -> dict:
 def wine_create(request: Request, body: WineIn):
     _require_stock_role(require_display_or_admin(request))
     data = _check_wine(body)
+    def already(code: str):
+        w = db.row("SELECT * FROM wines WHERE barcode=?", (code,))
+        name = " ".join(x for x in (w["producer"], w["name"] if w["name"] != w["producer"] else "") if x) if w else "something else"
+        return HTTPException(409, f"That barcode is already saved as {name}.")
     if data.get("barcode") and db.row("SELECT 1 FROM wines WHERE barcode=?", (data["barcode"],)):
-        raise HTTPException(409, "A wine with this barcode already exists")
+        raise already(data["barcode"])
     t = time.time()
     cols = WINE_FIELDS + ["created_at", "updated_at"]
     vals = [data.get(f) for f in WINE_FIELDS] + [t, t]
-    with db.tx() as c:
-        cur = c.execute(f"INSERT INTO wines({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", vals)
-        wid = cur.lastrowid
+    try:
+        with db.tx() as c:
+            cur = c.execute(f"INSERT INTO wines({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", vals)
+            wid = cur.lastrowid
+    except sqlite3.IntegrityError:
+        # Two saves at once (a double tap): the first one won.
+        raise already(data.get("barcode") or "")
     hub.push_all({"type": "menu"})
     return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (wid,)))
 
 
-@app.patch("/api/wines/{wine_id}", dependencies=[Depends(require_admin)])
-def wine_patch(wine_id: int, body: dict):
+@app.patch("/api/wines/{wine_id}")
+def wine_patch(request: Request, wine_id: int, body: dict):
+    _require_stock_role(require_display_or_admin(request))   # the handheld adds pictures and notes after saving too
     if not db.row("SELECT 1 FROM wines WHERE id=?", (wine_id,)):
         raise HTTPException(404, "No such wine")
     sets, args = [], []
@@ -882,7 +900,7 @@ def wine_patch(wine_id: int, body: dict):
             if f == "barcode":
                 v = (v or "").strip() or None
             if f == "category" and v not in db.CATEGORIES:
-                raise HTTPException(400, "Category must be wine, beer, spirit, mixer or soft")
+                raise HTTPException(400, "Category must be one of: " + ", ".join(db.CATEGORIES))
             if f == "size_ml":
                 v = int(v) if v not in ("", None) else None
             sets.append(f"{f}=?")

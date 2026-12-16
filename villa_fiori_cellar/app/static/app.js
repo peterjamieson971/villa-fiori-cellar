@@ -626,20 +626,31 @@ function itemForm(w, labelImage, opts = {}) {
   const setQtyLabel = () => { qtyLabel.textContent = `How many ${KINDS[fields.kind()].many} are you adding?`; };
   setQtyLabel();
   fields.addEventListener("change", setQtyLabel);
+  let saveBtn;
   stockResult(h("div", { class: "card stack" },
     h("h2", {}, "Check the details"), conf,
     img, picNote, picButtons,
     enrichNote,
     fields,
     qtyLabel, qty,
-    h("button", { class: "primary wide", onclick: async () => {
+    saveBtn = h("button", { class: "primary wide", onclick: async () => {
+      if (saveBtn.disabled) return;
       const data = Object.assign(fields.read(), { label_image: picture || "" });
       const K = KINDS[data.category] || KINDS.wine;
       if (!data.producer && !data.name) { toast(`Add at least the ${K.producer.toLowerCase()} or the ${K.name.toLowerCase()}`, true); return; }
       if ((data.category === "mixer" || data.category === "spirit") && !data.style) { toast("Add the style. Cocktails need it.", true); return; }
-      let item;
-      try { item = await api("api/wines", { method: "POST", body: data }); saved = item; }
-      catch (e) { toast(e.message, true); return; }
+      saveBtn.disabled = true; saveBtn.textContent = "Saving…";
+      const reset = () => { saveBtn.disabled = false; saveBtn.textContent = "Save and choose where it goes"; };
+      let item = saved;
+      if (!item && data.barcode) {
+        // Already saved (an earlier try, or another device)? Add to that rather than making a second one.
+        const r = await api("api/scan?code=" + encodeURIComponent(data.barcode)).catch(() => null);
+        if (r && r.type === "wine") { item = saved = r.wine; toast(`Already saved as ${wineTitle(item)}. Adding to it.`); }
+      }
+      if (!item) {
+        try { item = await api("api/wines", { method: "POST", body: data }); saved = item; }
+        catch (e) { toast(e.message, true); reset(); return; }
+      }
       const n = qty.value();
       const place = async shelf => {
         try {
@@ -649,6 +660,7 @@ function itemForm(w, labelImage, opts = {}) {
           stockResult(wineCard(out));
         } catch (e) { toast(e.message, true); }
       };
+      reset();
       if (stock.shelf) place(stock.shelf);
       else pickShelfThen("Where are they going?", (shelf, cancelled) => place(cancelled ? null : shelf));
     } }, "Save and choose where it goes")));
