@@ -172,6 +172,6 @@ html.adm .tile .big { font-size: 19px; font-weight: 700; }
 }
 
 /* The till: the guest menu inside the kitchen app */
-html.adm.till-on .sg { position: fixed; inset: 0; z-index: 20; }
+html.adm.till-on #app { padding: 0 !important; max-width: none !important; margin: 0 !important; }
 html.adm .till-back { font-size: 28px; line-height: 1; margin-right: 12px; }
 html.adm .till-home { justify-content: flex-start; font-weight: 600; margin-bottom: 14px; min-height: 48px; }

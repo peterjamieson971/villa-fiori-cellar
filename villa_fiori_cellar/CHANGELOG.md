@@ -198,3 +198,6 @@
 
 ## 0.1.50
 - "Take an order" on the kitchen screen's home: the guest menu with everything on it, Private included, for orders given out loud. Pick drinks and choices as guests do, say who it's for, and it goes to the bar's queue marked "Kitchen". Works with the bar closed too. "Back to the kitchen app" returns home.
+
+## 0.1.51
+- Take an order scrolls again on the kitchen tablet (the menu was pinned to the screen, so longer sections couldn't be reached).
