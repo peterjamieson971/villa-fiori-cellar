@@ -521,7 +521,20 @@
         h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)), w.vintage ? h("div", { class: "hh-s" }, w.vintage) : null),
         h("span", { class: "hh-n" }, String(w.n))))) : h("div", { class: "hh-note" }, "Nothing on this shelf yet."),
       h("div", { class: "hh-context" }, "Everything you scan next goes on this shelf."),
+      h("div", { class: "hh-grid2" },
+        h("button", { class: "hh-btn small tinted", onclick: e => officeLabel("shelves=" + r.shelf.id, e.currentTarget, "this label") }, "Print this label"),
+        r.shelf.depot_id ? h("button", { class: "hh-btn small tinted", onclick: e => officeLabel("depot=" + r.shelf.depot_id, e.currentTarget, "the whole " + (r.shelf.depot || "depot")) }, "Print the whole depot") : null),
     ];
+  }
+
+  // A fresh shelf label from the office printer (the Canon), no print dialog.
+  async function officeLabel(query, btn, what) {
+    const was = btn.textContent; btn.disabled = true; btn.textContent = "Sending…";
+    try {
+      const r = await api("api/labels/print?" + query, { method: "POST" });
+      feedback(true, "Sent to the printer", `${r.labels} label${r.labels === 1 ? "" : "s"} · ${r.printer || "office printer"}`);
+    } catch (e) { feedback(false, "Couldn't print " + what, e.message); }
+    btn.textContent = was; btn.disabled = false;
   }
 
   function itemView(w) {
@@ -543,7 +556,8 @@
         h("button", { class: "hh-btn primary hh-action", onclick: () => addSheet(w) }, ic("plus", 22, "currentColor", 2.4), "Add"),
         h("button", { class: "hh-btn hh-action", onclick: () => takeSheet(w) }, ic("minus", 22, "currentColor", 2.4), "Take out"),
         h("button", { class: "hh-btn hh-action", onclick: () => moveSheet(w) }, ic("move", 22, "currentColor", 2.2), "Move"),
-        h("button", { class: "hh-btn hh-action", onclick: () => parSheet(w) }, ic("levels", 22, "currentColor", 2.2), "Levels"))];
+        h("button", { class: "hh-btn hh-action", onclick: () => parSheet(w) }, ic("levels", 22, "currentColor", 2.2), "Levels")),
+      h("button", { class: "hh-btn hh-action wide", style: "margin-top:10px", onclick: () => countSheet(w) }, ic("levels", 22, "currentColor", 2.2), "Count: set what's at each place")];
   }
   async function reopen(id) { S.scan = { type: "wine", w: await api("api/wines/" + id) }; show("scan"); }
 
@@ -557,6 +571,27 @@
     const s = sheet("Add " + title(w), split, go);
     onScan(async code => { const r = await api("api/scan?code=" + encodeURIComponent(code)).catch(() => null);
       if (r && r.type === "shelf") { split.takeShelf(r.shelf.id); feedback(true, r.where); } });
+    const restore = s.close; s.close = () => { restore(); onScan(handleScan); };
+  }
+  /* Count: set what's actually at each place. Scan a shelf label to jump to it (or add it). */
+  function countSheet(w) {
+    const rows = (w.locations || []).map(l => [l.shelf_id, l.n]);
+    if (w.unplaced) rows.push([null, w.unplaced]);
+    const split = splitPicker(w, "What's actually there?", { rows, min: 0, count: true });
+    const go = h("button", { class: "hh-btn primary big wide", onclick: async () => {
+      go.disabled = true;
+      try {
+        const out = await api(`api/wines/${w.id}/stock`, { method: "POST", body: { locations: split.value() } });
+        const c = out.changes || {};
+        const bits = [c.moved && `${c.moved} moved`, c.added && `${c.added} added`, c.removed && `${c.removed} taken off`].filter(Boolean);
+        s.close(); feedback(true, bits.length ? "Stock updated" : "No changes", bits.join(", ")); reopen(w.id);
+      } catch (e) { feedback(false, e.message); go.disabled = false; }
+    } }, "Save count");
+    const s = sheet("Count " + title(w),
+      h("div", { class: "hh-s", style: "font-size:14px;margin-top:-4px" }, "Set the number at each place. 0 takes them off as a correction, not as drunk."),
+      split, go);
+    onScan(async code => { const r = await api("api/scan?code=" + encodeURIComponent(code)).catch(() => null);
+      if (r && r.type === "shelf") { split.takeShelf(r.shelf.id); feedback(true, r.where); } else feedback(false, "Scan a shelf label here"); });
     const restore = s.close; s.close = () => { restore(); onScan(handleScan); };
   }
   function takeSheet(w) {

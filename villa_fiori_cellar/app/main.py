@@ -67,6 +67,8 @@ def load_options() -> dict[str, Any]:
         "printer_url": str(opts.get("printer_url") or "ipp://192.168.1.225:631/ipp/print").strip(),
         # Where the screens open Home Assistant dashboards. https, so the tablet's live camera is allowed.
         "display_ha_url": str(opts.get("display_ha_url") or "https://home.apj.me").rstrip("/"),
+        # Where the screens open this app (the handheld, the bar iPad): https through the proxy, for the camera.
+        "display_app_url": str(opts.get("display_app_url") or "https://home.apj.me/cellar").rstrip("/"),
     }
 
 
@@ -287,7 +289,7 @@ def role_target(d: dict) -> dict:
     roles = roles_map()
     eff = effective_role(d)
     r = roles[eff]
-    launcher_url = f"{OPTS['app_url']}/d?k={d['key']}"
+    launcher_url = f"{OPTS['display_app_url']}/d?k={d['key']}"
     if r["kind"] == "dashboard":
         url = r["url"]
         if url.startswith("/"):
@@ -847,8 +849,8 @@ async def printer_status(request: Request):
 
 @app.post("/api/labels/print")
 async def labels_print(request: Request, depot: Optional[int] = None, shelves: str = "", taps: int = 0):
-    """Send an A4 sheet of labels straight to the office printer, no print dialog."""
-    require_admin(request)
+    """Send an A4 sheet of labels straight to the office printer, no print dialog (admin, or the handheld)."""
+    _require_stock_role(require_display_or_admin(request))
     items = _label_items(depot, shelves, taps)
     if not items:
         raise HTTPException(400, "No labels to print")

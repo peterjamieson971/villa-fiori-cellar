@@ -1,5 +1,5 @@
 name: Villa Fiori Cellar
-version: "0.1.38"
+version: "0.1.39"
 slug: villa_fiori_cellar
 description: Wine cellar stock, depots and shelf labels, a bar menu, and tablets that switch roles.
 url: https://github.com/peterjamieson971/villa-fiori-cellar
@@ -37,6 +37,7 @@ options:
   guest_closed_switch: ""
   printer_url: "ipp://192.168.1.225:631/ipp/print"
   display_ha_url: "https://home.apj.me"
+  display_app_url: "https://home.apj.me/cellar"
 schema:
   admin_pin: password?
   ha_url: url
@@ -50,3 +51,4 @@ schema:
   guest_closed_switch: str?
   printer_url: str?
   display_ha_url: url?
+  display_app_url: url?

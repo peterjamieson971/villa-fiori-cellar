@@ -155,3 +155,8 @@
 
 ## 0.1.38
 - "Adjust quantities & locations" on an item's page: set how many are at each place as counted. Change a number, change a row's shelf (or scan its label) to move them, add a location, or set one to 0. Bottles already in stock are moved rather than replaced, so opened bottles keep their level; extras are taken off as a correction, not as drunk.
+
+## 0.1.39
+- Handheld: "Count: set what's at each place" on a scanned item. Scan a shelf label to jump to its row (or add it), set the numbers, save. Same rules as the kitchen screen: bottles move rather than being replaced, extras come off as a correction.
+- Handheld: "Print this label" and "Print the whole depot" on a scanned shelf, straight to the office printer.
+- Screens open the app on the https address (new option `display_app_url`, default https://home.apj.me/cellar), so the handheld gets the hands-free label camera. A screen started on the old http address moves itself across, but only after checking the https address answers.

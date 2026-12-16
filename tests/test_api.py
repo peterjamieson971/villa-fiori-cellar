@@ -93,7 +93,7 @@ did = [d for d in lst["displays"] if not d["claimed"]][0]["id"]
 r = c.patch(f"api/displays/{did}", headers=A, json={"name": "Bar iPad", "kind": "browser", "home_role": "bar_guest", "role": "bar_guest", "claimed": True}).json()
 check(r["claimed"] and r["effective_role"] == "bar_guest", "iPad set up as bar guest menu")
 me = c.get("api/displays/me", headers=D).json()
-check(me["target"]["kind"] == "internal" and me["target"]["url"].startswith("http://192.168.1.95:8765/d?k="), "iPad target is the launcher")
+check(me["target"]["kind"] == "internal" and me["target"]["url"].startswith("https://home.apj.me/cellar/d?k="), "iPad target is the launcher")
 
 menu = c.get("api/menu", headers=D).json()
 names = [x["producer"] for x in menu["wine"]]

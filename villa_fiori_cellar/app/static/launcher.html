@@ -110,8 +110,19 @@
         }, 3000);
         return;
       }
-      listen();
       const me = await api("api/displays/me");
+      // On the plain http address? Move to the https one if it answers: browsers only allow the live camera
+      // on https. If it doesn't answer, stay here rather than strand the screen.
+      const up = me.target && me.target.launcher;
+      if (location.protocol === "http:" && up && up.startsWith("https:")) {
+        try {
+          const base = up.replace(/\/d\?.*$/, "");
+          const ctl = new AbortController(); setTimeout(() => ctl.abort(), 5000);
+          const r = await fetch(base + "/api/watch?k=" + encodeURIComponent(C.key), { cache: "no-store", signal: ctl.signal });
+          if (r.ok) { location.replace(up); return; }
+        } catch (_) { /* stay on http */ }
+      }
+      listen();
       apply(me.target);
       // Belt and braces: if the event stream silently dies, a slow poll still catches role changes.
       setInterval(async () => {

@@ -885,8 +885,11 @@ function pickShelfThen(title, done) {
   });
 }
 
-/* Where are they going? One or more locations, each with its own quantity. */
-function splitPicker(w, label) {
+/* Where are they going? One or more locations, each with its own quantity.
+   opts.rows: [[shelfId, n], …] to start from (counting what's there); opts.min: lowest number per row;
+   opts.count: scanning a shelf label picks that row, or adds one for it, rather than filling the last row. */
+function splitPicker(w, label, opts = {}) {
+  const min = opts.min ?? 1;
   const el = h("div", { class: "stack" });
   const rowsEl = h("div", { class: "stack" });
   const total = h("div", { class: "muted small" });
@@ -895,18 +898,21 @@ function splitPicker(w, label) {
   const unit = n => units(w, n);
   const refresh = () => {
     const n = rows.reduce((a, r) => a + r.qty.value(), 0);
-    total.textContent = rows.length > 1 ? `${n} ${unit(n)} in all` : "";
+    total.textContent = opts.count ? `${n} ${unit(n)} in all${n === w.in_stock ? "" : ` (was ${w.in_stock})`}`
+      : rows.length > 1 ? `${n} ${unit(n)} in all` : "";
   };
   const addRow = (shelfId, qty = 1) => {
     const sel = h("select", {}, h("option", { value: "" }, "Not on a shelf yet"),
       shelves.map(g => h("optgroup", { label: g.depot }, g.shelves.map(sh =>
         h("option", { value: sh.id, selected: sh.id === shelfId }, `${g.depot} · ${sh.name}`)))));
-    const q = stepper(qty, 1, 500);
+    const q = stepper(qty, min, 500);
     const r = { sel, qty: q };
     const rm = h("button", { class: "small ghost", title: "Remove", onclick: () => {
+      if (opts.count) { q.set(0); refresh(); return; }
       if (rows.length === 1) return;
       rows.splice(rows.indexOf(r), 1); row.remove(); refresh(); } }, "✕");
-    const row = h("div", { class: "split-row" }, sel, shelfScanButton(sel), q, rm);
+    const row = h("div", { class: "split-row" }, sel, C.mode === "admin" ? shelfScanButton(sel) : null, q, rm);
+    r.row = row;
     q.addEventListener("click", refresh);
     q.addEventListener("input", refresh);
     rows.push(r); rowsEl.append(row); refresh();
@@ -914,13 +920,25 @@ function splitPicker(w, label) {
   };
   el.append(h("label", {}, label || "Where are they going?"), rowsEl,
     h("div", { class: "row between" },
-      h("button", { class: "small", onclick: () => addRow(null, 1) }, "+ Another location"), total),
-    h("div", { class: "muted small" }, "Tap Scan beside a location to read its shelf label with the camera."));
+      h("button", { class: "small", onclick: () => addRow(null, Math.max(min, 1)) }, "+ Another location"), total),
+    h("div", { class: "muted small" }, C.mode === "admin"
+      ? "Tap Scan beside a location to read its shelf label with the camera."
+      : opts.count ? "Scan a shelf label to jump to it, or add it if it isn't listed." : "Scan a shelf label to fill in the last location."));
   el.ready = api("api/depots").then(({ depots }) => {
     shelves = depots.map(d => ({ depot: d.name, shelves: d.shelves }));
-    addRow(stock.shelf ? stock.shelf.id : null, 1);
+    if (opts.rows && opts.rows.length) opts.rows.forEach(([id, n]) => addRow(id, n));
+    else addRow(stock.shelf ? stock.shelf.id : null, opts.count ? 0 : Math.max(min, 1));
   });
-  el.takeShelf = id => { const r = rows[rows.length - 1]; if (r) r.sel.value = String(id); };
+  el.takeShelf = id => {
+    if (opts.count) {
+      const hit = rows.find(r => r.sel.value === String(id)) || addRow(id, 1);
+      hit.row.classList.remove("flash"); void hit.row.offsetWidth; hit.row.classList.add("flash");
+      hit.row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      refresh();
+      return;
+    }
+    const r = rows[rows.length - 1]; if (r) r.sel.value = String(id);
+  };
   el.value = () => rows.map(r => ({ shelf_id: r.sel.value ? +r.sel.value : null, count: r.qty.value() }));
   return el;
 }
@@ -1685,7 +1703,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.38";
+const APP_VERSION = "0.1.39";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
