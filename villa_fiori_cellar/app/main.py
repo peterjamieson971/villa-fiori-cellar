@@ -1353,11 +1353,141 @@ async def enrich(request: Request, body: FieldsIn):
     return {"fields": fields}
 
 
+@app.post("/api/web-images")
+async def web_images(request: Request, body: FieldsIn):
+    """Up to five pictures to choose from."""
+    _require_stock_role(require_display_or_admin(request))
+    return await web_pictures(body.model_dump())
+
+
 @app.post("/api/web-image")
 async def web_image(request: Request, body: FieldsIn):
     """Ask Claude (with web search) for a clean bottle shot, then fetch it and check it's really an image."""
     _require_stock_role(require_display_or_admin(request))
     return await web_picture(body.model_dump())
+
+
+async def _off_name_candidates(producer: str, name: str, limit: int = 3) -> list[tuple[str, str, str]]:
+    """Up to `limit` product photos from Open Food Facts for a brand and name."""
+    if ha.MOCK:
+        return []
+    words = [_fold(w) for w in f"{producer} {name}".split() if len(_fold(w)) > 2]
+    q = " ".join(dict.fromkeys((producer + " " + name).split())).strip()
+    out: list = []
+    if not q:
+        return out
+    try:
+        async with httpx.AsyncClient(timeout=12, headers=OFF_UA) as client:
+            r = await client.get("https://search.openfoodfacts.org/search", params={
+                "q": q, "page_size": 20, "langs": "en", "fields": "code,product_name,brands,unique_scans_n"})
+            hits = r.json().get("hits", []) if r.status_code == 200 else []
+        hits.sort(key=lambda p: -(p.get("unique_scans_n") or 0))
+        codes = [str(p["code"]) for p in hits if p.get("code") and
+                 (not words or any(w in _fold(f"{p.get('brands', '')} {p.get('product_name', '')}") for w in words))]
+        for code in codes[: limit * 2]:
+            url, page = await _off_by_barcode(code)
+            if url:
+                out.append((url, page, "Open Food Facts"))
+            if len(out) >= limit:
+                break
+    except Exception as e:  # noqa: BLE001
+        log.info("Open Food Facts search failed: %s", e)
+    return out
+
+
+async def _commons_candidates(query: str, limit: int = 3) -> list[tuple[str, str, str]]:
+    if ha.MOCK or not query.strip():
+        return []
+    want = {_fold(w) for w in query.split() if len(_fold(w)) > 3}
+    out: list = []
+    try:
+        async with httpx.AsyncClient(timeout=12, headers={"User-Agent": APP_UA}) as client:
+            r = await client.get("https://commons.wikimedia.org/w/api.php", params={
+                "action": "query", "format": "json", "generator": "search", "gsrnamespace": 6,
+                "gsrsearch": f"{query} filetype:bitmap", "gsrlimit": 15, "prop": "imageinfo",
+                "iiprop": "url|mime|size", "iiurlwidth": 1200})
+            pages = sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
+        for p in pages:
+            info = (p.get("imageinfo") or [{}])[0]
+            if info.get("mime") not in ("image/jpeg", "image/png") or min(info.get("width", 0), info.get("height", 0)) < 300:
+                continue
+            title = {_fold(w) for w in p.get("title", "").replace("_", " ").replace(".", " ").split()}
+            if want and not want & title:
+                continue
+            out.append((info.get("thumburl") or info.get("url", ""), info.get("descriptionurl", ""), "Wikimedia Commons"))
+            if len(out) >= limit:
+                break
+    except Exception as e:  # noqa: BLE001
+        log.info("Wikimedia Commons search failed for %r: %s", query, e)
+    return out
+
+
+async def web_pictures(fields: dict, limit: int = 5) -> dict:
+    """Up to `limit` pictures from every source, saved, for the person to choose from.
+    The open sources run while Claude searches, so the first options don't wait on it."""
+    body = FieldsIn(**{k: str(v or "") for k, v in fields.items() if k in FieldsIn.model_fields})
+    what = " ".join(x for x in (body.producer, body.name if body.name != body.producer else "") if x).strip()
+    drink = body.category in ("cocktail", "slushy")
+
+    async def claude() -> tuple[list, bool]:
+        try:
+            found = await ha.find_image(body.model_dump(exclude={"barcode"}), OPTS["ai_task_entity"])
+        except Exception as e:  # noqa: BLE001
+            log.warning("Image search failed: %s", e)
+            return [], False
+        if found.get("web_search_used", "").lower().startswith("no"):
+            return [], True
+        is_url = lambda u: u.startswith(("http://", "https://"))   # noqa: E731
+        lines = lambda v: [x.strip(" <>\t") for x in str(v or "").replace(",", "\n").split("\n") if is_url(x.strip(" <>\t"))]  # noqa: E731
+        images = lines(found.get("image_url")) + lines(found.get("more_images"))
+        pages = lines(found.get("source_page")) + lines(found.get("more_pages"))
+        out = [(u, pages[0] if pages else "", "the web") for u in images]
+        for p in pages[:4]:
+            u = await _page_image(p)
+            if u:
+                out.append((u, p, "the web"))
+        return out, False
+
+    async def opens() -> list:
+        out: list = []
+        if body.barcode.strip().isdigit():
+            u, pg = await _off_by_barcode(body.barcode.strip())
+            if u:
+                out.append((u, pg, "Open Food Facts"))
+        if not drink and (body.producer or body.category not in ("soft", "mixer")):
+            out += await _off_name_candidates(body.producer, body.name, 3)
+        if body.category in ("cocktail", "slushy", "soft", "mixer"):
+            u, pg = await _wikipedia_picture(body.name or body.producer, body.category)
+            if u:
+                out.append((u, pg, "Wikipedia"))
+        q = f"{what} cocktail" if drink else f"{what} bottle"
+        out += await _commons_candidates(q, 3)
+        return out
+
+    (web, no_web), open_found = await asyncio.gather(claude(), opens())
+    # Exact barcode match first, then the web, then the rest of the open sources.
+    exact = [c for c in open_found[:1] if body.barcode.strip().isdigit() and c[2] == "Open Food Facts"]
+    rest = [c for c in open_found if c not in exact]
+    ordered, seen = [], set()
+    for c in exact + web + rest:
+        if c[0] and c[0] not in seen:
+            seen.add(c[0]); ordered.append(c)
+    options: list = []
+    for i in range(0, len(ordered), 4):            # download a few at a time
+        batch = ordered[i:i + 4]
+        names = await asyncio.gather(*(_save_picture(u, pg) for u, pg, _ in batch))
+        for (u, pg, src), name in zip(batch, names):
+            if name and len(options) < limit:
+                options.append({"image": name, "source": src, "page": pg or u})
+        if len(options) >= limit:
+            break
+    log.info("Picture options for %s: %d (from %d candidates)", what, len(options), len(ordered))
+    if not options:
+        if no_web:
+            raise HTTPException(501, "Claude in Home Assistant doesn't have web search turned on, and the open "
+                                     "picture sources had nothing for this. Upload your own photo.")
+        raise HTTPException(404, "No good picture of this turned up online. Try again, or upload your own.")
+    return {"options": options}
 
 
 async def web_picture(fields: dict) -> dict:
@@ -1655,7 +1785,7 @@ from . import bar  # noqa: E402
 
 bar.register(app, require_display_or_admin=require_display_or_admin, require_admin=require_admin,
              require_stock_role=_require_stock_role, effective_role=effective_role, hub=hub, opts=OPTS,
-             web_picture=web_picture)
+             web_picture=web_picture, web_pictures=web_pictures)
 from . import levels  # noqa: E402
 levels.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role)
 phone.register(app, static_dir=STATIC, opts=OPTS, hub=hub)

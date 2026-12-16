@@ -254,7 +254,7 @@ class PourIn(BaseModel):
 # --------------------------------------------------------------------------- routes
 
 def register(app: FastAPI, *, require_display_or_admin, require_admin, require_stock_role,
-             effective_role, hub, opts, web_picture=None) -> None:
+             effective_role, hub, opts, web_picture=None, web_pictures=None) -> None:
     import asyncio
     global _alert_hook
     loop_box: dict = {}
@@ -320,21 +320,32 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 pass
         asyncio.run_coroutine_threadsafe(run(), loop)
 
+    def _picture_fields(kind: str, ref: int) -> dict:
+        if kind == "cocktail":
+            ck = db.row("SELECT * FROM cocktails WHERE id=?", (ref,))
+            return {"name": ck["name"], "style": ck["glass"] and f"served in a {ck['glass']} glass", "category": "cocktail"}
+        t = db.row("SELECT * FROM taps WHERE id=?", (ref,))
+        return {"name": tap_title(t), "style": "frozen slushy", "category": "slushy"}
+
     @app.post("/api/cocktails/{cid}/picture")
-    async def cocktail_picture(request: Request, cid: int):
+    async def cocktail_picture(request: Request, cid: int, choices: int = 0):
         require_stock_role(require_display_or_admin(request))
         if not db.row("SELECT 1 FROM cocktails WHERE id=?", (cid,)):
             raise HTTPException(404, "No such cocktail")
+        if choices and web_pictures:
+            return await web_pictures(_picture_fields("cocktail", cid))
         return {"image": await _picture_for("cocktail", cid)}
 
     @app.post("/api/taps/{tap_id}/picture")
-    async def tap_picture(request: Request, tap_id: int):
+    async def tap_picture(request: Request, tap_id: int, choices: int = 0):
         require_stock_role(require_display_or_admin(request))
         t = db.row("SELECT * FROM taps WHERE id=?", (tap_id,))
         if not t or t["kind"] != "slushy":
             raise HTTPException(404, "Pictures are for the slushy machine")
         if not tap_title(t):
             raise HTTPException(409, "The slushy machine is empty")
+        if choices and web_pictures:
+            return await web_pictures(_picture_fields("tap", tap_id))
         return {"image": await _picture_for("tap", tap_id)}
 
     def is_guest_or_service(d: Optional[dict]) -> None:

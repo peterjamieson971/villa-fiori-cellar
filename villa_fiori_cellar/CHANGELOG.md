@@ -170,3 +170,6 @@
 
 ## 0.1.42
 - Picture search fixes after "Water" found nothing: Wikipedia was refusing us (it now gets a proper User-Agent with a contact address), Open Food Facts' old search was switched off (now its new search service, then the product record for the photo), and a last resort of Wikimedia Commons' freely licensed photos ("Water bottle", "Mojito"). An unbranded water or tonic gets a generic picture rather than someone's branded bottle.
+
+## 0.1.43
+- Choose the picture: a search now brings back up to five pictures (barcode match, Claude's web search, Open Food Facts, Wikipedia, Wikimedia Commons) and you tap the best, or "None of these". For bottles (add form, handheld, picture editor), cocktails and the slushy machine. The open sources run while Claude searches. The automatic search when a slushy batch starts still picks one by itself.

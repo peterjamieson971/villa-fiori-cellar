@@ -87,6 +87,22 @@ function dialog(title, ...content) {
   return ov;
 }
 
+/* Choose one of up to five pictures found online. Resolves the chosen picture's name, or null. */
+function pickPicture(options, heading = "Choose a picture") {
+  return new Promise(resolve => {
+    let done = false;
+    const choose = v => { done = true; d.close(); resolve(v); };
+    const d = dialog(heading,
+      h("div", { class: "muted small", style: "margin-bottom:10px" }, `${options.length} found. Tap the best one.`),
+      h("div", { class: "pic-grid" }, options.map(o => h("button", { class: "pic-opt", onclick: () => choose(o.image) },
+        h("img", { src: "api/labels/" + o.image, alt: "" }), h("span", {}, o.source)))),
+      h("div", { class: "row", style: "justify-content:flex-end;margin-top:14px" },
+        h("button", { onclick: () => choose(null) }, "None of these")));
+    d.classList.add("wide-dialog");
+    const close = d.close; d.close = () => { close(); if (!done) { done = true; resolve(null); } };
+  });
+}
+
 /* Crop a label photo by hand: drag the box, or its corners and edges, over the label.
    photo: the full photo's name; box: where to start, [left, top, width, height] in percent.
    Resolves the new cropped picture's name, or null if cancelled. */
@@ -1279,9 +1295,9 @@ function itemForm(w, labelImage, opts = {}) {
   const findBtn = h("button", { class: "small", onclick: async () => {
     findBtn.disabled = true; findBtn.textContent = "Searching…";
     try {
-      const r = await api("api/web-image", { method: "POST", body: fields.read() });
-      setPicture(r.image, "From " + (r.source || "the web"));
-      toast("Found a picture online");
+      const r = await api("api/web-images", { method: "POST", body: fields.read() });
+      const pick = await pickPicture(r.options);
+      if (pick) { setPicture(pick, "From " + (r.options.find(o => o.image === pick) || {}).source); toast("Picture chosen"); }
     } catch (e) { toast(e.message, true); }
     findBtn.disabled = false; findBtn.textContent = "🔎 Find a clean picture online";
   } }, "🔎 Find a clean picture online");
@@ -1404,8 +1420,10 @@ function pictureEditor(w, fields) {
       const f = fields.read();
       const body = {};
       for (const k of ["producer", "name", "vintage", "region", "country", "style", "category", "barcode"]) body[k] = String(f[k] ?? w[k] ?? "");
-      const r = await api("api/web-image", { method: "POST", body });
-      await set(r.image, "From " + (r.source || "the web"));
+      const r = await api("api/web-images", { method: "POST", body });
+      note.textContent = "";
+      const pick = await pickPicture(r.options);
+      if (pick) await set(pick, "From " + (r.options.find(o => o.image === pick) || {}).source);
     } catch (e) { note.textContent = ""; toast(e.message, true); }
     find.disabled = false; find.textContent = "🔎 Find a picture online";
   } }, "🔎 Find a picture online");
@@ -1752,7 +1770,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.42";
+const APP_VERSION = "0.1.43";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
@@ -1773,4 +1791,4 @@ document.addEventListener("DOMContentLoaded", checkVersion);
 setInterval(checkVersion, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
 
-window.Cellar = { C, api, h, toast, liveLabel, cropEditor, liveCameraOK, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, printLabels, shrink, mode: C.mode };
+window.Cellar = { C, api, h, toast, liveLabel, cropEditor, pickPicture, liveCameraOK, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, printLabels, shrink, mode: C.mode };

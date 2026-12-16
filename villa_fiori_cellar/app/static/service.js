@@ -246,7 +246,12 @@
                       : h("div", { style: "width:64px;height:64px;border-radius:12px;background:var(--panel-2);display:flex;align-items:center;justify-content:center;font-size:24px;flex:none" }, "🖼️"));
       const find = h("button", { class: "small", disabled: !!busy, onclick: async () => {
         draw(name, true);
-        try { const r = await search(); toast("Picture found"); draw(r.image); after && after(); }
+        try {
+          const r = await search();
+          let pick = r.image;
+          if (r.options) { pick = await C.pickPicture(r.options); if (pick) await save(pick); }
+          if (pick) { toast("Picture saved"); draw(pick); after && after(); } else draw(name);
+        }
         catch (e) { toast(e.message, true); draw(name); }
       } }, busy ? "Searching… (up to a minute)" : name ? "🔎 Find another" : "🔎 Find a picture");
       const file = h("input", { type: "file", accept: "image/*", style: "display:none" });
@@ -286,7 +291,7 @@
       h("div", { class: "row between" }, h("h3", { style: "margin:0" }, t.name),
         h("button", { class: "small", onclick: () => C.printLabels("taps=1") }, "🖨️ Print the machine's label")),
       h("div", { class: "muted small" }, `Stick label ${t.code} on the slushy machine. Scanning it serves the next slushy.`),
-      t.item ? drinkPicture(t.image, () => api(`api/taps/${t.id}/picture`, { method: "POST" }),
+      t.item ? drinkPicture(t.image, () => api(`api/taps/${t.id}/picture?choices=1`, { method: "POST" }),
         name => api(`api/taps/${t.id}`, { method: "PATCH", body: { image: name } })) : null,
       t.item && !t.image ? h("div", { class: "muted small" }, "A picture search starts by itself when a batch goes on. Give it a minute.") : null,
       t.item
@@ -315,7 +320,7 @@
       const sw = h("input", { type: "checkbox", checked: c.active });
       sw.addEventListener("change", () => api(`api/cocktails/${c.id}`, { method: "PATCH", body: { active: sw.checked } }).then(() => toast(sw.checked ? "On the menu" : "Off the menu")));
       return h("div", { class: "item", style: "flex-wrap:wrap" },
-        drinkPicture(c.label_image, () => api(`api/cocktails/${c.id}/picture`, { method: "POST" }),
+        drinkPicture(c.label_image, () => api(`api/cocktails/${c.id}/picture?choices=1`, { method: "POST" }),
           name => api(`api/cocktails/${c.id}`, { method: "PATCH", body: { image: name } })),
         h("div", { class: "grow" },
           h("div", { class: "title" }, c.name, c.special ? h("span", { class: "pill", style: "margin-left:8px" }, "Special") : null),

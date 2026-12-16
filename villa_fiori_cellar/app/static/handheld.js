@@ -92,6 +92,19 @@
     root.append(bg);
     return bg;
   }
+  // Choose one of up to five pictures found online.
+  function pickSheet(options) {
+    return new Promise(resolve => {
+      let done = false;
+      const choose = v => { done = true; s.close(); resolve(v); };
+      const s = sheet("Choose a picture",
+        h("div", { class: "hh-s", style: "font-size:14px;margin-top:-4px" }, `${options.length} found. Tap the best one.`),
+        h("div", { class: "hh-pics" }, options.map(o => h("button", { onclick: () => choose(o.image) },
+          h("img", { src: "api/labels/" + o.image, alt: "" }), h("span", {}, o.source)))),
+        h("button", { class: "hh-btn big wide", onclick: () => choose(null) }, "None of these"));
+      const restore = s.close; s.close = () => { restore(); if (!done) { done = true; resolve(null); } };
+    });
+  }
   function ask(msg, yes, danger) {
     return new Promise(res => {
       const s = sheet(null, h("div", { style: "font-size:17px;line-height:1.4;padding:4px 2px" }, msg),
@@ -757,8 +770,10 @@
         h("span", { class: "hh-s" }, z.label ? (z.webPic ? "Picture from the web" : "Picture: from your photo") : "No picture yet"),
         h("button", { class: "hh-btn small tinted", onclick: async e => {
           e.target.disabled = true; e.target.textContent = "Searching…";
-          try { const r = await api("api/web-image", { method: "POST", body: { producer: f.producer || "", name: f.name || "", vintage: f.vintage || "", region: f.region || "", country: f.country || "", style: f.style || "", category: f.category, barcode: f.barcode || z.barcode || "" } });
-            z.label = r.image; z.webPic = true; feedback(true, "Found a picture", r.source || ""); show("add"); }
+          try { const r = await api("api/web-images", { method: "POST", body: { producer: f.producer || "", name: f.name || "", vintage: f.vintage || "", region: f.region || "", country: f.country || "", style: f.style || "", category: f.category, barcode: f.barcode || z.barcode || "" } });
+            const pick = await pickSheet(r.options);
+            if (pick) { z.label = pick; z.webPic = true; feedback(true, "Picture chosen"); }
+            show("add"); }
           catch (err) { feedback(false, err.message); e.target.disabled = false; e.target.textContent = "Find a clean one online"; }
         } }, "Find a clean one online"),
         z.photo && Cel.cropEditor ? h("button", { class: "hh-btn small tinted", onclick: async () => {
@@ -1045,7 +1060,11 @@
     if (t.item) {
       const find = h("button", { class: "hh-btn small tinted", onclick: async () => {
         find.disabled = true; find.textContent = "Searching…";
-        try { await api(`api/taps/${t.id}/picture`, { method: "POST" }); feedback(true, "Picture found", t.item.name); show("bar"); }
+        try {
+          const r = await api(`api/taps/${t.id}/picture?choices=1`, { method: "POST" });
+          const pick = await pickSheet(r.options);
+          if (pick) { await api(`api/taps/${t.id}`, { method: "PATCH", body: { image: pick } }); feedback(true, "Picture chosen", t.item.name); }
+          show("bar"); }
         catch (e) { feedback(false, e.message); find.disabled = false; find.textContent = "Find a picture"; }
       } }, t.image ? "Find another picture" : "Find a picture");
       card.append(h("div", { class: "row", style: "gap:12px;align-items:center" },

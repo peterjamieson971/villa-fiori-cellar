@@ -235,3 +235,7 @@ body:has(.gm-basket) #app-version { display: none; }
 .level-pick > span.small:last-child:not(.muted) { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: #ffb340; }
 .level-pick.on { border-color: #ffb340; box-shadow: inset 0 0 0 2px #ffb340; }
 .level-chip { margin-top: 10px; position: relative; z-index: 1; align-self: flex-start; width: auto !important; }
+.pic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.pic-opt { display: flex !important; flex-direction: column; align-items: stretch !important; gap: 6px; padding: 6px 6px 8px !important; min-height: 0 !important; height: auto !important; border-radius: 18px !important; }
+.pic-opt img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border-radius: 12px; }
+.pic-opt span { font-size: 12px; opacity: .75; }
