@@ -23,6 +23,7 @@ GLASS_ML = 175        # a standard glass of wine
 MIXER_ML = 150        # a splash of mixer with a spirit
 PINT_ML = 568
 HALF_ML = 284
+SLUSHY_GLASS_ML = 260  # Ninja's own serving size
 TIERS = ["house", "good", "special", "private"]
 
 GUEST_FIELDS = ["id", "category", "producer", "name", "vintage", "style", "colour", "region", "country",
@@ -80,6 +81,13 @@ def spare_kegs() -> list[dict]:
 
 
 def keg_alert(t: dict, left_ml: float) -> None:
+    if t.get("kind") == "slushy":
+        glasses = int(left_ml // SLUSHY_GLASS_ML)
+        msg = f"The slushy machine ({tap_title(t)}) is nearly empty: about {glasses} glass{'es' if glasses != 1 else ''} left."
+        log.info("Slushy low: %s", msg)
+        if _alert_hook:
+            _alert_hook(msg)
+        return
     item = db.row("SELECT producer, name FROM wines WHERE id=?", (t["item_id"],)) if t["item_id"] else None
     beer = " ".join(x for x in ((item or {}).get("producer"), (item or {}).get("name")) if x) or "The keg"
     spares = spare_kegs()
@@ -137,12 +145,35 @@ def cocktail_out(ck: dict, types: set[str], with_where: bool = False) -> dict:
     return out
 
 
+def tap_title(t: dict) -> str:
+    """What's in the machine: the keg's beer, or the slushy's name (its own, or the cocktail's)."""
+    if t.get("kind") == "slushy":
+        if t.get("label"):
+            return t["label"]
+        ck = db.row("SELECT name FROM cocktails WHERE id=?", (t["cocktail_id"],)) if t.get("cocktail_id") else None
+        return ck["name"] if ck else ""
+    w = db.row("SELECT producer, name FROM wines WHERE id=?", (t["item_id"],)) if t.get("item_id") else None
+    return " ".join(x for x in (w["producer"], w["name"] if w["name"] != w["producer"] else "") if x) if w else ""
+
+
 def tap_out(t: dict) -> dict:
-    item = db.row("SELECT * FROM wines WHERE id=?", (t["item_id"],)) if t["item_id"] else None
     left = max(0.0, t["keg_ml"] - t["poured_ml"])
-    return {"id": t["id"], "name": t["name"], "code": t["code"], "keg_ml": t["keg_ml"], "poured_ml": round(t["poured_ml"]),
-            "left_ml": round(left), "left_pints": round(left / PINT_ML, 1),
-            "item": {k: item[k] for k in GUEST_FIELDS} if item else None, "changed_at": t["changed_at"]}
+    kind = t.get("kind") or "draught"
+    out = {"id": t["id"], "name": t["name"], "kind": kind, "code": t["code"], "keg_ml": t["keg_ml"],
+           "poured_ml": round(t["poured_ml"]), "left_ml": round(left), "left_pints": round(left / PINT_ML, 1),
+           "left_glasses": int(left // SLUSHY_GLASS_ML), "changed_at": t["changed_at"], "item": None}
+    if kind == "slushy":
+        name = tap_title(t)
+        ck = db.row("SELECT * FROM cocktails WHERE id=?", (t["cocktail_id"],)) if t.get("cocktail_id") else None
+        out["label"], out["notes"], out["cocktail_id"] = t.get("label") or "", t.get("notes") or "", t.get("cocktail_id")
+        if name:
+            out["item"] = {**{k: "" for k in GUEST_FIELDS}, "id": None, "category": "slushy", "name": name,
+                           "style": "Frozen", "description": t.get("notes") or (ck["description"] if ck else ""),
+                           "ingredients": json.loads(ck["ingredients"] or "[]") if ck else []}
+        return out
+    item = db.row("SELECT * FROM wines WHERE id=?", (t["item_id"],)) if t["item_id"] else None
+    out["item"] = {k: item[k] for k in GUEST_FIELDS} if item else None
+    return out
 
 
 # --------------------------------------------------------------------------- request bodies
@@ -150,8 +181,12 @@ def tap_out(t: dict) -> dict:
 class TapIn(BaseModel):
     item_id: Optional[int] = None
     keg_ml: Optional[float] = Field(default=None, ge=1000, le=100000)
-    new_keg: bool = False
+    new_keg: bool = False         # also: a new slushy batch
     from_stock: bool = False      # with new_keg: take one keg of item_id out of the store
+    label: Optional[str] = Field(default=None, max_length=60)     # slushy: what's in it
+    notes: Optional[str] = Field(default=None, max_length=200)
+    cocktail_id: Optional[int] = None                            # slushy: made from this recipe (its spirits come off stock)
+    empty: bool = False                                          # slushy: finished, nothing in it
     name: Optional[str] = None
     adjust_left_ml: Optional[float] = None
 
@@ -244,7 +279,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
     def menu(request: Request):
         d = require_display_or_admin(request)
         if d and d.get("phone") and db.get_setting("bar_open", "1") != "1":
-            return {"bar_open": False, "cocktails": [], "wine": [], "beer": [], "spirit": [], "soft": [], "taps": [], "mixers": [],
+            return {"bar_open": False, "cocktails": [], "wine": [], "beer": [], "cider": [], "spirit": [], "soft": [], "taps": [], "mixers": [],
                     "open_wines": []}
         is_guest_or_service(d)
         level = db.get_setting("guest_level", "good")
@@ -255,7 +290,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             f"SELECT w.*, (SELECT COUNT(*) FROM bottles b WHERE b.wine_id=w.id AND b.status='in' "
             f"AND (b.level_ml IS NULL OR b.level_ml > 0)) AS n FROM wines w "
             f"WHERE w.tier IN ({marks}) ORDER BY w.producer, w.name", tuple(allowed))
-        groups: dict[str, list] = {"wine": [], "beer": [], "spirit": [], "soft": []}
+        groups: dict[str, list] = {"wine": [], "beer": [], "cider": [], "spirit": [], "soft": []}
         mixers = []
         for w in rows:
             if w["n"] <= 0:
@@ -291,7 +326,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         taps = [t for t in taps if t["item"] and t["left_ml"] > 0]
         return {"bar_open": db.get_setting("bar_open", "1") == "1",
                 "cocktails": [c for c in cocktails if c["available"]],
-                "wine": groups["wine"], "beer": groups["beer"], "spirit": groups["spirit"],
+                "wine": groups["wine"], "beer": groups["beer"], "cider": groups["cider"], "spirit": groups["spirit"],
                 "soft": groups["soft"], "taps": taps, "mixers": mixers, "open_wines": open_wines,
                 "glass_ml": GLASS_ML}
 
@@ -309,6 +344,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         t = db.row("SELECT * FROM taps WHERE id=?", (tap_id,))
         if not t:
             raise HTTPException(404, "No such tap")
+        if t["kind"] == "slushy":
+            return _slushy_patch(t, body)
         with db.tx() as c:
             if body.item_id is not None:
                 if body.item_id and not db.row("SELECT 1 FROM wines WHERE id=?", (body.item_id,)):
@@ -329,6 +366,42 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             if body.name:
                 c.execute("UPDATE taps SET name=? WHERE id=?", (body.name.strip(), tap_id))
         hub.push_all({"type": "menu"})
+        return tap_out(db.row("SELECT * FROM taps WHERE id=?", (tap_id,)))
+
+    def _slushy_patch(t: dict, body: TapIn):
+        """The slushy machine: a new batch (a cocktail from the menu, or anything you name), litres left, or empty."""
+        tap_id = t["id"]
+        with db.tx() as c:
+            if body.empty:
+                c.execute("UPDATE taps SET label='', notes='', cocktail_id=NULL, poured_ml=keg_ml, changed_at=? WHERE id=?",
+                          (time.time(), tap_id))
+            if body.new_keg:
+                label = (body.label or "").strip()
+                ck = db.row("SELECT * FROM cocktails WHERE id=?", (body.cocktail_id,)) if body.cocktail_id else None
+                if body.cocktail_id and not ck:
+                    raise HTTPException(404, "No such cocktail")
+                if not label and not ck:
+                    raise HTTPException(400, "Say what's in the slushy machine")
+                batch = body.keg_ml or t["keg_ml"] or db.SLUSHY_ML
+                c.execute("UPDATE taps SET label=?, notes=?, cocktail_id=?, keg_ml=?, poured_ml=0, changed_at=? WHERE id=?",
+                          (label if not ck or label != ck["name"] else "", (body.notes or "").strip(), ck["id"] if ck else None,
+                           batch, time.time(), tap_id))
+                if ck:   # scale the recipe up to the batch and take its spirits and mixers off stock
+                    ings = [i for i in json.loads(ck["ingredients"] or "[]") if i.get("ml")]
+                    total = sum(float(i["ml"]) for i in ings) or 1
+                    for i in ings:
+                        typ = str(i.get("type", "")).lower()
+                        if typ not in ha.ALWAYS_AVAILABLE:
+                            pour(c, items_of_type(typ), float(i["ml"]) * batch / total)
+            elif body.keg_ml is not None:
+                c.execute("UPDATE taps SET keg_ml=? WHERE id=?", (body.keg_ml, tap_id))
+            if body.adjust_left_ml is not None:
+                keg = body.keg_ml or t["keg_ml"]
+                c.execute("UPDATE taps SET poured_ml=? WHERE id=?", (max(0, keg - body.adjust_left_ml), tap_id))
+        hub.push_all({"type": "menu"})
+        if body.new_keg:
+            from . import levels
+            levels.check()
         return tap_out(db.row("SELECT * FROM taps WHERE id=?", (tap_id,)))
 
     # ----------------------------------------------------------------- spirit levels
@@ -428,10 +501,10 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             return ck["name"]
         if l.kind == "tap":
             t = db.row("SELECT * FROM taps WHERE id=?", (l.ref_id,))
-            if not t or not t["item_id"]:
-                raise HTTPException(409, "Nothing on tap at the moment")
-            w = db.row("SELECT producer, name FROM wines WHERE id=?", (t["item_id"],))
-            return " ".join(x for x in (w["producer"], w["name"]) if x)
+            name = tap_title(t) if t else ""
+            if not name or t["keg_ml"] - t["poured_ml"] <= 0:
+                raise HTTPException(409, "The slushy machine is empty" if t and t["kind"] == "slushy" else "Nothing on tap at the moment")
+            return name
         w = db.row("SELECT * FROM wines WHERE id=?", (l.ref_id,))
         if not w:
             raise HTTPException(404, "No such drink")
@@ -527,13 +600,15 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                     pour(c, items_of_type(t), float(ml) * qty)
             return
         if l["kind"] == "tap":
-            ml = (HALF_ML if l["serve"] == "half" else PINT_ML) * qty
             t = db.row("SELECT * FROM taps WHERE id=?", (l["ref_id"],))
-            c.execute("UPDATE taps SET poured_ml = poured_ml + ? WHERE id=?", (ml, l["ref_id"]))
+            slushy = bool(t and t["kind"] == "slushy")
+            ml = (SLUSHY_GLASS_ML if slushy else HALF_ML if l["serve"] == "half" else PINT_ML) * qty
+            c.execute("UPDATE taps SET poured_ml = MIN(keg_ml, poured_ml + ?) WHERE id=?", (ml, l["ref_id"]))
             if t:
                 before = t["keg_ml"] - t["poured_ml"]
                 after = before - ml
-                if before >= KEG_LOW_ML > after:
+                low = 2 * SLUSHY_GLASS_ML if slushy else KEG_LOW_ML
+                if before >= low > after:
                     keg_alert(t, max(0, after))
             return
         w = db.row("SELECT category FROM wines WHERE id=?", (l["ref_id"],))
@@ -595,8 +670,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         l = db.row("SELECT l.* FROM order_lines l JOIN orders o ON o.id=l.order_id "
                    "WHERE o.status IN ('new','making') AND l.made=0 AND l.kind=? AND l.ref_id=? "
                    "ORDER BY o.created_at, l.id LIMIT 1", (kind, ref))
-        name = (tap and (db.row("SELECT producer, name FROM wines WHERE id=?", (tap["item_id"],)) or {})) or item
-        title = " ".join(x for x in ((name or {}).get("producer"), (name or {}).get("name")) if x) or "That"
+        title = (tap_title(tap) if tap else " ".join(x for x in (item["producer"], item["name"]) if x)) or "That"
         if not l:
             return {"served": False, "reason": "not_ordered", "kind": kind, "title": title,
                     "item_id": item["id"] if item else None, "tap_id": tap["id"] if tap else None}
@@ -623,11 +697,15 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         # Work out the name, and whether we must ask how it's served.
         if kind == "tap":
             t = db.row("SELECT * FROM taps WHERE id=?", (ref,))
-            if not t or not t["item_id"]:
-                raise HTTPException(409, "Nothing on the PerfectDraft at the moment")
-            w = db.row("SELECT producer, name FROM wines WHERE id=?", (t["item_id"],))
-            name = " ".join(x for x in (w["producer"], w["name"]) if x)
-            choices = [["pint", "Pint"], ["half", "Half"]]
+            name = tap_title(t) if t else ""
+            if not name or t["keg_ml"] - t["poured_ml"] <= 0:
+                raise HTTPException(409, "The slushy machine is empty" if t and t["kind"] == "slushy"
+                                    else "Nothing on the PerfectDraft at the moment")
+            if t["kind"] == "slushy":
+                choices = []
+                body.serve = body.serve or "glass"
+            else:
+                choices = [["pint", "Pint"], ["half", "Half"]]
         elif kind == "cocktail":
             ck = db.row("SELECT name FROM cocktails WHERE id=?", (ref,))
             if not ck:

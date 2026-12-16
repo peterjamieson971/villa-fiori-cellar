@@ -84,3 +84,9 @@
 - Guests' phones ask for a first name once and remember it; it's kept against that phone so the bar knows whose drinks are whose.
 - Live order tracker redesigned; a note for the bar can go with an order.
 - Handheld Bar tab lists open wine, with Finished to take a bottle off.
+
+## 0.1.21
+- Cider is its own kind of drink: added like beer (500 ml by default), with its own section on the guest menu. Beer is now just Beer.
+- The Ninja SLUSHi slushy machine works like the PerfectDraft: its own standing label (VFC-T0002) to scan to serve or pour, a card on the handheld and kitchen Bar screens showing what's in it and glasses left, New batch and It's empty.
+- A batch can be a cocktail from the menu (its spirits come off stock, scaled up to the batch) or anything you name, with a line for the menu. Glasses are 260 ml; Peter's phone gets a heads-up at two glasses left.
+- Slushies appear on the guest menu under Slushies, tagged Frozen, and on the draught banner ("Also tonight: … slushy").

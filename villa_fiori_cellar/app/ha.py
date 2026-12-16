@@ -135,7 +135,7 @@ def _field(desc: str) -> dict:
 
 # Step 1: read the photo. Only what's on the label, so it comes back in a few seconds.
 QUICK_STRUCTURE = {
-    "category": _field("Exactly one of: wine, beer, keg, spirit, mixer, soft. keg means a 6-litre PerfectDraft draught keg. Liqueurs, vermouths and bitters are "
+    "category": _field("Exactly one of: wine, beer, cider, keg, spirit, mixer, soft. cider is any cider or perry. keg means a 6-litre PerfectDraft draught keg. Liqueurs, vermouths and bitters are "
                        "spirit. Tonic, soda, juices, syrups and cordials are mixer. Soft drinks and water are soft."),
     "producer": _field("Producer, brewery, distillery or brand as printed"),
     "name": _field("Product name or cuvée, without producer or vintage"),
@@ -207,7 +207,8 @@ async def _generate(task: str, entity: str, instructions: str, structure: dict,
 
 KIND_HINTS = {
     "wine": "This is a bottle of wine.",
-    "beer": "This is bottled or canned beer or cider. Put the brewery in producer and the beer in name; style is e.g. IPA, lager, stout.",
+    "beer": "This is bottled or canned beer. Put the brewery in producer and the beer in name; style is e.g. IPA, lager, stout.",
+    "cider": "This is bottled or canned cider or perry. Put the cider maker in producer and the cider in name; style is e.g. apple cider, cloudy cider, fruit cider, perry.",
     "keg": "This is a 6-litre PerfectDraft draught keg. Put the brewery in producer and the beer in name; style is e.g. lager; size_ml is 6000.",
     "spirit": "This is a spirit or liqueur. Put the brand in producer; style must be the ingredient type a bartender would name, e.g. London dry gin, Islay single malt whisky, white rum, sweet vermouth, coffee liqueur; vintage is the age statement if any.",
     "mixer": "This is a mixer, juice or syrup. Style must be the plain ingredient name, e.g. tonic water, soda water, ginger beer, lime juice, sugar syrup.",
@@ -237,6 +238,7 @@ async def enrich_wine(fields: dict, ai_task_entity: str) -> dict[str, str]:
 IMAGE_KINDS = {
     "wine": ("this wine", "the producer's own site, then a wine merchant"),
     "beer": ("this bottled or canned beer", "the brewery's own site, then a beer shop or supermarket"),
+    "cider": ("this bottled or canned cider", "the cider maker's own site, then a UK supermarket"),
     "keg": ("this 6-litre PerfectDraft keg", "perfectdraft.com (search \"PerfectDraft\" plus the beer name), then the brewery's site"),
     "spirit": ("this spirit or liqueur", "the distillery or brand's own site, then a merchant such as Master of Malt or The Whisky Exchange"),
     "mixer": ("this mixer, juice or syrup", "the brand's own site, then a UK supermarket"),

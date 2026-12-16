@@ -147,6 +147,8 @@ body.hh-body { margin: 0; background: #000; overscroll-behavior: none; }
 .hh-switch.on::after { left: 22px; }
 .hh-keg { width: 58px; height: 92px; border-radius: 12px; border: 2px solid rgba(235,235,245,.35); position: relative; overflow: hidden; flex: none; }
 .hh-keg > div { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(#ffd60a, #ff9f0a); }
+.hh-keg.slushy { border-radius: 12px 12px 24px 24px; }
+.hh-keg.slushy > div { background: linear-gradient(#ff9ad5, #5ac8fa); }
 .hh-big { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; margin-top: 4px; }
 
 /* Bottom tab bar */

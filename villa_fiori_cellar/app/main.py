@@ -773,7 +773,8 @@ def labels(request: Request, depot: Optional[int] = None, shelves: str = "", siz
     taps=1: the standing label for the PerfectDraft, scanned to serve a draught."""
     require_admin(request)
     if taps:
-        items = [{"depot": t["name"], "name": "Scan to serve a draught", "code": t["code"], "kind": "tap", "room": ""}
+        items = [{"depot": t["name"], "name": "Scan to serve a slushy" if t["kind"] == "slushy" else "Scan to serve a draught",
+                  "code": t["code"], "kind": "tap", "room": ""}
                  for t in db.rows("SELECT * FROM taps ORDER BY id")]
     elif shelves:
         ids = [int(x) for x in shelves.split(",") if x.strip().isdigit()]

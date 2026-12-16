@@ -484,10 +484,14 @@ const KINDS = {
             producer: "Producer", name: "Wine", vintage: "Vintage",
             fields: ["producer", "name", "vintage", "colour", "region", "country", "grapes", "abv", "size_ml", "drink_from", "drink_to"],
             sizes: [[750, "75 cl"], [1500, "Magnum"], [375, "Half"]], notes: true, food: true, enrich: true },
-  beer:   { label: "Beer & cider", sub: "Bottles and cans", icon: "🍺", one: "bottle or can", many: "bottles or cans",
-            producer: "Brewery", name: "Beer", stylePh: "IPA, lager, stout, cider",
+  beer:   { label: "Beer", sub: "Bottles and cans", icon: "🍺", one: "bottle or can", many: "bottles or cans",
+            producer: "Brewery", name: "Beer", stylePh: "IPA, lager, stout",
             fields: ["producer", "name", "style", "country", "abv", "size_ml"],
             sizes: [[330, "330 ml"], [440, "440 ml"], [500, "500 ml"], [568, "Pint"]], notes: true, enrich: true },
+  cider:  { label: "Cider", sub: "Bottles and cans, perry too", icon: "🍏", one: "bottle or can", many: "bottles or cans",
+            producer: "Cider maker", name: "Cider", stylePh: "Apple, cloudy, fruit cider, perry",
+            fields: ["producer", "name", "style", "country", "abv", "size_ml"],
+            sizes: [[500, "500 ml"], [440, "440 ml"], [330, "330 ml"], [568, "Pint"]], notes: true, enrich: true },
   keg:    { label: "PerfectDraft keg", sub: "6 litre draught keg", icon: "🛢️", one: "keg", many: "kegs",
             producer: "Brewery", name: "Beer", stylePh: "Lager, pale ale, stout",
             fields: ["producer", "name", "style", "country", "abv"], fixedSize: 6000, notes: true, enrich: true },
@@ -756,7 +760,7 @@ async function viewWines() {
   const catRow = h("div", { class: "row", style: "margin-bottom:12px" });
   const drawCats = () => {
     catRow.innerHTML = "";
-    [["", "All"], ["wine", "Wine"], ["beer", "Beer"], ["keg", "Kegs"], ["spirit", "Spirits"], ["mixer", "Mixers"], ["soft", "Soft"]].forEach(([v, l]) =>
+    [["", "All"], ["wine", "Wine"], ["beer", "Beer"], ["cider", "Cider"], ["keg", "Kegs"], ["spirit", "Spirits"], ["mixer", "Mixers"], ["soft", "Soft"]].forEach(([v, l]) =>
       catRow.append(h("button", { class: "small " + (cat === v ? "primary" : ""), onclick: () => { cat = v; sessionStorage.setItem("cellar_cat", v); drawCats(); load(); } }, l)));
   };
   drawCats();
@@ -1087,7 +1091,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.20";
+const APP_VERSION = "0.1.21";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

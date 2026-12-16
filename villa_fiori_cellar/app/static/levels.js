@@ -3,7 +3,7 @@
 (function () {
   const C = window.Cellar;
   const { h, api, toast } = C;
-  const ICON = { wine: "🍷", beer: "🍺", keg: "🛢️", spirit: "🥃", mixer: "🧃", soft: "🥤" };
+  const ICON = { wine: "🍷", beer: "🍺", cider: "🍏", keg: "🛢️", spirit: "🥃", mixer: "🧃", soft: "🥤" };
 
   function parDialog(row, depot, done) {
     const min = C.stepper(row.min ?? 0, 0, 999), target = C.stepper(row.target ?? 0, 0, 999);

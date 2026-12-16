@@ -117,7 +117,7 @@
     const main = document.querySelector("main");
     const [{ taps }, ck, kegs] = await Promise.all([
       api("api/taps"), api("api/cocktails"), api("api/wines?category=keg&stock=in").catch(() => ({ wines: [] }))]);
-    main.append(...taps.map(t => tapCard(t, kegs.wines)), cocktailsCard(ck));
+    main.append(...taps.map(t => t.kind === "slushy" ? slushyCard(t, ck.cocktails) : tapCard(t, kegs.wines)), cocktailsCard(ck));
     C.onScan(code => { location.hash = "#/stock"; setTimeout(() => C.handleScan(code), 50); });
   }
 
@@ -164,6 +164,44 @@
       t.item ? h("button", { class: "small ghost", onclick: async () => {
         if (!(await C.confirmBox("Take the keg off? Draught disappears from the guest menu.", "Take off"))) return;
         await api(`api/taps/${t.id}`, { method: "PATCH", body: { item_id: 0 } }); viewBar(); } }, "Keg finished, take it off") : null);
+  }
+
+  // The Ninja SLUSHi: what's in it now, a new batch (a cocktail from stock, or anything named), empty.
+  function slushyCard(t, cocktails) {
+    const pct = t.item ? Math.round(100 * t.left_ml / t.keg_ml) : 0;
+    const pick = h("select", {}, h("option", { value: "" }, "Something else (type it below)"),
+      cocktails.filter(c => c.available).map(c => h("option", { value: c.id }, c.name)));
+    const name = h("input", { placeholder: "e.g. Irn-Bru slushy, Frosé" });
+    const notes = h("input", { placeholder: "A line for the guest menu (optional)" });
+    const litres = h("input", { type: "number", inputmode: "decimal", step: "0.1", min: "0.3", max: "4.5", value: (t.keg_ml / 1000).toFixed(1), style: "max-width:110px" });
+    pick.addEventListener("change", () => { name.disabled = !!pick.value; if (pick.value) name.value = ""; });
+    const start = h("button", { class: "primary", onclick: async () => {
+      const v = parseFloat(litres.value);
+      if (!pick.value && !name.value.trim()) { toast("Pick a cocktail or type a name", true); return; }
+      if (isNaN(v) || v < 0.3 || v > 4.5) { toast("Enter litres between 0.3 and 4.5", true); return; }
+      try {
+        const r = await api(`api/taps/${t.id}`, { method: "PATCH", body: { new_keg: true, cocktail_id: pick.value ? +pick.value : null,
+          label: name.value.trim() || null, notes: notes.value.trim(), keg_ml: Math.round(v * 1000) } });
+        toast(`${r.item.name} in the slushy machine`); viewBar();
+      } catch (e) { toast(e.message, true); } } }, t.item ? "Start a new batch" : "Start the batch");
+    return h("div", { class: "card stack" },
+      h("div", { class: "row between" }, h("h3", { style: "margin:0" }, t.name),
+        h("button", { class: "small", onclick: () => C.printLabels("taps=1") }, "🖨️ Print the machine's label")),
+      h("div", { class: "muted small" }, `Stick label ${t.code} on the slushy machine. Scanning it serves the next slushy.`),
+      t.item
+        ? h("div", {}, h("div", { style: "font-size:20px;font-weight:700" }, t.item.name),
+            h("div", { class: "muted small" }, `About ${t.left_glasses} glass${t.left_glasses === 1 ? "" : "es"} left · ${(t.left_ml / 1000).toFixed(1)} L (${pct}%)`),
+            h("div", { style: "height:10px;border-radius:6px;background:#3a302d;margin-top:8px;overflow:hidden" },
+              h("div", { style: `height:100%;width:${pct}%;background:linear-gradient(90deg,#5ac8fa,#ff9ad5)` })))
+        : h("div", { class: "muted" }, "Empty."),
+      h("b", { style: "margin-top:6px" }, t.item ? "New batch" : "What's going in?"),
+      h("label", {}, "A cocktail from the menu (its spirits come off stock, scaled up to the batch)"), pick,
+      h("label", {}, "Or name it"), name,
+      h("label", {}, "Menu line"), notes,
+      h("label", {}, "Litres in the machine (the Ninja SLUSHi takes up to 1.9)"), h("div", { class: "row" }, litres, start),
+      t.item ? h("button", { class: "small ghost", onclick: async () => {
+        if (!(await C.confirmBox(`Slushy machine empty? ${t.item.name} comes off the guest menu.`, "It's empty"))) return;
+        await api(`api/taps/${t.id}`, { method: "PATCH", body: { empty: true } }); viewBar(); } }, "It's empty, take it off") : null);
   }
 
   function cocktailsCard(ck) {

@@ -186,11 +186,16 @@ MIGRATIONS = [
     ("depots", "serve_first", "INTEGER NOT NULL DEFAULT 0"),
     ("displays", "phone", "INTEGER NOT NULL DEFAULT 0"),
     ("taps", "code", "TEXT NOT NULL DEFAULT ''"),
-    ("orders", "source", "TEXT NOT NULL DEFAULT 'guest'"),       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
+    ("orders", "source", "TEXT NOT NULL DEFAULT 'guest'"),
+    ("taps", "kind", "TEXT NOT NULL DEFAULT 'draught'"),     # draught (PerfectDraft) or slushy (Ninja SLUSHi)
+    ("taps", "label", "TEXT NOT NULL DEFAULT ''"),           # slushy: what's in it, e.g. Frozen Margarita
+    ("taps", "notes", "TEXT NOT NULL DEFAULT ''"),           # slushy: a line for the guest menu
+    ("taps", "cocktail_id", "INTEGER"),                      # slushy: made from this cocktail's recipe       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
 ]
 
-CATEGORIES = ["wine", "beer", "keg", "spirit", "mixer", "soft"]
-DEFAULT_SIZE = {"wine": 750, "beer": 330, "keg": 6000, "spirit": 700, "mixer": 1000, "soft": 330}
+CATEGORIES = ["wine", "beer", "cider", "keg", "spirit", "mixer", "soft"]
+DEFAULT_SIZE = {"wine": 750, "beer": 330, "cider": 500, "keg": 6000, "spirit": 700, "mixer": 1000, "soft": 330}
+SLUSHY_ML = 1890   # Ninja SLUSHi: 1.9 litres maximum fill (the XL takes 2.8, the MAX 3.3)
 KEG_ML = 6000   # PerfectDraft kegs are 6 litres
 
 DEFAULT_ROLES = [
@@ -262,6 +267,8 @@ def init() -> None:
         # The bar's draught machine is a PerfectDraft: 6-litre kegs only.
         c.execute("UPDATE taps SET name='PerfectDraft' WHERE name='Tap'")
         c.execute("UPDATE wines SET barcode=NULL WHERE trim(barcode)=''")
+        if not c.execute("SELECT 1 FROM taps WHERE kind='slushy'").fetchone():
+            c.execute("INSERT INTO taps(name, keg_ml, kind) VALUES ('Ninja SLUSHi', ?, 'slushy')", (SLUSHY_ML,))
         c.execute("UPDATE taps SET code = printf('VFC-T%04d', id) WHERE code = ''")   # blank barcodes collided
         c.execute("UPDATE taps SET keg_ml=6000 WHERE keg_ml=30000 AND item_id IS NULL")
 

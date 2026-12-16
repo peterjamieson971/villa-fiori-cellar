@@ -150,7 +150,7 @@ verm = item(category="spirit", producer="Cocchi", name="Vermouth di Torino", sty
 lager = item(category="beer", producer="Peroni", name="Nastro Azzurro", style="lager", price=3)
 for it, n in ((gin, 1), (tonic, 4), (verm, 1)):
     c.post("api/bottles", headers=A, json={"wine_id": it["id"], "shelf_id": rack["shelves"][0]["id"], "count": n})
-check(c.post("api/wines", headers=A, json={"category": "cider", "producer": "x"}).status_code == 400, "unknown category refused")
+check(c.post("api/wines", headers=A, json={"category": "perry-ish", "producer": "x"}).status_code == 400, "unknown category refused")
 
 g = c.post("api/cocktails/generate", headers=A, json={"count": 8}).json()
 check(g["added"] == 1, f"only cocktails we can make are kept ({g})")
@@ -401,6 +401,51 @@ check(G.post("api/phone/name", headers=P, json={"name": "  Sarah  "}).json()["na
 check(G.post("api/phone/hello", headers=P).json()["name"] == "Sarah", "phone is reminded of its name")
 check(G.post("api/phone/name", json={"name": "X"}).status_code == 401, "no name without a phone session")
 check(G.get("static/bar.jpg").status_code == 200 and G.get("static/bar-blur.jpg").status_code == 200, "guest door serves the bar pictures")
+
+# ---- Cider is its own kind of drink
+cid = item(category="cider", producer="Thatchers", name="Gold", style="apple cider")
+check(cid["size_ml"] == 500, "cider defaults to 500 ml")
+c.post("api/bottles", headers=A, json={"wine_id": cid["id"], "count": 3})
+m = c.get("api/menu", headers=D).json()
+check([x["producer"] for x in m["cider"]] == ["Thatchers"] and all(x["producer"] != "Thatchers" for x in m["beer"]), "cider has its own section")
+r = c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": cid["id"], "guest": "Me"}).json()
+check(r["poured"] and c.get(f"api/wines/{cid['id']}", headers=A).json()["in_stock"] == 2, "a cider comes off stock")
+
+# ---- The Ninja SLUSHi: like the PerfectDraft, with its own label
+taps = c.get("api/taps", headers=A).json()["taps"]
+sl = [t for t in taps if t["kind"] == "slushy"][0]
+check(sl["name"] == "Ninja SLUSHi" and sl["code"] == "VFC-T0002" and sl["item"] is None, f"slushy machine there, empty, label {sl['code']}")
+check("VFC-T0002" in c.get("labels?taps=1", headers=A).text and "Scan to serve a slushy" in c.get("labels?taps=1", headers=A).text, "slushy label prints")
+check(c.patch(f"api/taps/{sl['id']}", headers=D2, json={"new_keg": True}).status_code == 400, "a batch needs a name")
+r = c.patch(f"api/taps/{sl['id']}", headers=D2, json={"new_keg": True, "label": "Irn-Bru slushy", "notes": "Scotland's other national drink", "keg_ml": 1800}).json()
+check(r["item"]["name"] == "Irn-Bru slushy" and r["left_glasses"] == 6, f"batch on: {r['left_glasses']} glasses")
+m = c.get("api/menu", headers=D).json()
+mt = [t for t in m["taps"] if t["kind"] == "slushy"]
+check(mt and mt[0]["item"]["description"] == "Scotland's other national drink", "slushy on the guest menu")
+o = c.post("api/orders", headers=D, json={"guest": "Ann", "lines": [{"kind": "tap", "ref_id": sl["id"], "serve": "glass", "qty": 2}]}).json()
+check(o["lines"][0]["name"] == "Irn-Bru slushy", "guest orders slushies")
+r = c.post("api/orders/scan", headers=D2, json={"code": "VFC-T0002"}).json()
+check(r["served"] and r["title"] == "Irn-Bru slushy", f"scanning the slushy label serves it: {r}")
+check(c.get("api/scan?code=VFC-T0002", headers=D2).json()["type"] == "tap", "slushy label recognised")
+r = c.post("api/pour", headers=D2, json={"code": "VFC-T0002", "guest": "Me"}).json()
+check(r["poured"] and r["serve"] == "glass", "pour a slushy without choosing a size")
+left = [t for t in c.get("api/taps", headers=A).json()["taps"] if t["id"] == sl["id"]][0]["left_ml"]
+check(left == 1800 - 3 * 260, f"three glasses off the batch: {left}")
+# a cocktail batch takes its spirits off stock, scaled up
+c.post("api/bottles", headers=A, json={"wine_id": gin["id"], "count": 4})
+gt = c.get("api/cocktails", headers=A).json()["cocktails"]
+gt = [x for x in gt if x["name"] == "Gin and Tonic"][0]
+before = c.get(f"api/wines/{gin['id']}", headers=A).json()
+r = c.patch(f"api/taps/{sl['id']}", headers=D2, json={"new_keg": True, "cocktail_id": gt["id"], "keg_ml": 1000}).json()
+check(r["item"]["name"] == "Gin and Tonic", "cocktail batch named after the cocktail")
+after = c.get(f"api/wines/{gin['id']}", headers=A).json()
+gin_ml = sum(i["ml"] for i in gt["ingredients"] if i["type"] == "London dry gin")
+tot = sum(i["ml"] for i in gt["ingredients"] if i.get("ml"))
+used = (before["in_stock"] * 700 - (700 - (before.get("opened_ml") or 700) if before.get("opened") else 0)) - (after["in_stock"] * 700 - (700 - (after.get("opened_ml") or 700) if after.get("opened") else 0))
+check(abs(used - 1000 * gin_ml / tot) < 2, f"gin for the batch came off stock: {used} ml")
+r = c.patch(f"api/taps/{sl['id']}", headers=D2, json={"empty": True}).json()
+check(r["item"] is None and not [t for t in c.get("api/menu", headers=D).json()["taps"] if t["kind"] == "slushy"], "empty machine leaves the menu")
+check(c.post("api/pour", headers=D2, json={"code": "VFC-T0002"}).status_code == 409, "can't pour from an empty slushy machine")
 
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

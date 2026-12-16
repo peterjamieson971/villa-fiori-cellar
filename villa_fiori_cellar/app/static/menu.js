@@ -7,8 +7,8 @@
   const C = window.Cellar.C;
 
   const BAR_NAME = "The Stagger Inn";
-  const CATS = [["cocktails", "Cocktails"], ["draught", "Draught"], ["wine", "Wine"], ["beer", "Beer & cider"],
-    ["spirit", "Spirits"], ["soft", "Soft drinks"]];
+  const CATS = [["cocktails", "Cocktails"], ["draught", "Draught"], ["slushy", "Slushies"], ["wine", "Wine"], ["beer", "Beer"],
+    ["cider", "Cider"], ["spirit", "Spirits"], ["soft", "Soft drinks"]];
   const state = { data: null, cat: null, q: "", basket: [], note: "", root: null, mine: [], tracking: null };
 
   /* ---------------------------------------------------------------- small helpers */
@@ -31,6 +31,8 @@
     draught: '<path d="M18 14h22v34a4 4 0 0 1-4 4H22a4 4 0 0 1-4-4z"/><path d="M40 22h5a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-5"/><path d="M18 20h22"/>',
     beer: '<path d="M24 8h12v8l4 8v26a4 4 0 0 1-4 4H24a4 4 0 0 1-4-4V24l4-8z"/><path d="M20 32h20"/>',
     cocktails: '<path d="M14 12h36L32 32z"/><path d="M32 32v18M24 54h16"/>',
+    cider: '<path d="M32 18c-9-6-20 0-18 14 2 12 10 22 18 18 8 4 16-6 18-18 2-14-9-20-18-14z"/><path d="M32 18c0-5 2-9 6-11"/>',
+    slushy: '<path d="M18 22h28l-4 32H22z"/><path d="M16 22c0-8 7-12 16-12s16 4 16 12"/><path d="M38 10l4-6"/>',
     spirit: '<path d="M18 22h28l-3 30H21z"/><path d="M20 34h24"/>',
     soft: '<rect x="20" y="10" width="24" height="44" rx="6"/><path d="M20 20h24M20 44h24"/>',
   };
@@ -39,7 +41,7 @@
     red: ["#d94a64", "#7d1a33"], white: ["#f7d774", "#c99a2e"], "rosé": ["#f9a8b8", "#c2566e"], rose: ["#f9a8b8", "#c2566e"],
     sparkling: ["#efe3a3", "#b8a45a"], sweet: ["#ffc46b", "#d1802a"], fortified: ["#c0563a", "#6e2416"],
     draught: ["#ffc94a", "#c97a10"], beer: ["#ffc94a", "#c97a10"], spirit: ["#d6a05c", "#7a4a1e"],
-    soft: ["#5eead4", "#0f766e"], wine: ["#d94a64", "#7d1a33"],
+    soft: ["#5eead4", "#0f766e"], wine: ["#d94a64", "#7d1a33"], cider: ["#c5e86c", "#4d7c0f"], slushy: ["#f9a8d4", "#2563eb"],
   };
   const COCKTAIL_TINTS = [["#e2562a", "#7a1c0b"], ["#fdba74", "#c2410c"], ["#99f6e4", "#0f766e"], ["#a16207", "#292524"],
     ["#fcd34d", "#92400e"], ["#f59e0b", "#7c2d12"], ["#c4b5fd", "#6d28d9"], ["#f9a8d4", "#9d174d"]];
@@ -73,6 +75,7 @@
   }
   function subOf(it) {
     if (it.kind === "cocktail") return it.description || "";
+    if (it.kind === "tap" && it.cat === "slushy") return it.description || "Frozen, from the slushy machine";
     if (it.kind === "tap") return it.style || "On the PerfectDraft";
     if (it.cat === "wine") {
       if (it.open) return `Open · about ${words(it.glasses_left)} glass${it.glasses_left === 1 ? "" : "es"} left`;
@@ -83,8 +86,8 @@
   function items() {
     const d = state.data, out = [];
     d.cocktails.forEach(c => out.push(Object.assign({}, c, { kind: "cocktail", cat: "cocktails", ref: c.id })));
-    d.taps.forEach(t => out.push(Object.assign({}, t.item, { kind: "tap", cat: "draught", ref: t.id, tap: t })));
-    ["wine", "beer", "spirit", "soft"].forEach(cat => d[cat].forEach(it => out.push(Object.assign({}, it, { kind: "item", cat, ref: it.id }))));
+    d.taps.forEach(t => out.push(Object.assign({}, t.item, { kind: "tap", cat: t.kind === "slushy" ? "slushy" : "draught", ref: t.id, tap: t })));
+    ["wine", "beer", "cider", "spirit", "soft"].forEach(cat => (d[cat] || []).forEach(it => out.push(Object.assign({}, it, { kind: "item", cat, ref: it.id }))));
     out.forEach(it => { it.title = titleOf(it); it.key = it.kind + ":" + it.ref; });
     return out;
   }
@@ -182,13 +185,16 @@
   }
 
   function hero() {
-    const tap = state.items.find(i => i.kind === "tap");
+    const tap = state.items.find(i => i.cat === "draught") || state.items.find(i => i.cat === "slushy");
     const box = h("div", { class: "sg-hero" }, h("img", { src: "static/bar.jpg", alt: "The bar at The Stagger Inn" }));
     if (tap) {
+      const frozen = tap.cat === "slushy";
+      const slushy = !frozen && state.items.find(i => i.cat === "slushy");
       box.append(h("div", { class: "txt" },
-        h("div", { class: "grow" }, h("div", { class: "sg-kicker" }, "On draught " + when()), h("h2", {}, tap.title),
-          h("div", { class: "s" }, tap.style || tap.description || "Fresh from the PerfectDraft")),
-        h("button", { class: "pour", onclick: () => openItem(tap) }, "Pour me one")));
+        h("div", { class: "grow" }, h("div", { class: "sg-kicker" }, (frozen ? "In the slushy machine " : "On draught ") + when()), h("h2", {}, tap.title),
+          h("div", { class: "s" }, frozen ? (tap.description || "Frozen and ready") : (tap.style || tap.description || "Fresh from the PerfectDraft")),
+          slushy ? h("button", { class: "s", style: "margin-top:6px;color:#ffd28a;font-weight:600", onclick: () => openItem(slushy) }, "Also tonight: " + slushy.title + " slushy ›") : null),
+        h("button", { class: "pour", onclick: () => openItem(tap) }, frozen ? "One please" : "Pour me one")));
     } else {
       box.append(h("div", { class: "txt" }, h("div", { class: "grow" }, h("div", { class: "sg-kicker" }, "Welcome"), h("h2", {}, "Pull up a stool"),
         h("div", { class: "s" }, "Have a look and order from here."))));
@@ -214,7 +220,7 @@
 
   function card(it) {
     const pic = picture(it, "sg-pic");
-    const tag = it.kind === "tap" ? ["On draught", true] : it.special ? ["House special"] : it.open ? ["Open", true] : null;
+    const tag = it.cat === "slushy" ? ["Frozen", true] : it.kind === "tap" ? ["On draught", true] : it.special ? ["House special"] : it.open ? ["Open", true] : null;
     if (tag) pic.append(h("span", { class: "sg-tag" + (tag[1] ? " live" : "") }, tag[0]));
     const sub = subOf(it);
     return h("button", { class: "sg-card g-card", onclick: () => openItem(it) }, pic,
@@ -258,6 +264,7 @@
   }
 
   function serveGroups(it) {
+    if (it.cat === "slushy") return [];
     if (it.kind === "tap") return [{ key: "serve", opts: [["pint", "Pint"], ["half", "Half pint"]] }];
     if (it.cat === "wine") return [{ key: "serve", opts: [["glass", "A glass"], ["bottle", "The bottle"]] }];
     if (it.cat === "spirit") {
@@ -288,7 +295,8 @@
       groups.forEach(g => { choices[g.key] = g.opts[0][0]; });
       let qty = 1;
       const pic = picture(it, "pic");
-      if (it.kind === "tap") pic.append(h("span", { class: "sg-tag live" }, "On draught"));
+      if (it.cat === "slushy") pic.append(h("span", { class: "sg-tag live" }, "Frozen"));
+      else if (it.kind === "tap") pic.append(h("span", { class: "sg-tag live" }, "On draught"));
       else if (it.special) pic.append(h("span", { class: "sg-tag" }, "House special"));
       const nudge = h("div");
       const drawNudge = () => {
@@ -322,7 +330,7 @@
       sh.append(h("div", { class: "scroll" }, pic,
         h("div", { class: "in" },
           h("div", {}, h("h2", { class: "sg-big" }, it.title),
-            it.kind !== "cocktail" && subOf(it) && !it.open ? h("div", { class: "sg-meta", style: "margin-top:6px" }, subOf(it)) : null),
+            it.kind !== "cocktail" && it.cat !== "slushy" && subOf(it) && !it.open ? h("div", { class: "sg-meta", style: "margin-top:6px" }, subOf(it)) : null),
           nudge,
           notes ? h("div", { class: "sg-p" }, notes) : null,
           ings.length ? [h("div", { class: "sg-label" }, "What's in it"),
@@ -344,7 +352,8 @@
 
   function addToBasket(it, choices, qty) {
     let serve = "", mixer_id = null, sv = "";
-    if (it.kind === "tap") { serve = choices.serve; sv = choices.serve === "half" ? "Half pint" : "Pint"; }
+    if (it.cat === "slushy") { serve = "glass"; sv = "Frozen"; }
+    else if (it.kind === "tap") { serve = choices.serve; sv = choices.serve === "half" ? "Half pint" : "Pint"; }
     else if (it.cat === "wine") { serve = choices.serve; sv = choices.serve === "glass" ? "A glass" : "The bottle"; }
     else if (it.cat === "spirit") {
       const how = choices.how || "neat";
@@ -466,7 +475,7 @@
       h("div", { class: "big" }, big), h("div", { class: "p" }, p),
       o.status === "cancelled" ? null : steps(o.status),
       h("div", { class: "sg-list g-card", style: "margin-top:4px" }, o.lines.map(l => h("div", { class: "sg-li" },
-        h("span", { class: "grow" }, `${l.qty} × ${l.name}`), l.serve ? h("span", { class: "v" }, cap(l.serve.split(" · ")[0])) : null))));
+        h("span", { class: "grow" }, `${l.qty} × ${l.name}`), l.serve ? h("span", { class: "v" }, l.kind === "tap" && l.serve === "glass" ? "Frozen" : cap(l.serve.split(" · ")[0])) : null))));
   }
   function track(id, fallback) {
     state.tracking = id;

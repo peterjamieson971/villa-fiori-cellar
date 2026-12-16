@@ -28,13 +28,13 @@
     return s;
   }
   const TINT = {
-    wine: ["#d94a64", "#7d1a33"], beer: ["#ffc94a", "#e38b12"], keg: ["#5ac8fa", "#2f6fbf"], spirit: ["#d6a05c", "#8a5523"],
+    wine: ["#d94a64", "#7d1a33"], beer: ["#ffc94a", "#e38b12"], cider: ["#c5e86c", "#5c9a1f"], keg: ["#5ac8fa", "#2f6fbf"], spirit: ["#d6a05c", "#8a5523"],
     mixer: ["#5ee7df", "#21a3c4"], soft: ["#c86dd7", "#6a3093"], red: ["#e0475b", "#8e1b35"], white: ["#f7d774", "#d9a23a"],
     "rosé": ["#ffb0b8", "#ef6f87"], sparkling: ["#f3e7a9", "#c9b56a"],
   };
   const KPATH = {
     wine: "M22 6h20l-1 14c-1 8-6 12-9 12s-8-4-9-12zM32 32v18M24 54h16", beer: "M18 14h22v34a4 4 0 0 1-4 4H22a4 4 0 0 1-4-4zM40 22h5a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-5",
-    keg: "M16 12h32v40H16zM16 22h32M16 42h32", spirit: "M18 22h28l-3 30H21zM20 34h24", mixer: "M20 10h24v44H20zM20 20h24M20 44h24", soft: "M20 10h24v44H20zM20 20h24M20 44h24",
+    cider: "M24 8h12v8l4 8v26a4 4 0 0 1-4 4H24a4 4 0 0 1-4-4V24l4-8zM20 32h20", keg: "M16 12h32v40H16zM16 22h32M16 42h32", spirit: "M18 22h28l-3 30H21zM20 34h24", mixer: "M20 10h24v44H20zM20 20h24M20 44h24", soft: "M20 10h24v44H20zM20 20h24M20 44h24",
   };
   function grad(cat, colour) { const [a, b] = TINT[(colour || "").toLowerCase()] || TINT[cat] || TINT.wine; return `linear-gradient(160deg, ${a}, ${b})`; }
   function kindIcon(cat, size = 22) {
@@ -192,7 +192,7 @@
         S.scan = { type: "wine", w: r.wine };
       }
     } else if (r.type === "tap") {
-      feedback(true, "The PerfectDraft", "Opening the Bar tab");
+      feedback(true, r.tap.name, "Opening the Bar tab");
       show("bar"); return;
     } else {
       feedback(false, "Not in stock yet", code, ["Add it", () => startWizard(code)]);
@@ -267,7 +267,7 @@
   }
 
   function serveText(l) {
-    if (l.kind === "tap") return (l.serve === "half" ? "Half pint" : "Pint") + " · PerfectDraft";
+    if (l.kind === "tap") return l.serve === "glass" ? "Frozen · Ninja SLUSHi" : (l.serve === "half" ? "Half pint" : "Pint") + " · PerfectDraft";
     if (l.kind === "cocktail") return l.recipe ? `${l.recipe.glass ? l.recipe.glass + " glass" : "Cocktail"} · tap for the recipe` : "Cocktail";
     const s = l.serve ? l.serve.replace(/ · /g, ", ") : (l.category === "wine" ? "Bottle" : "");
     return [s ? s[0].toUpperCase() + s.slice(1) : "", l.mixer ? "with " + l.mixer : ""].filter(Boolean).join(" ");
@@ -289,7 +289,7 @@
           h("b", {}, `${l.qty > 1 ? l.qty + " × " : ""}${l.name}`),
           h("div", { class: "hh-s" }, serveText(l)),
           l.where && !l.made && l.kind === "item" ? h("div", { class: "hh-where" }, ic("pin", 12, "#ff9f0a", 2.4), l.where) : null,
-          scannable ? h("div", { class: "hh-scanhint" }, ic("scan", 14, "#409cff", 2.2), l.kind === "tap" ? "Scan the PerfectDraft label" : "Scan the bottle") : null),
+          scannable ? h("div", { class: "hh-scanhint" }, ic("scan", 14, "#409cff", 2.2), l.kind === "tap" ? (l.serve === "glass" ? "Scan the slushy machine's label" : "Scan the PerfectDraft label") : "Scan the bottle") : null),
         l.made ? h("button", { class: "hh-made done", disabled: true }, "Made ✓")
           : h("button", { class: "hh-made" + (scannable ? " alt" : ""), onclick: made }, "Made")),
       open ? recipeBox(l) : null);
@@ -366,7 +366,7 @@
     const pick = body => { sh.close(); pourIt(body); };
     const fixed = [
       ...taps.filter(t => t.item).map(t => h("button", { class: "hh-row", onclick: () => pick({ kind: "tap", ref_id: t.id }) },
-        h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(t.item)), h("div", { class: "hh-s" }, "PerfectDraft")))),
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(t.item)), h("div", { class: "hh-s" }, t.name)))),
       ...ck.cocktails.filter(c => c.available).map(c => h("button", { class: "hh-row", onclick: () => pick({ kind: "cocktail", ref_id: c.id }) },
         h("div", { class: "grow" }, h("div", { class: "hh-t" }, c.name), h("div", { class: "hh-s" }, "Cocktail")))),
     ];
@@ -716,7 +716,7 @@
         h("div", { class: "hh-s" }, S.barOpen ? "Guests can order · Stagger Inn Wi-Fi has internet" : "Ordering off · Stagger Inn Wi-Fi blocked")),
       h("span", { class: "hh-switch" + (S.barOpen ? " on" : "") }));
     const out = head("Bar").concat([sw]);
-    taps.forEach(t => out.push(h("div", { class: "hh-sec" }, "PerfectDraft"), tapCard(t, kegs.wines)));
+    taps.forEach(t => out.push(h("div", { class: "hh-sec" }, t.name), t.kind === "slushy" ? slushyCard(t, ck.cocktails) : tapCard(t, kegs.wines)));
     // Open wine: what guests see first under "Off the grape". Finish a bottle here to take it off.
     const openW = (menu.open_wines || []).map(id => (menu.wine || []).find(w => w.id === id)).filter(Boolean);
     out.push(h("div", { class: "row between", style: "margin-top:6px" }, h("span", { class: "hh-sec", style: "margin:0" }, "Open wine"),
@@ -776,6 +776,57 @@
         } }, "Put on tap"))) : h("div", { class: "hh-s" }, "No kegs in the store. Scan one in as a PerfectDraft keg.")));
     return card;
   }
+  /* The Ninja SLUSHi: what's in it, glasses left, a new batch, empty. */
+  function slushyCard(t, cocktails) {
+    const card = h("div", { class: "hh-card pad" });
+    const pct = t.item ? Math.max(0, Math.min(100, Math.round(100 * t.left_ml / t.keg_ml))) : 0;
+    card.append(t.item
+      ? h("div", { style: "display:flex;gap:16px;align-items:center" },
+          h("div", { class: "hh-keg slushy" }, h("div", { style: `height:${pct}%` })),
+          h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-size:19px;font-weight:700;line-height:1.2" }, t.item.name),
+            h("div", { class: "hh-big" }, `${t.left_glasses} glass${t.left_glasses === 1 ? "" : "es"}`),
+            h("div", { class: "hh-s" }, `About ${(t.left_ml / 1000).toFixed(1)} L left`)))
+      : h("div", { class: "hh-s", style: "font-size:15px" }, "Empty. Start a batch and it goes on the guest menu."));
+    card.append(h("div", { class: "hh-grid2" },
+      h("button", { class: "hh-btn" + (t.item ? "" : " primary"), onclick: () => slushyBatch(t, cocktails) }, t.item ? "New batch" : "Start a batch"),
+      t.item ? h("button", { class: "hh-btn", onclick: async () => {
+        if (!(await ask(`Slushy machine empty? ${t.item.name} comes off the guest menu.`, "It's empty"))) return;
+        await api(`api/taps/${t.id}`, { method: "PATCH", body: { empty: true } }); feedback(true, "Slushy machine empty"); show("bar");
+      } }, "It's empty") : null));
+    card.append(h("div", { class: "hh-s", style: "display:flex;align-items:center;gap:6px" }, ic("scan", 14, "rgba(235,235,245,0.6)", 2.2), `Scan label ${t.code} on the machine to serve`));
+    return card;
+  }
+  function slushyBatch(t, cocktails) {
+    let pick = null;
+    const field = "width:100%;height:46px;border-radius:12px;border:none;background:#2c2c2e;color:#fff;font-size:16px;padding:0 14px;outline:none;box-sizing:border-box";
+    const name = h("input", { placeholder: "Or type it, e.g. Irn-Bru slushy", style: field });
+    const notes = h("input", { placeholder: "A line for the menu (optional)", style: field });
+    const litres = h("input", { type: "number", inputmode: "decimal", step: "0.1", min: "0.5", max: "4.5", value: (t.keg_ml / 1000).toFixed(1), style: field + ";text-align:center;font-weight:700" });
+    const list = h("div", { class: "hh-card" });
+    const draw = () => {
+      list.innerHTML = "";
+      cocktails.filter(c => c.available).forEach(c => list.append(h("button", { class: "hh-row", onclick: () => { pick = pick === c.id ? null : c.id; if (pick) name.value = ""; draw(); } },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, c.name), h("div", { class: "hh-s" }, c.ingredients.filter(i => i.ml).map(i => i.type).join(", "))),
+        h("span", { class: "hh-switch" + (pick === c.id ? " on" : "") }))));
+      if (!list.children.length) list.append(h("div", { class: "hh-row" }, h("div", { class: "hh-s" }, "No cocktails can be made from stock right now.")));
+    };
+    draw();
+    name.addEventListener("input", () => { if (name.value) { pick = null; draw(); } });
+    const s = sheet("What's in the slushy machine?",
+      h("div", { class: "hh-s" }, "Pick a cocktail and its spirits come off stock, scaled up to the batch. Or type anything."),
+      list, name, notes,
+      h("div", { class: "hh-s" }, "Litres in the machine (the Ninja SLUSHi takes up to 1.9)"), litres,
+      h("button", { class: "hh-btn primary big wide", onclick: async () => {
+        const v = parseFloat(litres.value);
+        if (!pick && !name.value.trim()) { feedback(false, "Pick a cocktail or type a name"); return; }
+        if (isNaN(v) || v < 0.3 || v > 4.5) { feedback(false, "Between 0.3 and 4.5 litres"); return; }
+        try {
+          const r = await api(`api/taps/${t.id}`, { method: "PATCH", body: { new_keg: true, cocktail_id: pick, label: name.value.trim() || null, notes: notes.value.trim(), keg_ml: Math.round(v * 1000) } });
+          s.close(); feedback(true, r.item.name, "In the slushy machine"); show("bar");
+        } catch (e) { feedback(false, e.message); }
+      } }, "Start the batch"));
+  }
+
   function litresSheet(t) {
     const inp = h("input", { type: "number", inputmode: "decimal", step: "0.1", min: "0", max: "6", value: (t.left_ml / 1000).toFixed(1),
       style: "width:100%;height:64px;border-radius:14px;border:none;background:#2c2c2e;color:#fff;font-size:32px;font-weight:700;text-align:center;outline:none" });
