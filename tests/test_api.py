@@ -630,3 +630,5 @@ check(any(x["name"] == "Coca-Cola" for x in _m["mixers"]) and not any(x["name"] 
 check(any(x["id"] == _coke["id"] for x in _m["soft"]), "Coke on the soft drinks list too")
 _nb = [w["name"] for w in c.get("api/wines?nobarcode=1", headers=A).json()["wines"]]
 check("Diet Coke" in _nb and "Tea" not in _nb, f"items without a barcode offered for linking: {_nb[:6]}")
+_inl = [w["name"] for w in c.get("api/wines?stock=in&category=soft", headers=A).json()["wines"]]
+check("Diet Coke" in _inl and "Tea" in _inl, "always-available drinks show in the stock list's in-stock view")

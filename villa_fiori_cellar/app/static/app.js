@@ -1431,7 +1431,7 @@ async function viewWines() {
       h("div", { class: "grow" }, h("div", { class: "title" }, wineTitle(w)),
         h("div", { class: "sub" }, [CATEGORY_NAMES[w.category] || "", w.style || w.region, w.tier !== "house" ? w.tier : "",
           w.opened ? `open bottle ~${w.opened_ml} ml left` : ""].filter(Boolean).join(" · "))),
-      colourPill(w.colour), h("span", { class: "count" }, w.in_stock))));
+      colourPill(w.colour), w.untracked ? h("span", { class: "pill" }, "Always") : h("span", { class: "count" }, w.in_stock))));
   };
   let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 250); });
   onlyIn.addEventListener("change", load);
@@ -1810,7 +1810,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.48";
+const APP_VERSION = "0.1.49";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

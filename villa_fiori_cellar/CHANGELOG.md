@@ -192,3 +192,6 @@
 
 ## 0.1.48
 - Coca-Cola Original, Diet Coke and Irn-Bru are always available (bought in multipacks, no barcodes on the cans): on the menu now and not counted. The Cokes as mixers take nothing off stock either.
+
+## 0.1.49
+- Always-available drinks (colas, coffee, tea, water) show in the stock list with "In stock only" on, marked "Always" instead of a count, and in the handheld's Pour search.

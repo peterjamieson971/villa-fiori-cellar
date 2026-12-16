@@ -995,7 +995,7 @@ def wines_list(request: Request, q: str = "", stock: str = "any", category: str 
     sql += " ORDER BY producer, name, vintage"
     out = [_wine_summary(w) for w in db.rows(sql, args)]
     if stock == "in":
-        out = [w for w in out if w["in_stock"] > 0]
+        out = [w for w in out if w["in_stock"] > 0 or w.get("untracked")]   # always-available drinks count as in
     return {"wines": out}
 
 
