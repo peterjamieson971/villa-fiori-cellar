@@ -641,7 +641,7 @@ async function viewDisplays() {
       const role = h("select", { style: "max-width:240px" }, roleOpts(d.role));
       role.addEventListener("change", async () => {
         try { await api("api/displays/" + d.id, { method: "PATCH", body: { role: role.value } }); toast(`${d.name} → ${role.selectedOptions[0].textContent}`); viewDisplays(); }
-        catch (e) { toast(e.message, true); }
+        catch (e) { toast(e.message, true); viewDisplays(); }
       });
       const act = (a, v) => api(`api/displays/${d.id}/action`, { method: "POST", body: { action: a, value: v } })
         .then(() => toast("Done")).catch(e => toast(e.message, true));
@@ -729,7 +729,10 @@ async function viewSettings() {
       roles.map(r => {
         if (r.kind !== "dashboard") return h("div", { class: "row between" }, h("span", {}, r.name), h("span", { class: "muted small" }, r.kind === "off" ? "Screen off" : "Cellar page"));
         const url = h("input", { value: r.url, style: "max-width:320px" });
-        url.addEventListener("change", async () => { await api("api/roles/" + r.key, { method: "PATCH", body: { url: url.value } }); toast("Saved"); });
+        url.addEventListener("change", async () => {
+          try { await api("api/roles/" + r.key, { method: "PATCH", body: { url: url.value } }); toast("Saved"); }
+          catch (e) { toast(e.message, true); url.value = r.url; }
+        });
         return h("div", { class: "row between" }, h("span", {}, r.name), url);
       })),
     h("div", { class: "card small muted stack" }, h("h3", {}, "About"),

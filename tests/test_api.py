@@ -103,9 +103,14 @@ c.patch("api/settings", headers=A, json={"bar_open": True})
 check(c.get("api/displays/me", headers=D).json()["effective_role"] == "bar_guest", "bar open restores the role")
 
 # dashboard role
+r = c.patch(f"api/displays/{did}", headers=A, json={"role": "guest_room"})
+check(r.status_code == 400 and "no Home Assistant dashboard" in r.json()["detail"], "missing guest room dashboard refused")
+check(c.get("api/watch", params={"k": reg["key"]}).json()["role"] == "bar_guest", "screen stays put after a refused role")
+check(c.patch("api/roles/guest_room", headers=A, json={"url": "/guest-room/nope"}).status_code == 400, "role address must be a real dashboard")
+c.patch("api/roles/guest_room", headers=A, json={"url": "/kitchen-tablet/av-guest-room"})
 c.patch(f"api/displays/{did}", headers=A, json={"role": "guest_room"})
 wt = c.get("api/watch", params={"k": reg["key"]}).json()
-check(wt["kind"] == "dashboard" and wt["url"].startswith("http://192.168.1.95:8123/guest-room/home?cellar_display="), f"guest room role → {wt['url'][:60]}")
+check(wt["kind"] == "dashboard" and wt["url"].startswith("http://192.168.1.95:8123/kitchen-tablet/av-guest-room?cellar_display="), f"guest room role → {wt['url'][:60]}")
 
 # Fully Kiosk display: role change drives HA
 reg2 = c.post("api/displays/register", json={"user_agent": "Android 14; F20U"}).json()

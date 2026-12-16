@@ -14,6 +14,8 @@ import logging
 import os
 import time
 import uuid
+
+import httpx
 from pathlib import Path
 from typing import Any, Optional
 
@@ -227,6 +229,39 @@ def role_target(d: dict) -> dict:
             "launcher": launcher_url}
 
 
+_dash_cache: dict[str, tuple[float, bool]] = {}
+
+
+async def dashboard_exists(path: str) -> bool:
+    """Home Assistant answers 404 for a dashboard that doesn't exist, and a screen sent
+    there is stranded (no page, so no role watcher). Check before sending anyone."""
+    if not path:
+        return False
+    url = path if path.startswith("http") else OPTS["ha_url"] + "/" + path.lstrip("/")
+    hit = _dash_cache.get(url)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    if ha.MOCK:
+        ok = not path.startswith("/guest-room")
+    else:
+        try:
+            async with httpx.AsyncClient(timeout=6, follow_redirects=True) as client:
+                ok = (await client.get(url)).status_code == 200
+        except Exception as e:  # noqa: BLE001
+            log.warning("Couldn't check dashboard %s: %s", url, e)
+            ok = True  # can't tell; don't block
+    _dash_cache[url] = (time.time(), ok)
+    return ok
+
+
+async def check_role_usable(role_key: str) -> None:
+    r = roles_map().get(role_key)
+    if r and r["kind"] == "dashboard" and not await dashboard_exists(r["url"]):
+        where = r["url"] or "(no address set)"
+        raise HTTPException(400, f"There's no Home Assistant dashboard at {where} yet. "
+                                 f"Set the {r['name']} address under Settings first.")
+
+
 async def _fully_apply(d: dict, target: dict) -> None:
     """Fully Kiosk displays are driven by Home Assistant directly, wherever they are."""
     if d["kind"] != "fully" or not d["fully_device"]:
@@ -389,6 +424,8 @@ async def display_patch(display_id: int, body: DisplayPatch):
             continue
         if name in ("role", "home_role") and val not in roles:
             raise HTTPException(400, f"Unknown role {val}")
+        if name == "role" and val != d["role"]:
+            await check_role_usable(val)
         if name == "kind" and val not in ("fully", "browser"):
             raise HTTPException(400, "kind must be fully or browser")
         fields.append(f"{name}=?")
@@ -464,6 +501,10 @@ class RolePatch(BaseModel):
 async def role_patch(key: str, body: RolePatch):
     if key not in roles_map():
         raise HTTPException(404, "No such role")
+    if body.url is not None and body.url.strip():
+        _dash_cache.pop(body.url.strip(), None)
+        if not await dashboard_exists(body.url.strip()):
+            raise HTTPException(400, f"Home Assistant has no dashboard at {body.url.strip()}. Check the address.")
     with db.tx() as c:
         if body.name is not None:
             c.execute("UPDATE roles SET name=? WHERE key=?", (body.name.strip(), key))
