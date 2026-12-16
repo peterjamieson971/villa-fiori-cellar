@@ -164,3 +164,6 @@
 ## 0.1.40
 - Opening the bar asks what guests can order tonight: House only, House and Good, or Everything except Private. Kitchen screen (switch and Open the bar) and the handheld. Change it while open from the home banner ("Guests: … ›") or the handheld's Bar tab.
 - Guests (guest door, phones, bar iPad) only see and can only order up to tonight's level; an order above it is refused. The handheld always sees everything, Private included, and can pour or order anything.
+
+## 0.1.41
+- Picture search is far more dependable for bottled and canned drinks: it looks the barcode up on Open Food Facts first (an exact match, in a second or two), then Claude's web search, then Open Food Facts by brand and name, then Wikipedia for cocktails, slushies and plain things like water or tonic. If Claude's search fails or is switched off, the open sources still run.

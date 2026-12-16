@@ -757,7 +757,7 @@
         h("span", { class: "hh-s" }, z.label ? (z.webPic ? "Picture from the web" : "Picture: from your photo") : "No picture yet"),
         h("button", { class: "hh-btn small tinted", onclick: async e => {
           e.target.disabled = true; e.target.textContent = "Searching…";
-          try { const r = await api("api/web-image", { method: "POST", body: { producer: f.producer || "", name: f.name || "", vintage: f.vintage || "", region: f.region || "", country: f.country || "", style: f.style || "", category: f.category } });
+          try { const r = await api("api/web-image", { method: "POST", body: { producer: f.producer || "", name: f.name || "", vintage: f.vintage || "", region: f.region || "", country: f.country || "", style: f.style || "", category: f.category, barcode: f.barcode || z.barcode || "" } });
             z.label = r.image; z.webPic = true; feedback(true, "Found a picture", r.source || ""); show("add"); }
           catch (err) { feedback(false, err.message); e.target.disabled = false; e.target.textContent = "Find a clean one online"; }
         } }, "Find a clean one online"),

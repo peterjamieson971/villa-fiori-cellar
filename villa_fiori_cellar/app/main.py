@@ -1336,6 +1336,7 @@ class FieldsIn(BaseModel):
     country: str = ""
     style: str = ""
     category: str = ""
+    barcode: str = ""
 
 
 @app.post("/api/enrich")
@@ -1361,15 +1362,23 @@ async def web_image(request: Request, body: FieldsIn):
 
 async def web_picture(fields: dict) -> dict:
     """Find a picture online for these fields (a bottle, a cocktail, a slushy), save it, return its name."""
-    body = FieldsIn(**{k: v for k, v in fields.items() if k in FieldsIn.model_fields})
+    body = FieldsIn(**{k: str(v or "") for k, v in fields.items() if k in FieldsIn.model_fields})
+    # 1. The barcode on Open Food Facts: an exact match, a clean product photo, and quick.
+    if body.barcode.strip().isdigit():
+        url, page = await _off_by_barcode(body.barcode.strip())
+        if url:
+            name = await _save_picture(url, page)
+            if name:
+                return {"image": name, "source": "Open Food Facts"}
+    # 2. Claude searches the web.
     try:
-        found = await ha.find_image(body.model_dump(), OPTS["ai_task_entity"])
+        found = await ha.find_image(body.model_dump(exclude={"barcode"}), OPTS["ai_task_entity"])
     except Exception as e:  # noqa: BLE001
         log.warning("Image search failed: %s", e)
-        raise HTTPException(502, "Claude couldn't search for a picture this time.")
+        found = {}
     if found.get("web_search_used", "").lower().startswith("no"):
-        raise HTTPException(501, "Claude in Home Assistant doesn't have web search turned on, so it can't "
-                                 "look for a picture online yet.")
+        log.info("Claude has no web search; trying the open sources only")
+        found = {}
     is_url = lambda u: u.startswith(("http://", "https://"))   # noqa: E731
     lines = lambda v: [x.strip(" <>\t") for x in str(v or "").replace(",", "\n").split("\n") if is_url(x.strip(" <>\t"))]  # noqa: E731
     images = lines(found.get("image_url")) + lines(found.get("more_images"))
@@ -1389,9 +1398,17 @@ async def web_picture(fields: dict) -> dict:
         name = await _save_picture(url, page)
         if name:
             return {"image": name, "source": page or url}
-    # Cocktails and slushies: Wikipedia's photo of the drink, which can always be downloaded.
-    if body.category in ("cocktail", "slushy"):
-        url, page = await _wikipedia_picture(body.name)
+    # 3. Open Food Facts by name: most bottled and canned drinks are there, and its photos download.
+    if body.category not in ("cocktail", "slushy"):
+        url, page = await _off_by_name(body.producer, body.name, body.category)
+        if url:
+            name = await _save_picture(url, page)
+            if name:
+                return {"image": name, "source": "Open Food Facts"}
+    # 4. Wikipedia's photo of the drink, which can always be downloaded: cocktails, slushies, and plain
+    #    things like water, tonic or cola.
+    if body.category in ("cocktail", "slushy", "soft", "mixer"):
+        url, page = await _wikipedia_picture(body.name or body.producer)
         if url:
             name = await _save_picture(url, page)
             if name:
@@ -1400,6 +1417,61 @@ async def web_picture(fields: dict) -> dict:
         raise HTTPException(404, "Claude found pictures, but the websites wouldn't let us download them. "
                                  "Try again for different ones, or upload your own.")
     raise HTTPException(404, "No good picture of this turned up online. Try again, or upload your own.")
+
+
+OFF_UA = {"User-Agent": "StaggerInnCellar/1.0 (home bar stock app; Home Assistant add-on)"}
+
+
+def _off_image(p: dict) -> str:
+    """The best front picture Open Food Facts has for a product: full size where there is one."""
+    u = p.get("image_front_url") or p.get("image_url") or ""
+    return u.replace(".400.jpg", ".full.jpg") if u else ""
+
+
+async def _off_by_barcode(code: str) -> tuple[str, str]:
+    if ha.MOCK:
+        return "", ""
+    try:
+        async with httpx.AsyncClient(timeout=10, headers=OFF_UA) as client:
+            r = await client.get(f"https://world.openfoodfacts.org/api/v2/product/{code}.json",
+                                 params={"fields": "product_name,brands,image_front_url,image_url"})
+        j = r.json() if r.status_code == 200 else {}
+        if j.get("status") == 1:
+            u = _off_image(j.get("product") or {})
+            log.info("Open Food Facts barcode %s: %s", code, u or "no picture")
+            return u, f"https://world.openfoodfacts.org/product/{code}"
+        log.info("Open Food Facts barcode %s: not found", code)
+    except Exception as e:  # noqa: BLE001
+        log.info("Open Food Facts barcode lookup failed: %s", e)
+    return "", ""
+
+
+async def _off_by_name(producer: str, name: str, category: str) -> tuple[str, str]:
+    """Search Open Food Facts by brand and name; take the most-scanned match whose name shares a word."""
+    if ha.MOCK:
+        return "", ""
+    words = [_fold(w) for w in f"{producer} {name}".split() if len(_fold(w)) > 2]
+    q = " ".join(dict.fromkeys((producer + " " + name).split())).strip()
+    if not q:
+        return "", ""
+    try:
+        async with httpx.AsyncClient(timeout=12, headers=OFF_UA) as client:
+            r = await client.get("https://world.openfoodfacts.org/cgi/search.pl", params={
+                "search_terms": q, "search_simple": 1, "action": "process", "json": 1, "page_size": 20,
+                "sort_by": "unique_scans_n", "fields": "code,product_name,brands,image_front_url,image_url"})
+        prods = r.json().get("products", []) if r.status_code == 200 else []
+        for p in prods:
+            u = _off_image(p)
+            if not u:
+                continue
+            title = _fold(f"{p.get('brands', '')} {p.get('product_name', '')}")   # letters only, so "in" works
+            if not words or any(w in title for w in words):
+                log.info("Open Food Facts search %r: %s %s", q, p.get("brands"), p.get("product_name"))
+                return u, f"https://world.openfoodfacts.org/product/{p.get('code', '')}"
+        log.info("Open Food Facts search %r: nothing with a picture (%d results)", q, len(prods))
+    except Exception as e:  # noqa: BLE001
+        log.info("Open Food Facts search failed: %s", e)
+    return "", ""
 
 
 async def _save_picture(url: str, page: str = "") -> str:

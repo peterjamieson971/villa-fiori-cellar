@@ -1403,7 +1403,7 @@ function pictureEditor(w, fields) {
     try {
       const f = fields.read();
       const body = {};
-      for (const k of ["producer", "name", "vintage", "region", "country", "style", "category"]) body[k] = String(f[k] ?? w[k] ?? "");
+      for (const k of ["producer", "name", "vintage", "region", "country", "style", "category", "barcode"]) body[k] = String(f[k] ?? w[k] ?? "");
       const r = await api("api/web-image", { method: "POST", body });
       await set(r.image, "From " + (r.source || "the web"));
     } catch (e) { note.textContent = ""; toast(e.message, true); }
@@ -1752,7 +1752,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.40";
+const APP_VERSION = "0.1.41";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
