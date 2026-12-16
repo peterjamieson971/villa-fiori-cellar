@@ -48,7 +48,7 @@ check(lab["fields"].get("producer") == "Château Musar", "quick label read via a
 check("tasting_notes" not in lab["fields"] and "label_box" not in lab["fields"], "step 1 has no tasting notes or box")
 check(lab["label_image"].endswith("-label.jpg") and lab["photo"] != lab["label_image"], "label cropped from the photo")
 crop = Image.open(io.BytesIO(c.get("api/labels/" + lab["label_image"]).content))
-check(abs(crop.size[0] - 660) < 5 and abs(crop.size[1] - 608) < 5, f"crop size {crop.size}")
+check(abs(crop.size[0] - 620) < 5 and abs(crop.size[1] - 576) < 5, f"crop size {crop.size}")
 en = c.post("api/enrich", headers=A, json={"producer": "Château Musar", "vintage": "2016"}).json()
 check(en["fields"].get("tasting_notes", "").startswith("Dried cherry"), "step 2 adds tasting notes")
 wi = c.post("api/web-image", headers=A, json={"producer": "Château Musar"})
@@ -532,3 +532,17 @@ check(c.post(f"api/bottles/{ob['bottle_id']}/level", headers=D2, json={"level_ml
 
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)
+
+# ---- hand crop of a label photo
+import io as _io
+from PIL import Image as _Image
+_b = _io.BytesIO(); _Image.new("RGB", (800, 600), (200, 50, 50)).save(_b, "JPEG")
+_r = c.post("api/label", headers=A, files={"image": ("l.jpg", _b.getvalue(), "image/jpeg")}, data={"category": "wine"}).json()
+check(_r.get("label_box") == [20.0, 10.0, 60.0, 70.0], f"label box returned: {_r.get('label_box')}")
+_cr = c.post(f"api/labels/{_r['photo']}/crop", headers=A, json={"left": 10, "top": 10, "width": 50, "height": 50})
+check(_cr.status_code == 200 and "-crop-" in _cr.json()["image"], "hand crop saved")
+_im = _Image.open(_io.BytesIO(c.get("api/labels/" + _cr.json()["image"]).content))
+check(_im.size == (400, 300), f"hand crop size {_im.size}")
+check(c.post("api/labels/../x.jpg/crop", headers=A, json={"left": 1, "top": 1, "width": 50, "height": 50}).status_code in (404, 405), "bad name refused")
+check(c.post(f"api/labels/{_r['photo']}/crop", json={"left": 1, "top": 1, "width": 50, "height": 50}).status_code == 401, "crop needs sign-in")
+check(c.get(f"api/labels/{_cr.json()['image']}/original", headers=A).json()["photo"] == _r["photo"], "original found from crop")

@@ -150,15 +150,17 @@ QUICK_STRUCTURE = {
     "size_ml": _field("Bottle or can size in millilitres as a whole number, e.g. 750, 700, 330; empty if not shown"),
     "abv": _field("Alcohol by volume as printed, e.g. 13.5%"),
     "confidence": _field("Exactly one word: high, medium or low"),
-    "label_box": _field("Where the front label sits in the photo, as four whole numbers 0-100 separated by "
-                        "commas: left, top, width, height, as percentages of the photo's width and height"),
+    "label_box": _field("A tight box around the printed front label only (the paper label, not the glass, neck "
+                        "foil, cap, other bottles or background), as four whole numbers 0-100 separated by "
+                        "commas: left, top, width, height, as percentages of the photo's width and height. "
+                        "Its edges should touch the label's edges."),
 }
 
 QUICK_INSTRUCTIONS = (
     "Read the drinks label in the attached photo: wine, beer, a spirit or liqueur, a mixer or a soft drink. "
     "Give what is printed on the label, plus category and style. Use British English. If something isn't on "
     "the label, return an empty string for that field: never write placeholders such as 'unknown' or "
-    "'not visible'. Also give label_box: the rectangle of the front label within the photo."
+    "'not visible'. Also give label_box: a tight rectangle around just the front label within the photo."
 )
 
 # Step 2: fill in the rest from knowledge, text only, while the person carries on.

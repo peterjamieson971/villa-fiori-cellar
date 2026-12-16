@@ -139,3 +139,7 @@
 - Live label camera for new bottles: hold the bottle up and it takes the picture itself once the label is steady and in focus (a ring fills, then a beep), then Claude reads it. Shutter button for a quick manual shot, light button where the camera has one, "too dark" hint.
 - It reads the bottle's own barcode from the same picture, so something added "without a barcode" still gets one if it's on the label.
 - Admin: "Photograph the label" and the picture editor's "Take one". Handheld: the camera runs inside the label frame. Falls back to the camera app where the page isn't https.
+
+## 0.1.35
+- Label crops are tighter: Claude is asked for a box that touches the label's edges, and the extra margin around it is mostly gone.
+- "Crop it myself": drag a box over the label on the full photo (move it, pull its corners or edges, or draw a new one). On the add form (admin and handheld) and "Crop" in an item's picture editor, as long as the original photo is still there.

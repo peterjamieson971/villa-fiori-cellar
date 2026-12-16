@@ -663,7 +663,7 @@
         const r = await api("api/label", { method: "POST", body: fd });
         clearInterval(tick);
         if (S.wiz !== z || z.step !== 2) return;
-        z.label = r.label_image || ""; z.photo = r.photo || "";
+        z.label = r.label_image || ""; z.photo = r.photo || ""; z.box = r.label_box || null;
         Object.entries(r.fields || {}).forEach(([key, v]) => { if (v) z.fields[key] = v; });
         z.fields.category = z.kind;
         if (k.fixedSize) z.fields.size_ml = k.fixedSize;
@@ -725,7 +725,11 @@
           try { const r = await api("api/web-image", { method: "POST", body: { producer: f.producer || "", name: f.name || "", vintage: f.vintage || "", region: f.region || "", country: f.country || "", style: f.style || "", category: f.category } });
             z.label = r.image; z.webPic = true; feedback(true, "Found a picture", r.source || ""); show("add"); }
           catch (err) { feedback(false, err.message); e.target.disabled = false; e.target.textContent = "Find a clean one online"; }
-        } }, "Find a clean one online")));
+        } }, "Find a clean one online"),
+        z.photo && Cel.cropEditor ? h("button", { class: "hh-btn small tinted", onclick: async () => {
+          const name = await Cel.cropEditor(z.photo, z.box);
+          if (name) { z.label = name; z.webPic = false; feedback(true, "Cropped"); show("add"); }
+        } }, "Crop it myself") : null));
     const menu = h("input", { value: f.description || "", placeholder: "One line guests see" });
     menu.addEventListener("input", () => { f.description = menu.value; });
     const sizes = k.sizes ? h("div", { class: "hh-chips" }, k.sizes.map(([ml, l]) => h("button", { class: "hh-chip" + (+f.size_ml === ml ? " on" : ""), onclick: () => { f.size_ml = ml; show("add"); } }, l))) : null;

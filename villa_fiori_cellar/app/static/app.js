@@ -86,6 +86,71 @@ function dialog(title, ...content) {
   return ov;
 }
 
+/* Crop a label photo by hand: drag the box, or its corners and edges, over the label.
+   photo: the full photo's name; box: where to start, [left, top, width, height] in percent.
+   Resolves the new cropped picture's name, or null if cancelled. */
+function cropEditor(photo, box) {
+  let [L, T, W, H] = box && box.length === 4 ? box : [15, 10, 70, 80];
+  return new Promise(resolve => {
+    const img = h("img", { src: "api/labels/" + photo, draggable: false, class: "crop-img" });
+    const rect = h("div", { class: "crop-rect" },
+      ...["n", "s", "e", "w", "nw", "ne", "sw", "se"].map(k => h("span", { class: "crop-h " + k, "data-h": k })));
+    const stage = h("div", { class: "crop-stage" }, img, rect);
+    const draw = () => Object.assign(rect.style, { left: L + "%", top: T + "%", width: W + "%", height: H + "%" });
+    draw();
+    let drag = null;
+    const pct = e => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 100, (e.clientY - r.top) / r.height * 100]; };
+    stage.addEventListener("pointerdown", e => {
+      const hnd = e.target.dataset && e.target.dataset.h;
+      if (!hnd && e.target !== rect) {          // tap outside the box: start a new box there
+        const [x, y] = pct(e);
+        L = x; T = y; W = 0; H = 0;
+        drag = { h: "se", x, y, L, T, W, H };
+      } else {
+        const [x, y] = pct(e);
+        drag = { h: hnd || "move", x, y, L, T, W, H };
+      }
+      stage.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    stage.addEventListener("pointermove", e => {
+      if (!drag) return;
+      const [x, y] = pct(e), dx = x - drag.x, dy = y - drag.y;
+      let l = drag.L, t = drag.T, r = drag.L + drag.W, b = drag.T + drag.H;
+      if (drag.h === "move") { l += dx; r += dx; t += dy; b += dy;
+        const sx = l < 0 ? -l : r > 100 ? 100 - r : 0, sy = t < 0 ? -t : b > 100 ? 100 - b : 0;
+        l += sx; r += sx; t += sy; b += sy; }
+      else {
+        if (drag.h.includes("w")) l += dx;
+        if (drag.h.includes("e")) r += dx;
+        if (drag.h.includes("n")) t += dy;
+        if (drag.h.includes("s")) b += dy;
+      }
+      const clamp = v => Math.max(0, Math.min(100, v));
+      l = clamp(l); r = clamp(r); t = clamp(t); b = clamp(b);
+      L = Math.min(l, r); W = Math.abs(r - l); T = Math.min(t, b); H = Math.abs(b - t);
+      draw();
+    });
+    const end = () => { drag = null; };
+    stage.addEventListener("pointerup", end);
+    stage.addEventListener("pointercancel", end);
+    const use = h("button", { class: "primary", onclick: async () => {
+      if (W < 4 || H < 4) { toast("Drag a box around the label first", true); return; }
+      use.disabled = true; use.textContent = "Cropping…";
+      try {
+        const r = await api(`api/labels/${photo}/crop`, { method: "POST", body: { left: L, top: T, width: W, height: H } });
+        d.close(); resolve(r.image);
+      } catch (e) { toast(e.message, true); use.disabled = false; use.textContent = "Use this crop"; }
+    } }, "Use this crop");
+    const d = dialog("Crop to the label",
+      h("div", { class: "muted small", style: "margin-bottom:10px" }, "Drag the box or its edges so it just covers the label. Tap outside it to draw a new one."),
+      stage,
+      h("div", { class: "row", style: "justify-content:flex-end;margin-top:14px" },
+        h("button", { onclick: () => { d.close(); resolve(null); } }, "Cancel"), use));
+    d.classList.add("crop-dialog");
+  });
+}
+
 /* Print labels on this screen, not in a new tab: a new tab opened from inside Home Assistant (the iPad,
    the kitchen tablet) isn't signed in, so Home Assistant refuses it with 401 before it reaches us. */
 async function printLabels(query) {
@@ -955,7 +1020,7 @@ function newItemFlow(barcodeValue, kind) {
       if (r.error) toast(r.error, true);
       const got = Object.assign(blank(), Object.fromEntries(Object.entries(r.fields || {}).filter(([, v]) => v)), { category: kind });
       if (K.fixedSize) got.size_ml = K.fixedSize;
-      itemForm(got, r.label_image, { photo: r.photo, enrich: !r.error && K.enrich });
+      itemForm(got, r.label_image, { photo: r.photo, box: r.label_box, enrich: !r.error && K.enrich });
     } catch (e) { clearInterval(tick); if (!done) { status.innerHTML = ""; toast(e.message, true); } }
   };
   camera.addEventListener("change", () => onFile(camera.files[0]));
@@ -1071,6 +1136,10 @@ function itemForm(w, labelImage, opts = {}) {
   const picButtons = h("div", { class: "row" },
     opts.photo && opts.photo !== labelImage ? h("button", { class: "small", onclick: () => setPicture(opts.photo, "Your full photo") }, "Use the full photo") : null,
     opts.photo && opts.photo !== labelImage && labelImage ? h("button", { class: "small", onclick: () => setPicture(labelImage, "Label, cropped from your photo") }, "Use the cropped label") : null,
+    opts.photo ? h("button", { class: "small", onclick: async () => {
+      const name = await cropEditor(opts.photo, opts.box);
+      if (name) setPicture(name, "Cropped by you");
+    } }, "✂️ Crop it myself") : null,
     findBtn);
   if (labelImage && opts.photo && labelImage !== opts.photo) picNote.textContent = "Label, cropped from your photo";
 
@@ -1174,7 +1243,7 @@ function pictureEditor(w, fields) {
     await api("api/wines/" + w.id, { method: "PATCH", body: { label_image: name } });
     w.label_image = name;
     img.src = name ? "api/labels/" + name : ""; img.style.display = name ? "" : "none"; none.style.display = name ? "none" : "";
-    rm.style.display = name ? "" : "none";
+    rm.style.display = name ? "" : "none"; crop.style.display = /^[0-9a-f]{32}/.test(name || "") ? "" : "none";
     note.textContent = msg || ""; toast(name ? "Picture saved" : "Picture removed");
   };
   const find = h("button", { class: "small", onclick: async () => {
@@ -1204,9 +1273,17 @@ function pictureEditor(w, fields) {
     const got = await liveLabel({ title: "Hold the bottle up to the camera" });
     if (got && got.blob) upload(got.blob);
   } }, "📷 Take one") : null;
+  const crop = h("button", { class: "small", style: w.label_image ? "" : "display:none", onclick: async () => {
+    try {
+      const r = await api("api/labels/" + w.label_image + "/original");
+      if (!r.photo) { toast("The original photo isn't kept for this picture, so take a new one to crop.", true); return; }
+      const name = await cropEditor(r.photo, null);
+      if (name) await set(name, "Cropped by you");
+    } catch (e) { toast(e.message, true); }
+  } }, "✂️ Crop");
   const rm = h("button", { class: "small ghost", style: w.label_image ? "" : "display:none",
     onclick: async () => { if (await confirmBox("Remove this picture?", "Remove")) set("", ""); } }, "Remove");
-  return h("div", { class: "stack" }, h("label", {}, "Picture"), img, none, h("div", { class: "row" }, find, snapBtn, photo, rm), note, file);
+  return h("div", { class: "stack" }, h("label", {}, "Picture"), img, none, h("div", { class: "row" }, find, snapBtn, photo, crop, rm), note, file);
 }
 
 async function viewWine(id) {
@@ -1475,7 +1552,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.34";
+const APP_VERSION = "0.1.35";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
@@ -1496,4 +1573,4 @@ document.addEventListener("DOMContentLoaded", checkVersion);
 setInterval(checkVersion, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
 
-window.Cellar = { C, api, h, toast, liveLabel, liveCameraOK, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, printLabels, shrink, mode: C.mode };
+window.Cellar = { C, api, h, toast, liveLabel, cropEditor, liveCameraOK, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, printLabels, shrink, mode: C.mode };

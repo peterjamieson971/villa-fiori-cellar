@@ -1158,33 +1158,78 @@ async def label_read(request: Request, image: UploadFile = File(...), barcode_va
         log.warning("Label reading failed: %s", e)
         return {"label_image": name, "photo": name, "fields": {},
                 "error": "Claude couldn't read this label. Fill it in by hand."}
-    cropped = _crop_label(LABEL_DIR / name, fields.pop("label_box", ""))
-    return {"label_image": cropped or name, "photo": name, "fields": fields}
+    box = fields.pop("label_box", "")
+    cropped = _crop_label(LABEL_DIR / name, box)
+    return {"label_image": cropped or name, "photo": name, "fields": fields, "label_box": _box(box) or None}
 
 
-def _crop_label(path: Path, box: str) -> Optional[str]:
-    """Cut the front label out of the photo using the box Claude gave, and tidy the contrast."""
+def _box(box: str) -> Optional[list[float]]:
+    """Claude's 'left, top, width, height' percentages, checked."""
     try:
-        nums = [float(x) for x in box.replace("%", "").split(",")]
-        if len(nums) != 4:
+        nums = [float(x) for x in str(box).replace("%", "").split(",")]
+    except ValueError:
+        return None
+    if len(nums) != 4:
+        return None
+    left, top, width, height = nums
+    if width < 5 or height < 5 or left < 0 or top < 0 or left + width > 100.5 or top + height > 100.5:
+        return None
+    return [left, top, width, height]
+
+
+class CropIn(BaseModel):
+    left: float
+    top: float
+    width: float
+    height: float
+
+
+@app.post("/api/labels/{name}/crop")
+def label_crop(name: str, body: CropIn, request: Request):
+    """Crop a label photo to the box the person dragged (percentages of the photo)."""
+    import re
+    d = require_display_or_admin(request)
+    _require_stock_role(d)
+    if not re.fullmatch(r"[0-9a-f]{32}\.jpg", name) or not (LABEL_DIR / name).exists():
+        raise HTTPException(404, "Photo not found")
+    box = f"{body.left},{body.top},{body.width},{body.height}"
+    out = _crop_label(LABEL_DIR / name, box, pad=0, suffix="-crop-" + uuid.uuid4().hex[:6])
+    if not out:
+        raise HTTPException(400, "That crop is too small")
+    return {"image": out}
+
+
+@app.get("/api/labels/{name}/original")
+def label_original(name: str, request: Request):
+    """The full photo a picture was cropped from, if it's still here."""
+    import re
+    require_display_or_admin(request)
+    m = re.fullmatch(r"([0-9a-f]{32})(?:-label|-crop-[0-9a-f]{6})?\.jpg", name)
+    if not m or not (LABEL_DIR / (m.group(1) + ".jpg")).exists():
+        return {"photo": None}
+    return {"photo": m.group(1) + ".jpg"}
+
+
+def _crop_label(path: Path, box: str, pad: float = 0.01, suffix: str = "-label") -> Optional[str]:
+    """Cut the front label out of the photo using the box Claude gave (or the person dragged), tidy the contrast."""
+    try:
+        nums = _box(box)
+        if not nums:
             return None
         left, top, width, height = nums
-        if width < 10 or height < 10 or width > 100 or height > 100:
-            return None
         from PIL import Image, ImageOps
         with Image.open(path) as im:
             im = ImageOps.exif_transpose(im).convert("RGB")
             W, H = im.size
-            pad = 0.03
             x0 = max(0, (left / 100 - pad) * W)
             y0 = max(0, (top / 100 - pad) * H)
             x1 = min(W, ((left + width) / 100 + pad) * W)
             y1 = min(H, ((top + height) / 100 + pad) * H)
-            if (x1 - x0) < 80 or (y1 - y0) < 80:
+            if (x1 - x0) < 40 or (y1 - y0) < 40:
                 return None
             out = ImageOps.autocontrast(im.crop((int(x0), int(y0), int(x1), int(y1))), cutoff=1)
             out.thumbnail((1200, 1200))
-            name = path.stem + "-label.jpg"
+            name = path.stem + suffix + ".jpg"
             out.save(path.parent / name, "JPEG", quality=88)
             return name
     except Exception as e:  # noqa: BLE001
