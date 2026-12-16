@@ -836,15 +836,30 @@
   // What's open right now: the machines, then every opened bottle with how long it's been open.
   function openNow(O) {
     const out = [h("div", { class: "hh-sec" }, "Open now")];
-    const row = (title, sub, pct, flag, colour) => h("div", { class: "hh-row", style: "align-items:flex-start" },
+    const row = (title, sub, pct, flag, colour, actions) => h("div", { class: "hh-row", style: "align-items:flex-start" },
       h("div", { class: "grow" }, h("div", { class: "hh-t" }, title), h("div", { class: "hh-s" }, sub),
         h("div", { class: "hh-bar" }, h("div", { style: `width:${pct}%;background:${colour}` })),
-        flag ? h("div", { class: "hh-s", style: "color:#ff9f0a;margin-top:4px" }, flag) : null),
+        flag ? h("div", { class: "hh-s", style: "color:#ff9f0a;margin-top:4px" }, flag) : null,
+        actions ? h("div", { class: "row", style: "gap:8px;margin-top:8px" }, actions) : null),
       h("span", { class: "hh-n" + (pct < 15 ? " low" : "") }, pct + "%"));
+    const finishBtn = (label, msg, yes, go, done) => h("button", { class: "hh-btn small", style: "color:#ff6961", onclick: async () => {
+      if (!(await ask(msg, yes, true))) return;
+      try { await go(); feedback(true, done); show("levels"); } catch (e) { feedback(false, e.message); } } }, label);
+    const adjustBtn = b => h("button", { class: "hh-btn small", onclick: () => {
+      const s = sheet(`How much is left in the ${b.title}?`, h("div", { class: "hh-s" }, `Now about ${b.left_ml} ml (${b.pct}%).`),
+        h("div", { class: "hh-grid2" }, leftChoices(b).map(([label, ml]) => h("button", { class: "hh-btn", onclick: async () => {
+          try { await api(`api/bottles/${b.bottle_id}/level`, { method: "POST", body: { level_ml: ml } }); s.close(); feedback(true, b.title, label + " left"); show("levels"); }
+          catch (e) { feedback(false, e.message); } } }, label))));
+    } }, "Adjust");
     const ms = O.machines.map(m => m.empty
       ? h("div", { class: "hh-row" }, h("div", { class: "grow" }, h("div", { class: "hh-t" }, m.name), h("div", { class: "hh-s" }, "Empty")))
       : row(`${m.name}: ${m.title}`, [`${m.servings_left} ${m.servings_left === 1 ? m.serving : m.serving === "glass" ? "glasses" : m.serving + "s"} left`, m.since ? `on ${since(m.since)}` : ""].filter(Boolean).join(" · "),
-          m.pct, m.flag, m.kind === "slushy" ? "#5ac8fa" : "#ffd60a"));
+          m.pct, m.flag, m.kind === "slushy" ? "#5ac8fa" : "#ffd60a",
+          [finishBtn(m.kind === "slushy" ? "It's empty" : "Keg finished",
+            m.kind === "slushy" ? `Slushy machine empty? ${m.title} comes off the guest menu.` : `Keg finished? ${m.title} comes off the guest menu until a new keg goes on.`,
+            m.kind === "slushy" ? "It's empty" : "Keg finished",
+            () => api(`api/taps/${m.id}`, { method: "PATCH", body: m.kind === "slushy" ? { empty: true } : { item_id: 0 } }),
+            m.kind === "slushy" ? "Slushy machine empty" : "Keg off")]));
     out.push(h("div", { class: "hh-card" }, ms));
     if (!O.bottles.length) { out.push(h("div", { class: "hh-note", style: "text-align:left" }, "No bottles open.")); return out; }
     const groups = [["wine", "Wine"], ["spirit", "Spirits"], ["mixer", "Mixers"], ["soft", "Soft drinks"], ["beer", "Beer"], ["cider", "Cider"]];
@@ -856,7 +871,9 @@
         [b.servings_left != null ? `${b.servings_left} ${b.servings_left === 1 ? b.serving : b.serving === "glass" ? "glasses" : b.serving + "s"} left` : `${b.left_ml} ml left`,
          b.opened_at ? "open " + since(b.opened_at) : "opened before tracking began",
          b.last_poured_at ? "last poured " + ago(b.last_poured_at) : "", b.where].filter(Boolean).join(" · "),
-        b.pct, b.flag, b.pct < 15 ? "#ff453a" : "#30d158"))));
+        b.pct, b.flag, b.pct < 15 ? "#ff453a" : "#30d158",
+        [adjustBtn(b), finishBtn("Finished", `Finished the ${b.title}? It comes off stock.`, "Finished",
+          () => api(`api/bottles/${b.bottle_id}/level`, { method: "POST", body: { level_ml: 0 } }), b.title + " finished")]))));
     });
     return out;
   }

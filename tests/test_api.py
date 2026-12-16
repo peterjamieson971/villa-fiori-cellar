@@ -520,5 +520,15 @@ check(mzm and mzm[0]["open"] and mzm[0]["glasses_left"] == 2 and mz["id"] in m["
 check(c.post(f"api/bottles/{mine[0]['bottle_id']}/restore", headers=D2, json={"level_ml": 350}).status_code == 404, "can't restore twice")
 check(c.post(f"api/bottles/{mine[0]['bottle_id']}/restore", headers=D, json={"level_ml": 350}).status_code == 403, "guest screens can't restore")
 
+# ---- Finish or adjust a particular open bottle from Levels
+ob = [b for b in c.get("api/levels/open", headers=D2).json()["bottles"] if b["wine_id"] == mz["id"]][0]
+r = c.post(f"api/bottles/{ob['bottle_id']}/level", headers=D2, json={"level_ml": 175})
+check(r.status_code == 200 and not r.json()["finished"], "adjusted to one glass")
+check([x for x in c.get("api/menu", headers=D).json()["wine"] if x["id"] == mz["id"]][0]["glasses_left"] == 1, "menu shows one glass left")
+r = c.post(f"api/bottles/{ob['bottle_id']}/level", headers=D2, json={"level_ml": 0})
+check(r.json()["finished"] and ob["bottle_id"] in [b["bottle_id"] for b in c.get("api/levels/finished", headers=D2).json()["bottles"]], "finished from Levels, and listed under Recently finished")
+check(ob["bottle_id"] not in [b["bottle_id"] for b in c.get("api/levels/open", headers=D2).json()["bottles"]], "no longer open")
+check(c.post(f"api/bottles/{ob['bottle_id']}/level", headers=D2, json={"level_ml": 0}).status_code == 404, "can't finish it twice")
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

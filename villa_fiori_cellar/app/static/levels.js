@@ -56,6 +56,16 @@
     return card;
   }
 
+  // Set what's really left in an open bottle (after a big pour, say).
+  function adjustBottle(b) {
+    const d = C.dialog(`How much is left in the ${b.title}?`,
+      h("div", { class: "muted small", style: "margin-bottom:12px" }, `Now: about ${b.left_ml} ml (${b.pct}%).`),
+      h("div", { class: "row", style: "gap:8px" }, leftChoices(b).map(([label, ml]) => h("button", { onclick: async () => {
+        try { await api(`api/bottles/${b.bottle_id}/level`, { method: "POST", body: { level_ml: ml } }); d.close(); toast(`${b.title}: ${label.toLowerCase()} left`); viewLevels(); }
+        catch (e) { toast(e.message, true); } } }, label))),
+      h("div", { class: "row", style: "justify-content:flex-end;margin-top:16px" }, h("button", { class: "ghost", onclick: () => d.close() }, "Cancel")));
+  }
+
   // What's open now: the PerfectDraft and slushy machine, then every opened bottle, how long it's been open,
   // when it was last poured, servings left, and anything worth checking.
   function openCard(O) {
@@ -68,7 +78,12 @@
         m.empty ? null : [h("div", { class: "sub" }, `${m.servings_left} ${m.servings_left === 1 ? m.serving : m.serving === "glass" ? "glasses" : m.serving + "s"} left · on ${since(m.since)}`),
           bar(m.pct, m.kind === "slushy" ? "#5ac8fa" : "var(--gold)"),
           m.flag ? h("div", { class: "small", style: "color:var(--gold);margin-top:4px" }, "⚠️ " + m.flag) : null]),
-      m.empty ? null : h("b", {}, m.pct + "%"))));
+      m.empty ? null : h("div", { style: "display:flex;flex-direction:column;align-items:flex-end;gap:8px" }, h("b", {}, m.pct + "%"),
+        h("button", { class: "small danger", onclick: async () => {
+          const what = m.kind === "slushy" ? `Slushy machine empty? ${m.title} comes off the guest menu.` : `Keg finished? ${m.title} comes off the guest menu until a new keg goes on.`;
+          if (!(await C.confirmBox(what, m.kind === "slushy" ? "It's empty" : "Keg finished"))) return;
+          try { await api(`api/taps/${m.id}`, { method: "PATCH", body: m.kind === "slushy" ? { empty: true } : { item_id: 0 } }); toast(m.kind === "slushy" ? "Slushy machine empty" : "Keg off"); viewLevels(); }
+          catch (e) { toast(e.message, true); } } }, m.kind === "slushy" ? "Empty" : "Finished")))));
     const groups = [["wine", "🍷 Wine"], ["spirit", "🥃 Spirits"], ["mixer", "🧃 Mixers"], ["soft", "🥤 Soft drinks"], ["beer", "🍺 Beer"], ["cider", "🍏 Cider"]];
     groups.forEach(([cat, label]) => {
       const bs = O.bottles.filter(b => b.category === cat);
@@ -81,7 +96,13 @@
             b.last_poured_at ? `last poured ${since(b.last_poured_at)} ago` : "", b.where].filter(Boolean).join(" · ")),
           bar(b.pct, b.pct < 15 ? "var(--red)" : "var(--green)"),
           b.flag ? h("div", { class: "small", style: "color:var(--gold);margin-top:4px" }, "⚠️ " + b.flag) : null),
-        h("b", {}, b.pct + "%"))));
+        h("div", { style: "display:flex;flex-direction:column;align-items:flex-end;gap:8px" }, h("b", {}, b.pct + "%"),
+          h("div", { class: "row", style: "gap:6px;flex-wrap:nowrap" },
+            h("button", { class: "small", onclick: () => adjustBottle(b) }, "Adjust"),
+            h("button", { class: "small danger", onclick: async () => {
+              if (!(await C.confirmBox(`Finished the ${b.title}? It comes off stock${b.category === "wine" ? " and off the guest menu" : ""}.`, "Finished"))) return;
+              try { await api(`api/bottles/${b.bottle_id}/level`, { method: "POST", body: { level_ml: 0 } }); toast(`${b.title} finished`); viewLevels(); }
+              catch (e) { toast(e.message, true); } } }, "Finished"))))));
     });
     return h("div", { class: "card stack" },
       h("div", { class: "row between" }, h("h3", { style: "margin:0" }, "Open now"),

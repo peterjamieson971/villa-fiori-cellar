@@ -117,3 +117,6 @@
 
 ## 0.1.28
 - Levels: Recently finished lists every bottle poured from and marked finished in the last week, showing when, and whether that drink has now run out. Not empty puts it back in stock as an open bottle with what is really left (glasses for wine; a splash to nearly full for the rest), and back on the guest menu. On the kitchen tablet and the handheld.
+
+## 0.1.29
+- Levels, Open now: every open bottle has Adjust (set what is really left) and Finished (take it off stock); the PerfectDraft has Keg finished and the slushy machine Empty. On the kitchen tablet and the handheld. A bottle finished here shows under Recently finished, so it can be put back if it was a mistake.
