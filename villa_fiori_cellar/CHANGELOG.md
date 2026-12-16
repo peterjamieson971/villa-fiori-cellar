@@ -68,3 +68,6 @@
 - The handheld can open and close the bar, and keeps working while the bar is closed.
 - Scan tab: item card with stock per location and Add / Take out / Move / Levels. A scanned shelf label puts what you scan next onto that shelf, with Undo.
 - Add stock wizard: type → photo → details → how many and where.
+
+## 0.1.18
+- Printing labels no longer gives "401 Unauthorized" on the iPad or the kitchen tablet. Labels open in a print preview on the same screen (Close · A4 sheet or 50 × 30 mm · Print) instead of a new tab, which Home Assistant wasn't letting in.

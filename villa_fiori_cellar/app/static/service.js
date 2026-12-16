@@ -150,7 +150,7 @@
 
     return h("div", { class: "card stack" },
       h("div", { class: "row between" }, h("h3", { style: "margin:0" }, "PerfectDraft"),
-        h("a", { class: "btn small", href: "labels?taps=1&size=50x30", target: "_blank" }, "🖨️ Print the machine's label")),
+        h("button", { class: "small", onclick: () => C.printLabels("taps=1&size=50x30") }, "🖨️ Print the machine's label")),
       h("div", { class: "muted small" }, `Stick label ${t.code} on the PerfectDraft. Scanning it serves the next draught.`),
       t.item
         ? h("div", {}, h("div", { style: "font-size:20px;font-weight:700" }, name(t.item)),

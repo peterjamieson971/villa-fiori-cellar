@@ -86,6 +86,32 @@ function dialog(title, ...content) {
   return ov;
 }
 
+/* Print labels on this screen, not in a new tab: a new tab opened from inside Home Assistant (the iPad,
+   the kitchen tablet) isn't signed in, so Home Assistant refuses it with 401 before it reaches us. */
+async function printLabels(query) {
+  const headers = {};
+  if (C.token) headers["X-Admin-Token"] = C.token;
+  if (C.mode === "display" && C.key) headers["X-Display-Key"] = C.key;
+  let r = await fetch("labels?" + query, { headers });
+  if (r.status === 401 && C.mode === "admin") { await login(); return printLabels(query); }
+  if (!r.ok) { toast("Couldn't load the labels (" + r.status + ")", true); return; }
+  const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+  const grid = doc.querySelector(".grid");
+  const css = [...doc.querySelectorAll("style")].map(x => x.textContent).join("\n");
+  const small = /size=50x30/.test(query);
+  const other = small ? query.replace(/&?size=50x30/, "") : query + "&size=50x30";
+  document.querySelectorAll(".print-sheet").forEach(e => e.remove());
+  const sheet = h("div", { class: "print-sheet" },
+    h("style", {}, css + "\n@media print { body > *:not(.print-sheet) { display: none !important; } .print-sheet { position: static !important; overflow: visible !important; } .print-sheet .tools { display: none !important; } }"),
+    h("div", { class: "tools" },
+      h("button", { onclick: () => sheet.remove() }, "Close"),
+      h("span", { class: "grow" }, `${grid ? grid.children.length : 0} label${grid && grid.children.length === 1 ? "" : "s"}`),
+      h("button", { onclick: () => printLabels(other) }, small ? "A4 sheet" : "50 × 30 mm labels"),
+      h("button", { class: "primary", onclick: () => window.print() }, "🖨️ Print")));
+  if (grid) sheet.append(grid);
+  document.body.append(sheet);
+}
+
 function confirmBox(msg, yes = "Yes") {
   return new Promise(res => {
     const d = dialog(msg,
@@ -879,7 +905,7 @@ async function viewDepot(id) {
         } }, "Save"))),
     h("div", { class: "row between", style: "margin:18px 0 10px" },
       h("h3", { style: "margin:0" }, `Shelves (${d.shelves.length})`),
-      h("a", { class: "btn", href: "labels?depot=" + d.id, target: "_blank" }, "🖨️ Print labels")),
+      h("button", { onclick: () => printLabels("depot=" + d.id) }, "🖨️ Print labels")),
     h("div", { class: "list" }, d.shelves.map(s => shelfRow(s, id))),
     h("div", { class: "row", style: "margin-top:12px" }, addN,
       h("button", { onclick: async () => {
@@ -899,7 +925,7 @@ function shelfRow(s, depotId) {
     h("img", { class: "barcode-img", src: `api/barcode.svg?code=${encodeURIComponent(s.code)}&module=1.4&height=40`, alt: s.code }),
     h("div", { class: "grow small muted" }, s.code),
     h("span", { class: "count" }, s.bottles),
-    h("a", { class: "btn small", href: "labels?shelves=" + s.id, target: "_blank", title: "Print this label" }, "🖨️"),
+    h("button", { class: "small", onclick: () => printLabels("shelves=" + s.id), title: "Print this label", "aria-label": "Print this label" }, "🖨️"),
     h("button", { class: "small danger", title: "Delete shelf", onclick: async () => {
       if (!(await confirmBox(`Delete ${s.name}?`, "Delete"))) return;
       try { await api("api/shelves/" + s.id, { method: "DELETE" }); viewDepot(depotId); } catch (e) { toast(e.message, true); }
@@ -1055,7 +1081,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.17";
+const APP_VERSION = "0.1.18";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
@@ -1076,4 +1102,4 @@ document.addEventListener("DOMContentLoaded", checkVersion);
 setInterval(checkVersion, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
 
-window.Cellar = { C, api, h, toast, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, mode: C.mode };
+window.Cellar = { C, api, h, toast, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, printLabels, mode: C.mode };
