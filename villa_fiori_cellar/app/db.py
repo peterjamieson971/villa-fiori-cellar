@@ -202,7 +202,9 @@ MIGRATIONS = [
     ("orders", "session_id", "INTEGER"),                     # the bar session it belongs to
     ("displays", "ip", "TEXT NOT NULL DEFAULT ''"),          # a guest phone's address on the Stagger Inn Wi-Fi
     ("bottles", "opened_at", "REAL"),                        # when the first pour came out of it
-    ("bottles", "last_poured_at", "REAL"),       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
+    ("bottles", "last_poured_at", "REAL"),
+    ("cocktails", "image", "TEXT NOT NULL DEFAULT ''"),      # a picture of the drink, found online or uploaded
+    ("taps", "image", "TEXT NOT NULL DEFAULT ''"),           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
 ]
 
 CATEGORIES = ["wine", "beer", "cider", "keg", "spirit", "mixer", "soft"]

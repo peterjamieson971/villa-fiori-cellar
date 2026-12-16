@@ -930,6 +930,16 @@
         if (!(await ask(`Slushy machine empty? ${t.item.name} comes off the guest menu.`, "It's empty"))) return;
         await api(`api/taps/${t.id}`, { method: "PATCH", body: { empty: true } }); feedback(true, "Slushy machine empty"); show("bar");
       } }, "It's empty") : null));
+    if (t.item) {
+      const find = h("button", { class: "hh-btn small tinted", onclick: async () => {
+        find.disabled = true; find.textContent = "Searching…";
+        try { await api(`api/taps/${t.id}/picture`, { method: "POST" }); feedback(true, "Picture found", t.item.name); show("bar"); }
+        catch (e) { feedback(false, e.message); find.disabled = false; find.textContent = "Find a picture"; }
+      } }, t.image ? "Find another picture" : "Find a picture");
+      card.append(h("div", { class: "row", style: "gap:12px;align-items:center" },
+        t.image ? h("img", { src: "api/labels/" + t.image, alt: "", style: "width:56px;height:56px;border-radius:12px;object-fit:cover" }) : null,
+        h("div", { class: "grow hh-s" }, t.image ? "On the guest menu" : "No picture yet; one is being looked for"), find));
+    }
     card.append(h("div", { class: "hh-s", style: "display:flex;align-items:center;gap:6px" }, ic("scan", 14, "rgba(235,235,245,0.6)", 2.2), `Scan label ${t.code} on the machine to serve`));
     return card;
   }

@@ -1219,6 +1219,12 @@ async def enrich(request: Request, body: FieldsIn):
 async def web_image(request: Request, body: FieldsIn):
     """Ask Claude (with web search) for a clean bottle shot, then fetch it and check it's really an image."""
     _require_stock_role(require_display_or_admin(request))
+    return await web_picture(body.model_dump())
+
+
+async def web_picture(fields: dict) -> dict:
+    """Find a picture online for these fields (a bottle, a cocktail, a slushy), save it, return its name."""
+    body = FieldsIn(**{k: v for k, v in fields.items() if k in FieldsIn.model_fields})
     try:
         found = await ha.find_image(body.model_dump(), OPTS["ai_task_entity"])
     except Exception as e:  # noqa: BLE001
@@ -1232,7 +1238,7 @@ async def web_image(request: Request, body: FieldsIn):
     if not url.startswith(("http://", "https://")) and page.startswith(("http://", "https://")):
         url = await _page_image(page)  # search results rarely link the picture itself; the page names it
     if not url or not url.startswith(("http://", "https://")):
-        raise HTTPException(404, "No clean picture of this wine turned up online.")
+        raise HTTPException(404, "No good picture of this turned up online.")
     try:
         async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers=BROWSER_HEADERS) as client:
             r = await client.get(url, headers={"Referer": page} if page else None)
@@ -1314,7 +1320,8 @@ async def _offline_watch() -> None:
 from . import bar  # noqa: E402
 
 bar.register(app, require_display_or_admin=require_display_or_admin, require_admin=require_admin,
-             require_stock_role=_require_stock_role, effective_role=effective_role, hub=hub, opts=OPTS)
+             require_stock_role=_require_stock_role, effective_role=effective_role, hub=hub, opts=OPTS,
+             web_picture=web_picture)
 from . import levels  # noqa: E402
 levels.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role)
 phone.register(app, static_dir=STATIC, opts=OPTS, hub=hub)

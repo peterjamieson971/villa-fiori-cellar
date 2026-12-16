@@ -124,6 +124,7 @@ def cocktail_out(ck: dict, types: set[str], with_where: bool = False) -> dict:
     missing = [i["type"] for i in ings
                if str(i.get("type", "")).lower() not in types and str(i.get("type", "")).lower() not in ha.ALWAYS_AVAILABLE]
     out = {k: ck[k] for k in ("id", "name", "description", "glass", "method", "garnish")}
+    out["label_image"] = ck.get("image") or ""
     out["special"] = bool(ck["special"])
     out["active"] = bool(ck["active"])
     out["ingredients"] = ings
@@ -167,8 +168,10 @@ def tap_out(t: dict) -> dict:
         name = tap_title(t)
         ck = db.row("SELECT * FROM cocktails WHERE id=?", (t["cocktail_id"],)) if t.get("cocktail_id") else None
         out["label"], out["notes"], out["cocktail_id"] = t.get("label") or "", t.get("notes") or "", t.get("cocktail_id")
+        out["image"] = t.get("image") or (ck.get("image") if ck else "") or ""
         if name:
             out["item"] = {**{k: "" for k in GUEST_FIELDS}, "id": None, "category": "slushy", "name": name,
+                           "label_image": out["image"],
                            "style": "Frozen", "description": t.get("notes") or (ck["description"] if ck else ""),
                            "ingredients": json.loads(ck["ingredients"] or "[]") if ck else []}
         return out
@@ -188,6 +191,7 @@ class TapIn(BaseModel):
     notes: Optional[str] = Field(default=None, max_length=200)
     cocktail_id: Optional[int] = None                            # slushy: made from this recipe (its spirits come off stock)
     empty: bool = False                                          # slushy: finished, nothing in it
+    image: Optional[str] = None                                  # slushy: an uploaded picture, or "" to remove
     name: Optional[str] = None
     adjust_left_ml: Optional[float] = None
 
@@ -205,6 +209,7 @@ class CocktailPatch(BaseModel):
     active: Optional[bool] = None
     name: Optional[str] = None
     description: Optional[str] = None
+    image: Optional[str] = None      # a picture already uploaded (POST /api/pictures), or "" to remove it
 
 
 class LineIn(BaseModel):
@@ -247,7 +252,7 @@ class PourIn(BaseModel):
 # --------------------------------------------------------------------------- routes
 
 def register(app: FastAPI, *, require_display_or_admin, require_admin, require_stock_role,
-             effective_role, hub, opts) -> None:
+             effective_role, hub, opts, web_picture=None) -> None:
     import asyncio
     global _alert_hook
     loop_box: dict = {}
@@ -262,6 +267,71 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         if svc and loop:
             asyncio.run_coroutine_threadsafe(ha.notify(svc, msg, "The Stagger Inn"), loop)
     _alert_hook = _hook
+
+    # ----------------------------------------------------------------- pictures for cocktails and slushies
+    searching: set = set()
+
+    async def _picture_for(kind: str, ref: int) -> Optional[str]:
+        """Search online for a picture of a cocktail or what's in the slushy machine, and keep it."""
+        if not web_picture or (kind, ref) in searching:
+            return None
+        searching.add((kind, ref))
+        try:
+            if kind == "cocktail":
+                ck = db.row("SELECT * FROM cocktails WHERE id=?", (ref,))
+                if not ck:
+                    return None
+                fields = {"name": ck["name"], "style": ck["glass"] and f"served in a {ck['glass']} glass", "category": "cocktail"}
+            else:
+                t = db.row("SELECT * FROM taps WHERE id=?", (ref,))
+                if not t or not tap_title(t):
+                    return None
+                fields = {"name": tap_title(t), "style": "frozen slushy", "category": "slushy"}
+            got = await web_picture(fields)
+            name = got["image"]
+            with db.tx() as c:
+                if kind == "cocktail":
+                    c.execute("UPDATE cocktails SET image=? WHERE id=?", (name, ref))
+                else:
+                    c.execute("UPDATE taps SET image=? WHERE id=?", (name, ref))
+            log.info("Found a picture for %s %s", kind, ref)
+            hub.push_all({"type": "menu"})
+            return name
+        except HTTPException as e:
+            log.info("No picture for %s %s: %s", kind, ref, e.detail)
+            raise
+        finally:
+            searching.discard((kind, ref))
+
+    def picture_later(kind: str, ref: int) -> None:
+        """Start a picture search in the background (from any thread); errors are only logged."""
+        loop = loop_box.get("loop")
+        if not loop or not web_picture:
+            return
+
+        async def run():
+            try:
+                await _picture_for(kind, ref)
+            except Exception:  # noqa: BLE001
+                pass
+        asyncio.run_coroutine_threadsafe(run(), loop)
+
+    @app.post("/api/cocktails/{cid}/picture")
+    async def cocktail_picture(request: Request, cid: int):
+        require_stock_role(require_display_or_admin(request))
+        if not db.row("SELECT 1 FROM cocktails WHERE id=?", (cid,)):
+            raise HTTPException(404, "No such cocktail")
+        return {"image": await _picture_for("cocktail", cid)}
+
+    @app.post("/api/taps/{tap_id}/picture")
+    async def tap_picture(request: Request, tap_id: int):
+        require_stock_role(require_display_or_admin(request))
+        t = db.row("SELECT * FROM taps WHERE id=?", (tap_id,))
+        if not t or t["kind"] != "slushy":
+            raise HTTPException(404, "Pictures are for the slushy machine")
+        if not tap_title(t):
+            raise HTTPException(409, "The slushy machine is empty")
+        return {"image": await _picture_for("tap", tap_id)}
 
     def is_guest_or_service(d: Optional[dict]) -> None:
         if d is None:
@@ -384,9 +454,10 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 if not label and not ck:
                     raise HTTPException(400, "Say what's in the slushy machine")
                 batch = body.keg_ml or t["keg_ml"] or db.SLUSHY_ML
-                c.execute("UPDATE taps SET label=?, notes=?, cocktail_id=?, keg_ml=?, poured_ml=0, changed_at=? WHERE id=?",
+                same = (label or (ck["name"] if ck else "")).lower() == (tap_title(t) or "").lower()
+                c.execute("UPDATE taps SET label=?, notes=?, cocktail_id=?, keg_ml=?, poured_ml=0, changed_at=?, image=? WHERE id=?",
                           (label if not ck or label != ck["name"] else "", (body.notes or "").strip(), ck["id"] if ck else None,
-                           batch, time.time(), tap_id))
+                           batch, time.time(), t["image"] if same else "", tap_id))
                 if ck:   # scale the recipe up to the batch and take its spirits and mixers off stock
                     ings = [i for i in json.loads(ck["ingredients"] or "[]") if i.get("ml")]
                     total = sum(float(i["ml"]) for i in ings) or 1
@@ -399,7 +470,14 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             if body.adjust_left_ml is not None:
                 keg = body.keg_ml or t["keg_ml"]
                 c.execute("UPDATE taps SET poured_ml=? WHERE id=?", (max(0, keg - body.adjust_left_ml), tap_id))
+            if body.image is not None:
+                c.execute("UPDATE taps SET image=? WHERE id=?", (body.image, tap_id))
         hub.push_all({"type": "menu"})
+        if body.new_keg and body.image is None:
+            now = db.row("SELECT * FROM taps WHERE id=?", (tap_id,))
+            ck = db.row("SELECT image FROM cocktails WHERE id=?", (now["cocktail_id"],)) if now["cocktail_id"] else None
+            if not now["image"] and not (ck and ck["image"]):
+                picture_later("tap", tap_id)
         if body.new_keg:
             from . import levels
             levels.check()
@@ -467,6 +545,14 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 added.append(cur.lastrowid)
         log.info("Claude wrote %d cocktails in %.1f s", len(added), time.time() - t0)
         hub.push_all({"type": "menu"})
+
+        async def pictures():   # one at a time, in the background
+            for cid in added:
+                try:
+                    await _picture_for("cocktail", cid)
+                except Exception:  # noqa: BLE001
+                    pass
+        asyncio.create_task(pictures())
         return {"added": len(added)}
 
 
@@ -480,6 +566,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 c.execute("UPDATE cocktails SET name=? WHERE id=?", (body.name.strip(), cid))
             if body.description is not None:
                 c.execute("UPDATE cocktails SET description=? WHERE id=?", (body.description, cid))
+            if body.image is not None:
+                c.execute("UPDATE cocktails SET image=? WHERE id=?", (body.image, cid))
         hub.push_all({"type": "menu"})
         return {"ok": True}
 

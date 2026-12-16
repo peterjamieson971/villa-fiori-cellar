@@ -243,6 +243,10 @@ IMAGE_KINDS = {
     "spirit": ("this spirit or liqueur", "the distillery or brand's own site, then a merchant such as Master of Malt or The Whisky Exchange"),
     "mixer": ("this mixer, juice or syrup", "the brand's own site, then a UK supermarket"),
     "soft": ("this soft drink", "the brand's own site, then a UK supermarket"),
+    "cocktail": ("this cocktail, made and served in its usual glass, photographed on its own",
+                 "cocktail sites such as Difford's Guide, Liquor.com or BBC Good Food"),
+    "slushy": ("this frozen slushy drink, served in a glass, photographed on its own",
+               "cocktail and recipe sites such as Difford's Guide, BBC Good Food, or Ninja's own SLUSHi recipes"),
 }
 
 
@@ -251,9 +255,12 @@ async def find_image(fields: dict, ai_task_entity: str) -> dict[str, str]:
     if not desc:
         return {}
     what, where = IMAGE_KINDS.get(fields.get("category") or "wine", IMAGE_KINDS["wine"])
+    drink = fields.get("category") in ("cocktail", "slushy")
     return await _generate(
-        "Find wine image", ai_task_entity,
-        f"Use web search to find a clean product photo of {what}: {desc}. Look first on {where}. "
+        "Find drink image" if drink else "Find wine image", ai_task_entity,
+        (f"Use web search to find an appetising, well-lit photo of {what}: {desc}. Look first on {where}. "
+         "Prefer one drink, no people, no text over the picture. " if drink else
+         f"Use web search to find a clean product photo of {what}: {desc}. Look first on {where}. ") +
         "Give image_url only if it is a direct image link that appeared in your search results; never "
         "construct or guess a URL. Give source_page: the product page for this exact product, which shows "
         "its picture. Answer web_search_used with yes or no only.",

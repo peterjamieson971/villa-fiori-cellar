@@ -222,7 +222,8 @@
 
   function picture(it, cls) {
     if (it.label_image) {
-      return h("div", { class: cls + " photo" }, h("img", { src: "api/labels/" + it.label_image, alt: "", loading: "lazy" }));
+      const drink = it.kind === "cocktail" || it.cat === "slushy";   // a photo of the drink fills the card
+      return h("div", { class: cls + (drink ? " cover" : " photo") }, h("img", { src: "api/labels/" + it.label_image, alt: "", loading: "lazy" }));
     }
     return html(h("div", { class: cls, style: `background:${grad(it)};color:#fff` }), glyph(it.cat === "draught" ? "draught" : it.cat, 2.6));
   }

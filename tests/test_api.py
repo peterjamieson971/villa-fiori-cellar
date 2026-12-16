@@ -487,5 +487,22 @@ gb = [b for b in op["bottles"] if b["wine_id"] == gin["id"]]
 check(gb and gb[0]["opened_at"] and gb[0]["servings_left"] > 0 and gb[0]["serving"] == "single", f"open gin with singles left: {gb[:1]}")
 check(any(m["kind"] == "draught" for m in op["machines"]) and any(m["kind"] == "slushy" for m in op["machines"]), "both machines listed")
 
+# ---- Pictures for cocktails and the slushy machine
+ck1 = c.get("api/cocktails", headers=A).json()["cocktails"][0]
+r = c.post(f"api/cocktails/{ck1['id']}/picture", headers=D2)
+check(r.status_code in (404, 501, 502), f"picture search fails politely when nothing's found: {r.status_code}")
+pic = c.post("api/pictures", headers=D2, files={"image": ("p.jpg", buf.getvalue(), "image/jpeg")}).json()["image"]
+c.patch(f"api/cocktails/{ck1['id']}", headers=D2, json={"image": pic})
+mm = c.get("api/menu", headers=D).json()
+check(any(x["id"] == ck1["id"] and x["label_image"] == pic for x in mm["cocktails"]) or not any(x["id"] == ck1["id"] for x in mm["cocktails"]), "cocktail picture on the menu")
+sl = [t for t in c.get("api/taps", headers=A).json()["taps"] if t["kind"] == "slushy"][0]
+c.patch(f"api/taps/{sl['id']}", headers=D2, json={"new_keg": True, "label": "Frozen Mango", "keg_ml": 1500})
+c.patch(f"api/taps/{sl['id']}", headers=D2, json={"image": pic})
+st = [t for t in c.get("api/menu", headers=D).json()["taps"] if t["kind"] == "slushy"][0]
+check(st["item"]["label_image"] == pic, "slushy picture on the menu")
+r = c.patch(f"api/taps/{sl['id']}", headers=D2, json={"new_keg": True, "label": "Frozen Lemonade", "keg_ml": 1500}).json()
+check(r["image"] == "", "a different slushy drops the old picture")
+c.patch(f"api/taps/{sl['id']}", headers=D2, json={"empty": True})
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

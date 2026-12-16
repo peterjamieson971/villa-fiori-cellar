@@ -99,3 +99,7 @@
 
 ## 0.1.23
 - Guest menu: the Specials row is gone. The draught banner says "Alternatively, try the …" for whatever is in the slushy machine, and the slushy stays in its own Slushies section.
+
+## 0.1.24
+- Pictures for cocktails and the slushy machine. Claude searches the web for a photo of the drink when a slushy batch goes on (unless its cocktail already has one) and for each new cocktail it writes, in the background. Find a picture and Upload buttons on the kitchen Bar screen (each cocktail and the slushy card); Find a picture on the handheld slushy card.
+- Drink photos fill their card on the guest menu.

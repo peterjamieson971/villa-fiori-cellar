@@ -237,6 +237,33 @@
         await api(`api/taps/${t.id}`, { method: "PATCH", body: { item_id: 0 } }); viewBar(); } }, "Keg finished, take it off") : null);
   }
 
+  // A drink's picture: shown small, with "Find a picture" (Claude searches the web) and "Upload".
+  function drinkPicture(image, search, save, after) {
+    const box = h("div", { class: "row", style: "gap:10px;align-items:center;flex-wrap:nowrap" });
+    const draw = (name, busy) => {
+      box.innerHTML = "";
+      box.append(name ? h("img", { src: "api/labels/" + name, alt: "", style: "width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none" })
+                      : h("div", { style: "width:64px;height:64px;border-radius:12px;background:var(--panel-2);display:flex;align-items:center;justify-content:center;font-size:24px;flex:none" }, "🖼️"));
+      const find = h("button", { class: "small", disabled: !!busy, onclick: async () => {
+        draw(name, true);
+        try { const r = await search(); toast("Picture found"); draw(r.image); after && after(); }
+        catch (e) { toast(e.message, true); draw(name); }
+      } }, busy ? "Searching… (up to a minute)" : name ? "🔎 Find another" : "🔎 Find a picture");
+      const file = h("input", { type: "file", accept: "image/*", style: "display:none" });
+      file.addEventListener("change", async () => {
+        const f = file.files[0]; if (!f) return;
+        try {
+          const fd = new FormData(); fd.append("image", await C.shrink(f), "photo.jpg");
+          const r = await api("api/pictures", { method: "POST", body: fd });
+          await save(r.image); toast("Picture saved"); draw(r.image); after && after();
+        } catch (e) { toast(e.message, true); }
+      });
+      box.append(h("div", { class: "row", style: "gap:6px" }, find, h("button", { class: "small ghost", onclick: () => file.click() }, "📷 Upload"), file));
+    };
+    draw(image);
+    return box;
+  }
+
   // The Ninja SLUSHi: what's in it now, a new batch (a cocktail from stock, or anything named), empty.
   function slushyCard(t, cocktails) {
     const pct = t.item ? Math.round(100 * t.left_ml / t.keg_ml) : 0;
@@ -259,6 +286,9 @@
       h("div", { class: "row between" }, h("h3", { style: "margin:0" }, t.name),
         h("button", { class: "small", onclick: () => C.printLabels("taps=1") }, "🖨️ Print the machine's label")),
       h("div", { class: "muted small" }, `Stick label ${t.code} on the slushy machine. Scanning it serves the next slushy.`),
+      t.item ? drinkPicture(t.image, () => api(`api/taps/${t.id}/picture`, { method: "POST" }),
+        name => api(`api/taps/${t.id}`, { method: "PATCH", body: { image: name } })) : null,
+      t.item && !t.image ? h("div", { class: "muted small" }, "A picture search starts by itself when a batch goes on. Give it a minute.") : null,
       t.item
         ? h("div", {}, h("div", { style: "font-size:20px;font-weight:700" }, t.item.name),
             h("div", { class: "muted small" }, `About ${t.left_glasses} glass${t.left_glasses === 1 ? "" : "es"} left · ${(t.left_ml / 1000).toFixed(1)} L (${pct}%)`),
@@ -284,7 +314,9 @@
     const list = ck.cocktails.length ? h("div", { class: "list" }, ck.cocktails.map(c => {
       const sw = h("input", { type: "checkbox", checked: c.active });
       sw.addEventListener("change", () => api(`api/cocktails/${c.id}`, { method: "PATCH", body: { active: sw.checked } }).then(() => toast(sw.checked ? "On the menu" : "Off the menu")));
-      return h("div", { class: "item" },
+      return h("div", { class: "item", style: "flex-wrap:wrap" },
+        drinkPicture(c.label_image, () => api(`api/cocktails/${c.id}/picture`, { method: "POST" }),
+          name => api(`api/cocktails/${c.id}`, { method: "PATCH", body: { image: name } })),
         h("div", { class: "grow" },
           h("div", { class: "title" }, c.name, c.special ? h("span", { class: "pill", style: "margin-left:8px" }, "Special") : null),
           h("div", { class: "sub" }, c.available ? c.ingredients.filter(i => i.ml).map(i => i.type).join(", ")
