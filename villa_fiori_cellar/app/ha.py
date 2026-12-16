@@ -175,6 +175,9 @@ IMAGE_STRUCTURE = {
     "image_url": _field("A direct link to a clean product photo of this bottle or its front label, ending "
                         "in .jpg, .jpeg, .png or .webp, taken from a web search result. Empty if none found."),
     "source_page": _field("The web page the image was found on"),
+    "more_images": _field("Up to four more direct image links from your search results, from other websites, one per "
+                          "line. Empty if none."),
+    "more_pages": _field("Up to four more web pages that show this, from other websites, one per line. Empty if none."),
     "web_search_used": _field("yes or no"),
 }
 
@@ -262,8 +265,9 @@ async def find_image(fields: dict, ai_task_entity: str) -> dict[str, str]:
          "Prefer one drink, no people, no text over the picture. " if drink else
          f"Use web search to find a clean product photo of {what}: {desc}. Look first on {where}. ") +
         "Give image_url only if it is a direct image link that appeared in your search results; never "
-        "construct or guess a URL. Give source_page: the product page for this exact product, which shows "
-        "its picture. Answer web_search_used with yes or no only.",
+        "construct or guess a URL. Give source_page: the page for this exact thing, which shows its picture. "
+        "Some sites block downloads, so also give more_images and more_pages from different websites "
+        "(Wikimedia Commons, recipe sites and retailers usually work). Answer web_search_used with yes or no only.",
         IMAGE_STRUCTURE, timeout=90)
 
 

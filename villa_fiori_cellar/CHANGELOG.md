@@ -108,3 +108,6 @@
 - The kitchen admin app now uses the Hearth glass design: the bar illustration blurred behind frosted-glass cards, a floating header with the bar switch, large serif titles, amber buttons, grouped lists and Apple-style controls.
 - New home screen: the bar (open or closed, what is on draught and in the slushy machine, open/close button), live counts (orders to make, guests here, drinks this session, open bottles to check) and coloured tiles for each area.
 - Back button on every page (wine and depot pages go back to their lists).
+
+## 0.1.26
+- Picture search tries harder: Claude gives several pictures from different websites and each is tried in turn (with the page as referrer, then the site), so one site blocking downloads no longer ends the search. Cocktails and slushies fall back to the Wikipedia photo of the drink (Frozen Strawberry Daiquiri finds Daiquiri). Clearer messages when nothing works.

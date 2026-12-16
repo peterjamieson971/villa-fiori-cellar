@@ -1230,34 +1230,106 @@ async def web_picture(fields: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         log.warning("Image search failed: %s", e)
         raise HTTPException(502, "Claude couldn't search for a picture this time.")
-    url = (found.get("image_url") or "").strip()
     if found.get("web_search_used", "").lower().startswith("no"):
         raise HTTPException(501, "Claude in Home Assistant doesn't have web search turned on, so it can't "
                                  "look for a picture online yet.")
-    page = (found.get("source_page") or "").strip()
-    if not url.startswith(("http://", "https://")) and page.startswith(("http://", "https://")):
-        url = await _page_image(page)  # search results rarely link the picture itself; the page names it
-    if not url or not url.startswith(("http://", "https://")):
-        raise HTTPException(404, "No good picture of this turned up online.")
+    is_url = lambda u: u.startswith(("http://", "https://"))   # noqa: E731
+    lines = lambda v: [x.strip(" <>\t") for x in str(v or "").replace(",", "\n").split("\n") if is_url(x.strip(" <>\t"))]  # noqa: E731
+    images = lines(found.get("image_url")) + lines(found.get("more_images"))
+    pages = lines(found.get("source_page")) + lines(found.get("more_pages"))
+    log.info("Picture search for %s: %d image links, %d pages", body.name or body.producer, len(images), len(pages))
+    tried: set = set()
+    # Direct image links first (with the page they came from as the referrer), then each page's own picture.
+    candidates = [(u, pages[0] if pages else "") for u in images]
+    for p in pages:
+        u = await _page_image(p)
+        if u:
+            candidates.append((u, p))
+    for url, page in candidates:
+        if url in tried:
+            continue
+        tried.add(url)
+        name = await _save_picture(url, page)
+        if name:
+            return {"image": name, "source": page or url}
+    # Cocktails and slushies: Wikipedia's photo of the drink, which can always be downloaded.
+    if body.category in ("cocktail", "slushy"):
+        url, page = await _wikipedia_picture(body.name)
+        if url:
+            name = await _save_picture(url, page)
+            if name:
+                return {"image": name, "source": page}
+    if candidates:
+        raise HTTPException(404, "Claude found pictures, but the websites wouldn't let us download them. "
+                                 "Try again for different ones, or upload your own.")
+    raise HTTPException(404, "No good picture of this turned up online. Try again, or upload your own.")
+
+
+async def _save_picture(url: str, page: str = "") -> str:
+    """Download a picture, check it's a real image of a decent size, and save it. Returns its name, or ''."""
+    from urllib.parse import urlsplit
+    origin = "{0.scheme}://{0.netloc}/".format(urlsplit(page or url))
+    headers = {"Accept": "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8", "Referer": page or origin}
     try:
         async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers=BROWSER_HEADERS) as client:
-            r = await client.get(url, headers={"Referer": page} if page else None)
+            r = await client.get(url, headers=headers)
+            if r.status_code in (401, 403) and page:
+                r = await client.get(url, headers={**headers, "Referer": origin})   # some sites only check the site
         ctype = r.headers.get("content-type", "")
-        if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) > 8 * 1024 * 1024:
+        if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) > 12 * 1024 * 1024:
             raise ValueError(f"{r.status_code} {ctype}")
         from PIL import Image
         import io
         with Image.open(io.BytesIO(r.content)) as im:
             im = im.convert("RGB")
             if min(im.size) < 150:
-                raise ValueError("too small")
+                raise ValueError(f"too small {im.size}")
             im.thumbnail((1200, 1200))
             name = f"{uuid.uuid4().hex}-web.jpg"
             im.save(LABEL_DIR / name, "JPEG", quality=88)
+        log.info("Picture saved from %s", url)
+        return name
     except Exception as e:  # noqa: BLE001
         log.info("Web image unusable %s: %s", url, e)
-        raise HTTPException(404, "Claude found a picture, but it couldn't be downloaded. Keep your photo for now.")
-    return {"image": name, "source": found.get("source_page") or url}
+        return ""
+
+
+def _fold(w: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", w.lower()) if c.isalnum())
+
+
+async def _wikipedia_picture(name: str) -> tuple[str, str]:
+    """The lead photo of the Wikipedia article for a drink (Daiquiri, Piña colada…). Tries the name as given,
+    then without words like Frozen or Slushy."""
+    import re
+    if ha.MOCK or not name:
+        return "", ""
+    plain = re.sub(r"\b(frozen|slushy|slushie|slush|house|our|the)\b", " ", name, flags=re.I)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    tries = [name] + ([plain] if plain and plain.lower() != name.lower() else [])
+    if plain:
+        words = plain.split()
+        if len(words) > 1:
+            tries.append(words[-1])      # "Strawberry Daiquiri" → "Daiquiri"
+    ua = {"User-Agent": "StaggerInnCellar/1.0 (home bar app; Home Assistant add-on)"}
+    try:
+        async with httpx.AsyncClient(timeout=10, headers=ua) as client:
+            for q in tries:
+                r = await client.get("https://en.wikipedia.org/w/api.php", params={
+                    "action": "query", "format": "json", "generator": "search", "gsrsearch": q + " cocktail OR drink",
+                    "gsrlimit": 3, "prop": "pageimages", "piprop": "thumbnail|name", "pithumbsize": 1200})
+                pages = sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
+                want = {_fold(w) for w in q.split() if len(w) > 3}
+                for p in pages:
+                    src = (p.get("thumbnail") or {}).get("source", "")
+                    if not want & {_fold(w) for w in p["title"].split()}:
+                        continue      # "List of IBA official cocktails" is not a picture of this drink
+                    if src and ".svg" not in src.lower():
+                        return src, "https://en.wikipedia.org/wiki/" + p["title"].replace(" ", "_")
+    except Exception as e:  # noqa: BLE001
+        log.info("Wikipedia picture lookup failed for %s: %s", name, e)
+    return "", ""
 
 
 @app.post("/api/pictures")
