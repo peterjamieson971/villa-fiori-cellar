@@ -158,12 +158,6 @@
         return;
       }
       body.append(hero());
-      // Specials: what's in the slushy machine, then the house-special cocktails.
-      const specials = state.items.filter(i => i.cat === "slushy").concat(state.items.filter(i => i.kind === "cocktail" && i.special));
-      if (specials.length) {
-        body.append(h("h2", { class: "sg-h2" }, "Specials " + when()),
-          h("div", { class: "sg-row" }, specials.map(specialCard)));
-      }
       const open = openWines();
       if (open.length) {
         body.append(h("h2", { class: "sg-h2" }, "Off the grape " + when()),
@@ -191,14 +185,15 @@
   }
 
   function hero() {
-    const tap = state.items.find(i => i.cat === "draught");
+    const tap = state.items.find(i => i.cat === "draught") || state.items.find(i => i.cat === "slushy");
     const box = h("div", { class: "sg-hero" }, h("img", { src: "static/bar.jpg", alt: "The bar at The Stagger Inn" }));
     if (tap) {
-      const frozen = false, slushy = null;
+      const frozen = tap.cat === "slushy";
+      const slushy = !frozen && state.items.find(i => i.cat === "slushy");
       box.append(h("div", { class: "txt" },
         h("div", { class: "grow" }, h("div", { class: "sg-kicker" }, (frozen ? "In the slushy machine " : "On draught ") + when()), h("h2", {}, tap.title),
           h("div", { class: "s" }, frozen ? (tap.description || "Frozen and ready") : (tap.style || tap.description || "Fresh from the PerfectDraft")),
-          slushy ? h("button", { class: "s", style: "margin-top:6px;color:#ffd28a;font-weight:600", onclick: () => openItem(slushy) }, "Also tonight: " + slushy.title + " slushy ›") : null),
+          slushy ? h("button", { class: "s", style: "margin-top:6px;color:#ffd28a;font-weight:600", onclick: () => openItem(slushy) }, "Alternatively, try the " + slushy.title + " ›") : null),
         h("button", { class: "pour", onclick: () => openItem(tap) }, frozen ? "One please" : "Pour me one")));
     } else {
       box.append(h("div", { class: "txt" }, h("div", { class: "grow" }, h("div", { class: "sg-kicker" }, "Welcome"), h("h2", {}, "Pull up a stool"),

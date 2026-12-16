@@ -96,3 +96,6 @@
 - Orders (handheld and kitchen) now has Queue, Guests and Tonight (plus Past sessions on the kitchen screen). Guests lists phones with the Guest Door app open (here now, or when last seen) and everyone who's had a drink, with what they've had and where it came from: Phone, Bar iPad or Handheld.
 - Levels starts with Open now: the PerfectDraft and slushy machine, then every open bottle with servings left, how long it's been open, when it was last poured, where it is, and a nudge when wine's been open a while, fizz may have gone flat, or it's nearly empty.
 - Guest menu: a Specials row under the draught banner with the slushy and the house-special cocktails.
+
+## 0.1.23
+- Guest menu: the Specials row is gone. The draught banner says "Alternatively, try the …" for whatever is in the slushy machine, and the slushy stays in its own Slushies section.
