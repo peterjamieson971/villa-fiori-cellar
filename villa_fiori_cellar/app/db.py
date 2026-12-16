@@ -183,7 +183,8 @@ MIGRATIONS = [
     ("wines", "size_ml", "INTEGER"),
     ("wines", "description", "TEXT NOT NULL DEFAULT ''"),
     ("bottles", "level_ml", "REAL"),                          # NULL = unopened; else what's left
-    ("depots", "serve_first", "INTEGER NOT NULL DEFAULT 0"),  # guest orders come from here first (the bar fridge)
+    ("depots", "serve_first", "INTEGER NOT NULL DEFAULT 0"),
+    ("displays", "phone", "INTEGER NOT NULL DEFAULT 0"),       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
 ]
 
 CATEGORIES = ["wine", "beer", "keg", "spirit", "mixer", "soft"]

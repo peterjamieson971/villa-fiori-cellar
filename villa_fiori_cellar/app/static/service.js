@@ -82,7 +82,7 @@
     });
     return h("div", { class: "card" },
       h("div", { class: "row between" },
-        h("div", {}, h("div", { style: "font-size:21px;font-weight:700" }, o.guest || "Guest"),
+        h("div", {}, h("div", { style: "font-size:21px;font-weight:700" }, (o.phone ? "📱 " : "") + (o.guest || "Guest")),
           h("div", { class: "muted small" }, `#${o.id} · ${ago(o.created_at)}`)),
         h("span", { class: statusPill[1] }, statusPill[0])),
       o.note ? h("div", { class: "small", style: "margin-top:6px" }, "Note: " + o.note) : null,

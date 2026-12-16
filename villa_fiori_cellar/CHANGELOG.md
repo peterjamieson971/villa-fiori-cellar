@@ -46,3 +46,11 @@
 ## 0.1.14
 - When adding stock, split the quantity across locations: "12 in the garage store, 6 in the bar fridge", with "+ Another location". Scanning a shelf label fills the last location.
 - Works both for new items and for adding more of something already in stock.
+
+## 0.1.15
+- Guests order from their own phones on the Stagger Inn Wi-Fi. A second, guest-only door (port 8766) serves just the menu and ordering. No admin, stock or settings, and no admin login is accepted there.
+- Each phone gets its own session, so "Your orders" and the live Ready tracker work on the guest's phone. Orders show on the handheld with 📱.
+- Order limits per phone: one order every 15 seconds, at most 12 an hour. New sessions are limited per phone.
+- QR codes: one joins the Wi-Fi, one opens the menu. "📱 Use Your Phone" on the bar iPad shows both. A printable A5 card is at /card.
+- Opening or closing the bar switches the UniFi "Stagger Inn closed" firewall rule through Home Assistant: no internet for Stagger Inn while the bar is shut, and no disturbance to the house Wi-Fi.
+- New add-on options: guest_ssid, guest_wifi_password, guest_menu_url, guest_closed_switch.

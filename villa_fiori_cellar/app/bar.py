@@ -220,6 +220,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
     @app.get("/api/menu")
     def menu(request: Request):
         d = require_display_or_admin(request)
+        if d and d.get("phone") and db.get_setting("bar_open", "1") != "1":
+            return {"bar_open": False, "cocktails": [], "wine": [], "beer": [], "spirit": [], "soft": [], "taps": [], "mixers": []}
         is_guest_or_service(d)
         level = db.get_setting("guest_level", "good")
         allowed = TIERS[: TIERS.index(level) + 1] if level in TIERS else ["house"]
@@ -418,7 +420,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 item["category"] = w["category"] if w else ""
                 item["where"] = f"{loc['depot']} · {loc['shelf']}" if loc else ""
             out_lines.append(item)
-        return {**o, "lines": out_lines}
+        src = db.row("SELECT phone FROM displays WHERE id=?", (o["display_id"],)) if o.get("display_id") else None
+        return {**o, "lines": out_lines, "phone": bool(src and src["phone"])}
 
     def _push_order(o_id: int) -> None:
         o = db.row("SELECT * FROM orders WHERE id=?", (o_id,))
@@ -438,6 +441,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             raise HTTPException(409, "The bar is closed")
         if not body.lines:
             raise HTTPException(400, "Nothing in the order")
+        from . import phone
+        phone.check_order_rate(d)
         named = [(l, _line_name(l)) for l in body.lines]
         t = time.time()
         with db.tx() as c:

@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import barcode, db, ha
+from . import barcode, db, ha, phone
 from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -59,6 +59,10 @@ def load_options() -> dict[str, Any]:
         "app_url": str(opts.get("app_url") or "http://homeassistant.local:8765").rstrip("/"),
         "ai_task_entity": str(opts.get("ai_task_entity") or "ai_task.claude_ai_task"),
         "notify_service": str(opts.get("notify_service") or ""),
+        "guest_ssid": str(opts.get("guest_ssid") or "Stagger Inn"),
+        "guest_wifi_password": str(opts.get("guest_wifi_password") or ""),
+        "guest_menu_url": str(opts.get("guest_menu_url") or "http://192.168.1.95:8766/").strip(),
+        "guest_closed_switch": str(opts.get("guest_closed_switch") or ""),
     }
 
 
@@ -69,6 +73,38 @@ app = FastAPI(title="Villa Fiori Cellar", docs_url=None, redoc_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"],
                    allow_headers=["*"])
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+class _GuestDoor:
+    """Port 8766 is the guest door for phones on the Stagger Inn Wi-Fi: only the menu and ordering.
+    No admin login is honoured there, and / is the phone menu."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and phone.on_guest_door(scope):
+            method, path = scope["method"], scope["path"]
+            if method == "HEAD":
+                method = "GET"
+            if not phone.guest_allowed(method, path):
+                await Response("Not here", status_code=404)(scope, receive, send)
+                return
+            scope = dict(scope)
+            scope["headers"] = [(k, v) for k, v in scope["headers"] if k.lower() != b"x-admin-token"]
+            qs = scope.get("query_string", b"").decode()
+            scope["query_string"] = "&".join(p for p in qs.split("&") if p and not p.startswith("t=")).encode()
+            if path == "/":
+                scope["path"] = "/phone"
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(_GuestDoor)
+
+
+@app.get("/phone", response_class=HTMLResponse)
+def phone_page():
+    return FileResponse(STATIC / "phone.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.middleware("http")
@@ -84,6 +120,7 @@ async def startup() -> None:
     db.init()
     LABEL_DIR.mkdir(parents=True, exist_ok=True)
     asyncio.create_task(_offline_watch())
+    asyncio.create_task(guest_wifi_follow_bar())
     log.info("Cellar started. HA %s, app %s, mock=%s", OPTS["ha_url"], OPTS["app_url"], ha.MOCK)
 
 
@@ -315,6 +352,19 @@ async def apply_role(d: dict) -> None:
     await _fully_apply(d, target)
 
 
+async def guest_wifi_follow_bar() -> None:
+    """Bar open: Stagger Inn gets internet. Bar closed: the UniFi "Stagger Inn closed" rule blocks it.
+    A firewall rule lives on the gateway, so switching it doesn't disturb the house Wi-Fi."""
+    sw = OPTS["guest_closed_switch"]
+    if not sw:
+        return
+    try:
+        await ha.call_service("switch", "turn_off" if bar_open() else "turn_on", {"entity_id": sw})
+        log.info("Stagger Inn internet %s", "on (bar open)" if bar_open() else "off (bar closed)")
+    except Exception as e:  # noqa: BLE001
+        log.warning("Couldn't switch %s: %s", sw, e)
+
+
 async def apply_all() -> None:
     for d in db.rows("SELECT * FROM displays WHERE claimed=1"):
         await apply_role(d)
@@ -416,7 +466,7 @@ def watch(k: str):
 @app.get("/api/displays", dependencies=[Depends(require_admin)])
 async def displays_list():
     out = []
-    for d in db.rows("SELECT * FROM displays ORDER BY claimed DESC, name, id"):
+    for d in db.rows("SELECT * FROM displays WHERE phone=0 ORDER BY claimed DESC, name, id"):
         item = display_out(d)
         item["battery"] = None
         if d["kind"] == "fully" and d["fully_device"]:
@@ -577,6 +627,7 @@ async def settings_patch(body: SettingsPatch):
     if body.bar_open is not None and body.bar_open != bar_open():
         db.set_setting("bar_open", "1" if body.bar_open else "0")
         await apply_all()
+        await guest_wifi_follow_bar()
     return settings_out()
 
 
@@ -1226,7 +1277,7 @@ async def _offline_watch() -> None:
                 alerted.clear()
                 continue
             bar_roles = {k for k, r in roles_map().items() if r["is_bar"]}
-            for d in db.rows("SELECT * FROM displays WHERE claimed=1"):
+            for d in db.rows("SELECT * FROM displays WHERE claimed=1 AND phone=0"):
                 if d["role"] not in bar_roles:
                     continue
                 gone = time.time() - (d["last_seen"] or 0)
@@ -1250,3 +1301,4 @@ bar.register(app, require_display_or_admin=require_display_or_admin, require_adm
              require_stock_role=_require_stock_role, effective_role=effective_role, hub=hub, opts=OPTS)
 from . import levels  # noqa: E402
 levels.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role)
+phone.register(app, static_dir=STATIC, opts=OPTS, hub=hub)

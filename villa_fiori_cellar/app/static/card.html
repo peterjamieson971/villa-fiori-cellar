@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Stagger Inn: order from your phone</title>
+  <style>
+    @page { size: A5 landscape; margin: 0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, "Helvetica Neue", Arial, sans-serif;
+      color: #1d1d1f; background: #f2f2f7; -webkit-font-smoothing: antialiased; }
+    .card { width: 210mm; height: 148mm; margin: 0 auto; background: #fff; padding: 14mm 16mm; display: flex; flex-direction: column; }
+    .eyebrow { font-size: 13pt; font-weight: 600; color: #86868b; }
+    h1 { font-size: 34pt; letter-spacing: -0.02em; margin: 2mm 0 0; font-weight: 700; }
+    .lead { font-size: 13pt; color: #424245; margin-top: 2mm; }
+    .steps { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12mm; margin-top: 8mm; }
+    .step { display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .n { width: 9mm; height: 9mm; border-radius: 50%; background: #0071e3; color: #fff; font-weight: 700; font-size: 13pt;
+      display: flex; align-items: center; justify-content: center; }
+    .step h2 { font-size: 16pt; margin: 3mm 0 3mm; font-weight: 600; }
+    .step img { width: 52mm; height: 52mm; }
+    .small { font-size: 10.5pt; color: #6e6e73; margin-top: 2mm; }
+    .tools { text-align: center; padding: 16px; }
+    .tools button { font: inherit; font-size: 16px; padding: 10px 22px; border-radius: 999px; border: none; background: #0071e3; color: #fff; }
+    @media print { body { background: #fff; } .tools { display: none; } .card { margin: 0; } }
+  </style>
+</head>
+<body>
+  <div class="tools"><button onclick="print()">Print this card</button></div>
+  <div class="card">
+    <div class="eyebrow">Welcome to</div>
+    <h1>The Stagger Inn</h1>
+    <div class="lead">Order from your phone and we'll bring it over.</div>
+    <div class="steps">
+      <div class="step">
+        <div class="n">1</div>
+        <h2>Join the Wi-Fi</h2>
+        <img src="api/qr/wifi.svg" alt="Wi-Fi QR code">
+        <div class="small" id="ssid">Network: Stagger Inn</div>
+      </div>
+      <div class="step">
+        <div class="n">2</div>
+        <h2>Open the menu</h2>
+        <img src="api/qr/menu.svg" alt="Menu QR code">
+        <div class="small" id="url"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    fetch("api/guest-wifi").then(r => r.json()).then(i => {
+      document.getElementById("ssid").textContent = "Network: " + i.ssid;
+      document.getElementById("url").textContent = i.menu_url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+    }).catch(() => {});
+  </script>
+</body>
+</html>

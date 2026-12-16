@@ -302,5 +302,35 @@ check(not [b for b in c.get("api/levels", headers=A).json()["buys"] if b["wine_i
 check(c.patch("api/settings", headers=A, json={"level_alerts": False}).json()["level_alerts"] is False, "alerts can be turned off")
 c.patch("api/settings", headers=A, json={"level_alerts": True})
 
+# ---- The guest door (port 8766): phones on the Stagger Inn Wi-Fi
+G = httpx.Client(base_url="http://127.0.0.1:8766/")
+check(G.get("").status_code == 200 and "phone.js" in G.get("").text, "guest door serves the phone menu at /")
+for bad in ("api/wines", "api/depots", "api/settings", "api/displays", "index.html", "card", "api/qr/wifi.svg", "api/levels", "d"):
+    check(G.get(bad).status_code == 404, f"guest door hides /{bad}")
+check(G.post("api/admin/login", json={"pin": "1234"}).status_code == 404, "no admin login on the guest door")
+check(G.get("api/menu", headers=A).status_code == 401, "admin token ignored on the guest door")
+hk = G.post("api/phone/hello").json()["key"]
+P = {"X-Display-Key": hk}
+check(G.post("api/phone/hello", headers=P).json()["key"] == hk, "phone keeps its session")
+pm = G.get("api/menu", headers=P)
+check(pm.status_code == 200 and pm.json()["bar_open"] is True, "phone sees the menu")
+check(G.get("api/orders", headers=P).status_code == 404, "phone can't see the bar queue")
+c.post("api/bottles", headers=A, json={"wine_id": ipa["id"], "shelf_id": bf["shelves"][0]["id"], "count": 4})
+o1 = G.post("api/orders", headers=P, json={"guest": "Sarah", "lines": [{"kind": "item", "ref_id": ipa["id"]}]})
+check(o1.status_code == 200, f"phone orders: {o1.text[:80]}")
+o2 = G.post("api/orders", headers=P, json={"guest": "Sarah", "lines": [{"kind": "item", "ref_id": ipa["id"]}]})
+check(o2.status_code == 429, "second order straight after is held back")
+q = c.get("api/orders", headers=D2).json()["orders"]
+check(any(x["guest"] == "Sarah" and x["phone"] for x in q), "handheld sees it as a phone order")
+check(G.get("api/orders/mine", headers=P).json()["orders"][0]["guest"] == "Sarah", "phone sees its own order")
+check(all(d["name"] != "Phone" for d in c.get("api/displays", headers=A).json()["displays"]), "phones aren't in the Displays list")
+check(c.get("api/qr/wifi.svg").headers["content-type"].startswith("image/svg"), "Wi-Fi QR code")
+check(c.get("api/qr/menu.svg").status_code == 200 and c.get("card").status_code == 200, "menu QR and printable card")
+c.patch("api/settings", headers=A, json={"bar_open": False})
+pm = G.get("api/menu", headers=P).json()
+check(pm["bar_open"] is False, "phone sees the bar closed")
+check(G.post("api/orders", headers=P, json={"lines": [{"kind": "item", "ref_id": ipa["id"]}]}).status_code in (403, 409), "no phone orders while closed")
+c.patch("api/settings", headers=A, json={"bar_open": True})
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

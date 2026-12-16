@@ -1,5 +1,5 @@
 name: Villa Fiori Cellar
-version: "0.1.14"
+version: "0.1.15"
 slug: villa_fiori_cellar
 description: Wine cellar stock, depots and shelf labels, a bar menu, and tablets that switch roles.
 url: https://github.com/peterjamieson971/villa-fiori-cellar
@@ -17,8 +17,10 @@ panel_admin: true
 homeassistant_api: true
 ports:
   8099/tcp: 8765
+  8766/tcp: 8766
 ports_description:
   8099/tcp: Cellar for tablets and the bar handheld on the home network
+  8766/tcp: Guest door for phones on the Stagger Inn Wi-Fi (menu and ordering only)
 map:
   - type: media
     read_only: false
@@ -28,9 +30,17 @@ options:
   app_url: "http://homeassistant.local:8765"
   ai_task_entity: "ai_task.claude_ai_task"
   notify_service: ""
+  guest_ssid: "Stagger Inn"
+  guest_wifi_password: ""
+  guest_menu_url: "http://192.168.1.95:8766/"
+  guest_closed_switch: ""
 schema:
   admin_pin: password?
   ha_url: url
   app_url: url
   ai_task_entity: str
   notify_service: str?
+  guest_ssid: str?
+  guest_wifi_password: password?
+  guest_menu_url: url?
+  guest_closed_switch: str?

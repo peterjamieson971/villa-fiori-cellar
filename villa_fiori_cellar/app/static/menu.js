@@ -128,6 +128,7 @@
 
     const head = h("div", { class: "gm-head" },
       h("div", { class: "grow" }, h("div", { class: "eyebrow" }, greeting()), h("h1", {}, BAR_NAME)),
+      window.Cellar.C.phone ? null : h("button", { class: "gm-mine", onclick: phoneSheet }, "📱 Use Your Phone"),
       mineButton());
     const bar = h("div", { class: "gm-bar" },
       h("div", { class: "gm-mini" }, BAR_NAME),
@@ -344,6 +345,22 @@
       h("div", { class: "label" }, "Name"), name,
       recent.length ? h("div", { class: "gm-recent" }, recent.map(r => h("button", { class: "gm-chip", onclick: () => { name.value = r; } }, r))) : null,
       h("div", { class: "gm-actions" }, send)));
+  }
+
+  /* ---------------------------------------------------------------- order from your own phone */
+
+  function phoneSheet() {
+    sheet(h("div", { class: "in", style: "text-align:center" },
+      h("h2", {}, "Order From Your Phone"),
+      h("div", { class: "sub" }, "Scan with your phone's camera."),
+      h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:22px" },
+        h("div", {}, h("div", { class: "label", style: "margin:0 0 8px" }, "1 · Join the Wi-Fi"),
+          h("img", { src: "api/qr/wifi.svg", style: "width:100%;max-width:230px;border-radius:14px;background:#fff" }),
+          h("div", { class: "sub", id: "gm-ssid" }, "Stagger Inn")),
+        h("div", {}, h("div", { class: "label", style: "margin:0 0 8px" }, "2 · Open the menu"),
+          h("img", { src: "api/qr/menu.svg", style: "width:100%;max-width:230px;border-radius:14px;background:#fff" }),
+          h("div", { class: "sub" }, "Then order as here"))),
+      h("div", { class: "gm-actions" }, h("button", { class: "gm-add", onclick: e => e.target.closest(".gm-sheet-bg").remove() }, "Done"))));
   }
 
   /* ---------------------------------------------------------------- order status */
