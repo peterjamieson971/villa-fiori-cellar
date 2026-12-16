@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import barcode, db, ha, phone
+from . import barcode, db, ha, phone, printing
 from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -64,6 +64,7 @@ def load_options() -> dict[str, Any]:
         "guest_menu_url": str(opts.get("guest_menu_url") or "http://192.168.1.95:8766/").strip(),
         "guest_closed_switch": str(opts.get("guest_closed_switch") or ""),
         "guest_menu_name": str(opts.get("guest_menu_name") or "").strip(),   # e.g. stagger.inn (local DNS)
+        "printer_url": str(opts.get("printer_url") or "ipp://192.168.1.225:631/ipp/print").strip(),
     }
 
 
@@ -768,11 +769,8 @@ def barcode_svg(code: str, module: float = 2.0, height: float = 60):
         raise HTTPException(400, str(e))
 
 
-@app.get("/labels", response_class=HTMLResponse)
-def labels(request: Request, depot: Optional[int] = None, shelves: str = "", size: str = "sheet", taps: int = 0):
-    """A printable page of shelf labels. size=sheet (A4 grid) or size=50x30 (one label per page).
-    taps=1: the standing label for the PerfectDraft, scanned to serve a draught."""
-    require_admin(request)
+def _label_items(depot: Optional[int], shelves: str, taps: int) -> list[dict]:
+    """The labels to print: the taps, chosen shelves, one depot's shelves, or every shelf."""
     if taps:
         items = [{"depot": t["name"], "name": "Scan to serve a slushy" if t["kind"] == "slushy" else "Scan to serve a draught",
                   "code": t["code"], "kind": "tap", "room": ""}
@@ -788,6 +786,17 @@ def labels(request: Request, depot: Optional[int] = None, shelves: str = "", siz
     else:
         items = db.rows("SELECT s.*, d.name AS depot, d.kind, d.room FROM shelves s JOIN depots d ON d.id=s.depot_id "
                         "ORDER BY d.name, s.position")
+    for it in items:
+        it["kind_label"] = {"fridge": "Fridge", "tap": "Draught"}.get(it["kind"], "Dry storage")
+    return items
+
+
+@app.get("/labels", response_class=HTMLResponse)
+def labels(request: Request, depot: Optional[int] = None, shelves: str = "", size: str = "sheet", taps: int = 0):
+    """A printable page of shelf labels. size=sheet (A4 grid) or size=50x30 (one label per page).
+    taps=1: the standing label for the PerfectDraft, scanned to serve a draught."""
+    require_admin(request)
+    items = _label_items(depot, shelves, taps)
     cards = []
     for it in items:
         kind = {"fridge": "Fridge", "tap": "Draught"}.get(it["kind"], "Dry storage")
@@ -823,6 +832,29 @@ body{{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;color:#000}}
  · <a href="?{'taps=1' if taps else 'depot=' + str(depot) if depot else 'shelves=' + html.escape(shelves)}&size={'sheet' if size == '50x30' else '50x30'}">
  {'A4 sheet' if size == '50x30' else 'One per 50×30 mm label'}</a></div>
 <div class="grid">{''.join(cards) or '<p style="padding:20px">No shelves yet.</p>'}</div></body></html>""")
+
+
+@app.get("/api/printer")
+async def printer_status(request: Request):
+    require_admin(request)
+    try:
+        return {"ok": True, **(await printing.printer_info(OPTS["printer_url"]))}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e) or e.__class__.__name__}
+
+
+@app.post("/api/labels/print")
+async def labels_print(request: Request, depot: Optional[int] = None, shelves: str = "", taps: int = 0):
+    """Send an A4 sheet of labels straight to the office printer, no print dialog."""
+    require_admin(request)
+    items = _label_items(depot, shelves, taps)
+    if not items:
+        raise HTTPException(400, "No labels to print")
+    try:
+        return await printing.print_labels(OPTS["printer_url"], items)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Printing to %s failed: %s", OPTS["printer_url"], e)
+        raise HTTPException(502, f"Couldn't print: {e or e.__class__.__name__}")
 
 
 # --------------------------------------------------------------------------- scanning

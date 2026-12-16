@@ -129,3 +129,8 @@
 
 ## 0.1.32
 - If the live camera is refused (for example Fully Kiosk without webcam access), Scan with the camera falls straight back to taking a photo.
+
+## 0.1.33
+- Labels print straight to the office printer (the Canon) from the A4 sheet: "Office printer" sends a small vector PDF over the network (IPP), no print dialog. JPEG pages if a printer won't take PDF. Printer address is the `printer_url` option (defaults to the Canon at 192.168.1.225).
+- Printing from the admin screen no longer drags the blurred bar photo and glass effects into the print job, which made sheets of barcodes huge and slow.
+- "Print every shelf label" opens the in-app print sheet rather than a new tab.

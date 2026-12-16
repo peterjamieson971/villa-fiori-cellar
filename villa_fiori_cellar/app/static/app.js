@@ -110,12 +110,29 @@ async function printLabels(query) {
       h("div", { class: "seg" },
         h("button", { class: small ? "" : "on", onclick: () => small && printLabels(base) }, "A4 sheet"),
         h("button", { class: small ? "on" : "", onclick: () => !small && printLabels(base + "&size=50x30") }, "Label printer")),
-      h("button", { class: "primary", onclick: () => window.print() }, "🖨️ Print")),
+      small ? null : h("button", { class: "primary", onclick: e => officePrint(base, e.currentTarget) }, "🖨️ Office printer"),
+      h("button", { class: small ? "primary" : "", onclick: () => window.print() }, small ? "🖨️ Print" : "Print dialog…")),
     h("div", { class: "hint" }, small
       ? "Label printer: one 50 × 30 mm label per page. On ordinary paper, choose A4 sheet."
-      : "A4 sheet: three labels across, cut along the dashed lines."));
+      : "A4 sheet: three labels across, cut along the dashed lines. Office printer sends it straight to the Canon."));
   if (grid) sheet.append(grid);
   document.body.append(sheet);
+}
+
+/* Send the A4 sheet straight to the office printer (the Canon) over the network: no print dialog,
+   and a few kilobytes instead of a screenshot of the page. */
+async function officePrint(query, btn) {
+  const was = btn.textContent;
+  btn.disabled = true; btn.textContent = "Sending…";
+  try {
+    const r = await api("api/labels/print?" + query, { method: "POST" });
+    toast(`Sent ${r.labels} label${r.labels === 1 ? "" : "s"} (${r.pages} page${r.pages === 1 ? "" : "s"}) to the ${r.printer || "printer"}`);
+    btn.textContent = "✓ Sent";
+    setTimeout(() => { btn.textContent = was; btn.disabled = false; }, 4000);
+  } catch (e) {
+    toast(e.message, true);
+    btn.textContent = was; btn.disabled = false;
+  }
 }
 
 function confirmBox(msg, yes = "Yes") {
@@ -1095,7 +1112,7 @@ async function viewDepots() {
         h("div", { class: "sub" }, [d.room, `${d.shelves.length} shelves`].filter(Boolean).join(" · "))),
       h("span", { class: "count" }, d.bottles))))
       : h("div", { class: "card muted" }, "No depots yet. Add your first fridge or rack."),
-    depots.length ? h("div", { style: "margin-top:14px" }, h("a", { class: "btn", href: "labels", target: "_blank" }, "🖨️ Print every shelf label")) : null);
+    depots.length ? h("div", { style: "margin-top:14px" }, h("button", { onclick: () => printLabels("") }, "🖨️ Print every shelf label")) : null);
   onScan(handleScanFromAnywhere);
 }
 
@@ -1324,7 +1341,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.32";
+const APP_VERSION = "0.1.33";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

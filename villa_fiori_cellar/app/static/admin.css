@@ -156,3 +156,17 @@ html.adm .tile:active { background: rgba(255, 255, 255, 0.16); }
 html.adm .tile .ico { width: 46px; height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3); }
 html.adm .tile .ico svg { width: 24px; height: 24px; }
 html.adm .tile .big { font-size: 19px; font-weight: 700; }
+
+/* Printing labels: drop the blurred photo, the gradient and every glass blur. Left in, the printer
+   driver gets a full-page blurred photograph rasterised behind every page, which makes a sheet of
+   barcodes into a huge, slow print job. Labels print as plain black on white. */
+@media print {
+  html.adm, html.adm body { background: #fff !important; color: #000 !important; }
+  html.adm body::before, html.adm body::after { content: none !important; display: none !important; background: none !important; filter: none !important; }
+  html.adm *, html.adm *::before, html.adm *::after {
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    filter: none !important; box-shadow: none !important; text-shadow: none !important;
+  }
+  html.adm .print-sheet, html.adm .print-sheet * { color: #000 !important; }
+  html.adm .print-sheet .lab { background: #fff !important; }
+}
