@@ -63,6 +63,7 @@ def load_options() -> dict[str, Any]:
         "guest_wifi_password": str(opts.get("guest_wifi_password") or ""),
         "guest_menu_url": str(opts.get("guest_menu_url") or "http://192.168.1.95:8766/").strip(),
         "guest_closed_switch": str(opts.get("guest_closed_switch") or ""),
+        "guest_menu_name": str(opts.get("guest_menu_name") or "").strip(),   # e.g. stagger.inn (local DNS)
     }
 
 

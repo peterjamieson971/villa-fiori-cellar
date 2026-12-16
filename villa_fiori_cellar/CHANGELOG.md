@@ -54,3 +54,8 @@
 - QR codes: one joins the Wi-Fi, one opens the menu. "📱 Use Your Phone" on the bar iPad shows both. A printable A5 card is at /card.
 - Opening or closing the bar switches the UniFi "Stagger Inn closed" firewall rule through Home Assistant: no internet for Stagger Inn while the bar is shut, and no disturbance to the house Wi-Fi.
 - New add-on options: guest_ssid, guest_wifi_password, guest_menu_url, guest_closed_switch.
+
+## 0.1.16
+- The guest door is on port 80, and the local name stagger.inn (UniFi DNS) points at it. Guests can type stagger.inn instead of an address with a port.
+- The card and the iPad's "Use Your Phone" sheet show "or type stagger.inn". The menu QR code keeps the IP address, so it still works on phones using private DNS.
+- New option guest_menu_name.

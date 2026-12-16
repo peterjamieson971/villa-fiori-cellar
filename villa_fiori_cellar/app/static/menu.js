@@ -359,8 +359,13 @@
           h("div", { class: "sub", id: "gm-ssid" }, "Stagger Inn")),
         h("div", {}, h("div", { class: "label", style: "margin:0 0 8px" }, "2 · Open the menu"),
           h("img", { src: "api/qr/menu.svg", style: "width:100%;max-width:230px;border-radius:14px;background:#fff" }),
-          h("div", { class: "sub" }, "Then order as here"))),
+          h("div", { class: "sub", id: "gm-menu-name" }, "Then order as here"))),
       h("div", { class: "gm-actions" }, h("button", { class: "gm-add", onclick: e => e.target.closest(".gm-sheet-bg").remove() }, "Done"))));
+    api("api/guest-wifi").then(i => {
+      const s = document.getElementById("gm-ssid"), m = document.getElementById("gm-menu-name");
+      if (s) s.textContent = i.ssid;
+      if (m && i.menu_name) m.textContent = "or type " + i.menu_name;
+    }).catch(() => {});
   }
 
   /* ---------------------------------------------------------------- order status */

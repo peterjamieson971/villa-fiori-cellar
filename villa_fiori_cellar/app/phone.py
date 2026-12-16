@@ -114,7 +114,7 @@ def register(app: FastAPI, *, static_dir, opts, hub) -> None:
     @app.get("/api/guest-wifi")
     def guest_wifi_info():
         return {"ssid": opts["guest_ssid"], "has_password": bool(opts.get("guest_wifi_password")),
-                "menu_url": opts["guest_menu_url"]}
+                "menu_url": opts["guest_menu_url"], "menu_name": opts.get("guest_menu_name", "")}
 
     @app.get("/card")
     def card():

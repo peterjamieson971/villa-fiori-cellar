@@ -49,7 +49,7 @@
   <script>
     fetch("api/guest-wifi").then(r => r.json()).then(i => {
       document.getElementById("ssid").textContent = "Network: " + i.ssid;
-      document.getElementById("url").textContent = i.menu_url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+      document.getElementById("url").textContent = i.menu_name ? "or type " + i.menu_name : i.menu_url.replace(/^https?:\/\//, "").replace(/\/$/, "");
     }).catch(() => {});
   </script>
 </body>
