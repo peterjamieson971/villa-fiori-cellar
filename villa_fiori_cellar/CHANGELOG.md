@@ -147,3 +147,6 @@
 ## 0.1.36
 - Screens are sent to Home Assistant dashboards on the https address (new option `display_ha_url`, default https://home.apj.me), so the kitchen tablet stays on https and the live camera keeps working after a restart. Before, a restart of the add-on sent the tablet back to the plain http address, where browsers don't allow live camera video.
 - role-watcher.js works when loaded through the https proxy (/cellar/role-watcher.js).
+
+## 0.1.37
+- A Scan button beside every shelf list (where bottles are going, which shelf to take out from, moving from): tap it, point the camera at the shelf label, and it picks that shelf.

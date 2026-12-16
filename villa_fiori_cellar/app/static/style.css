@@ -168,8 +168,10 @@ body:has(.gm-basket) #app-version { display: none; }
   header.top.svc .brand, header.top.svc .spacer { display: none; }
   header.top.svc button { flex: 1; padding: 0 6px; }
 }
-.split-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; }
-@media (max-width: 520px) { .split-row { grid-template-columns: 1fr auto; } .split-row select { grid-column: 1 / -1; } }
+.split-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.split-row select { flex: 1 1 220px; min-width: 0; }
+.scan-shelf { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.scan-shelf .scan-ic { display: inline-flex; }
 
 .print-sheet { position: fixed; inset: 0; z-index: 200; background: #fff; color: #000; overflow: auto; }
 .print-sheet .tools { position: sticky; top: 0; display: flex; gap: 10px; align-items: center; padding: 10px 14px; background: #f2f2f7; border-bottom: 1px solid #ddd; z-index: 1; }

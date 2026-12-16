@@ -685,6 +685,47 @@ function cameraButton(label = "Scan with the camera") {
   return h("span", { class: "cam-wrap" }, btn, file);
 }
 
+/* Scan one code with the camera and hand it back (live viewfinder where allowed, a photo otherwise).
+   Resolves the code, or null if cancelled or nothing was found. */
+function scanOnce(title) {
+  return new Promise(async resolve => {
+    if (liveCameraOK()) {
+      const code = await liveScan(title);
+      if (code !== undefined) { resolve(code || null); return; }
+    }
+    const file = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
+    document.body.append(file);
+    file.addEventListener("change", async () => {
+      const f = file.files[0]; file.remove();
+      if (!f) { resolve(null); return; }
+      try {
+        const code = await readBarcode(f);
+        if (!code) toast("Couldn't find a barcode in that photo. Get a little closer and try again.", true);
+        resolve(code ? code.trim() : null);
+      } catch (e) { toast(e.message, true); resolve(null); }
+    });
+    file.click();
+  });
+}
+
+/* A small barcode button beside a shelf list: scan a shelf label and it picks that shelf. */
+function shelfScanButton(select, onPick) {
+  return h("button", { class: "small scan-shelf", title: "Scan the shelf label", "aria-label": "Scan the shelf label", onclick: async e => {
+    e.preventDefault();
+    const code = await scanOnce("Point the camera at the shelf label");
+    if (!code) return;
+    const r = await api("api/scan?code=" + encodeURIComponent(code)).catch(err => { toast(err.message, true); return null; });
+    if (!r) return;
+    if (r.type !== "shelf") { toast("That's not a shelf label", true); return; }
+    const opt = [...select.options].find(o => o.value === String(r.shelf.id));
+    if (!opt) { toast(r.where + " isn't one of the choices here", true); return; }
+    select.value = String(r.shelf.id);
+    select.dispatchEvent(new Event("change"));
+    toast(r.where);
+    if (onPick) onPick(r.shelf);
+  } }, h("span", { class: "scan-ic", html: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M16.5 8v8"/></svg>' }), "Scan");
+}
+
 function viewStock() {
   const modeBtns = [["add", "Add stock"], ["out", "Take out"], ["move", "Move"]].map(([m, l]) =>
     h("button", { class: stock.mode === m ? "primary small" : "small", onclick: () => { stock.mode = m; viewStock(); } }, l));
@@ -831,7 +872,7 @@ function splitPicker(w, label) {
     const rm = h("button", { class: "small ghost", title: "Remove", onclick: () => {
       if (rows.length === 1) return;
       rows.splice(rows.indexOf(r), 1); row.remove(); refresh(); } }, "✕");
-    const row = h("div", { class: "split-row" }, sel, q, rm);
+    const row = h("div", { class: "split-row" }, sel, shelfScanButton(sel), q, rm);
     q.addEventListener("click", refresh);
     q.addEventListener("input", refresh);
     rows.push(r); rowsEl.append(row); refresh();
@@ -840,7 +881,7 @@ function splitPicker(w, label) {
   el.append(h("label", {}, label || "Where are they going?"), rowsEl,
     h("div", { class: "row between" },
       h("button", { class: "small", onclick: () => addRow(null, 1) }, "+ Another location"), total),
-    h("div", { class: "muted small" }, "Scan a shelf label to fill in the last location."));
+    h("div", { class: "muted small" }, "Tap Scan beside a location to read its shelf label with the camera."));
   el.ready = api("api/depots").then(({ depots }) => {
     shelves = depots.map(d => ({ depot: d.name, shelves: d.shelves }));
     addRow(stock.shelf ? stock.shelf.id : null, 1);
@@ -886,7 +927,7 @@ function takeOutFlow(w) {
     ? h("select", {}, w.locations.map(l => h("option", { value: l.shelf_id }, `${l.depot} · ${l.shelf} (${l.n})`)))
     : null;
   stockResult(wineCard(w, h("div", { class: "stack", style: "margin-top:14px" },
-    locs ? h("label", {}, "From which shelf?") : null, locs,
+    locs ? h("label", {}, "From which shelf?") : null, locs ? h("div", { class: "split-row" }, locs, shelfScanButton(locs)) : null,
     h("label", {}, "How many?"), qty,
     h("button", { class: "primary wide", onclick: async () => {
       const shelf_id = locs ? +locs.value : (w.locations[0] ? w.locations[0].shelf_id : null);
@@ -904,7 +945,7 @@ function moveFlow(w) {
     w.unplaced ? h("option", { value: "" }, `Not on a shelf (${w.unplaced})`) : null);
   const qty = stepper(1, 1, w.in_stock);
   stockResult(wineCard(w, h("div", { class: "stack", style: "margin-top:14px" },
-    h("label", {}, "Moving from"), from, h("label", {}, "How many?"), qty,
+    h("label", {}, "Moving from"), h("div", { class: "split-row" }, from, shelfScanButton(from)), h("label", {}, "How many?"), qty,
     h("button", { class: "primary wide", onclick: () => pickShelfThen("Moving to which shelf?", async (shelf, cancelled) => {
       if (cancelled) return;
       try {
@@ -1552,7 +1593,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.36";
+const APP_VERSION = "0.1.37";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
