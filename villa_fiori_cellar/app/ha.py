@@ -234,16 +234,27 @@ async def enrich_wine(fields: dict, ai_task_entity: str) -> dict[str, str]:
         ENRICH_STRUCTURE, timeout=60)
 
 
+IMAGE_KINDS = {
+    "wine": ("this wine", "the producer's own site, then a wine merchant"),
+    "beer": ("this bottled or canned beer", "the brewery's own site, then a beer shop or supermarket"),
+    "keg": ("this 6-litre PerfectDraft keg", "perfectdraft.com (search \"PerfectDraft\" plus the beer name), then the brewery's site"),
+    "spirit": ("this spirit or liqueur", "the distillery or brand's own site, then a merchant such as Master of Malt or The Whisky Exchange"),
+    "mixer": ("this mixer, juice or syrup", "the brand's own site, then a UK supermarket"),
+    "soft": ("this soft drink", "the brand's own site, then a UK supermarket"),
+}
+
+
 async def find_image(fields: dict, ai_task_entity: str) -> dict[str, str]:
     desc = _wine_desc(fields)
     if not desc:
         return {}
+    what, where = IMAGE_KINDS.get(fields.get("category") or "wine", IMAGE_KINDS["wine"])
     return await _generate(
         "Find wine image", ai_task_entity,
-        f"Use web search to find a clean product photo of this wine: {desc}. Prefer the producer's own "
-        "site, then a wine merchant. Give image_url only if it is a direct image link that appeared in your "
-        "search results; never construct or guess a URL. Give source_page: the product page for this exact "
-        "wine, which shows its picture. Answer web_search_used with yes or no only.",
+        f"Use web search to find a clean product photo of {what}: {desc}. Look first on {where}. "
+        "Give image_url only if it is a direct image link that appeared in your search results; never "
+        "construct or guess a URL. Give source_page: the product page for this exact product, which shows "
+        "its picture. Answer web_search_used with yes or no only.",
         IMAGE_STRUCTURE, timeout=90)
 
 

@@ -240,5 +240,19 @@ check(r.status_code == 200, "handheld can add details after saving")
 check(c.patch(f"api/wines/{a1.json()['id']}", headers=D, json={"description": "x"}).status_code == 403, "guest iPad can't edit stock")
 check(c.get("static/app.js").headers.get("cache-control") == "no-cache", "screens aren't cached stale")
 
+# Items without a barcode: any number of them
+n1 = c.post("api/wines", headers=A, json={"category": "keg", "producer": "PerfectDraft", "name": "Hells A", "barcode": ""})
+n2 = c.post("api/wines", headers=A, json={"category": "keg", "producer": "PerfectDraft", "name": "Hells B", "barcode": "  "})
+check(n1.status_code == 200 and n2.status_code == 200, f"two items without barcodes: {n2.status_code} {n2.text[:80]}")
+import re, pathlib
+root = pathlib.Path(__file__).resolve().parent
+for base in (root / "villa-fiori-cellar", root.parent):
+    if (base / "villa_fiori_cellar" / "config.yaml").exists():
+        break
+cfg = re.search(r'^version: "([^"]+)"', (base / "villa_fiori_cellar/config.yaml").read_text(), re.M).group(1)
+js = re.search(r'APP_VERSION = "([^"]+)"', (base / "villa_fiori_cellar/app/static/app.js").read_text()).group(1)
+st = c.get("api/admin/status").json()
+check(st.get("version") == js == cfg, f"versions agree: server {st.get('version')}, screens {js}, add-on {cfg}")
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

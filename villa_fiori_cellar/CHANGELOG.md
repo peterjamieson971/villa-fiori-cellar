@@ -22,3 +22,8 @@
 - A duplicate barcode says what it is already saved as.
 - The handheld can add pictures and tasting notes after saving.
 - Tablets always load the latest screens after an update (no stale cache).
+
+## 0.1.10
+- Fixed "Request failed (500)" when adding a second item without a barcode (blank barcodes are now stored as none).
+- "Find a clean picture online" knows what it's looking for: PerfectDraft kegs on perfectdraft.com, spirits at the distillery or Master of Malt, beer at the brewery, and so on.
+- Version number at the bottom of every screen. A screen older than the server reloads itself.

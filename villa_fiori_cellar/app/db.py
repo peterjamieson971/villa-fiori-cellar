@@ -247,6 +247,7 @@ def init() -> None:
             c.execute("INSERT INTO taps(name, keg_ml) VALUES ('PerfectDraft', 6000)")
         # The bar's draught machine is a PerfectDraft: 6-litre kegs only.
         c.execute("UPDATE taps SET name='PerfectDraft' WHERE name='Tap'")
+        c.execute("UPDATE wines SET barcode=NULL WHERE trim(barcode)=''")   # blank barcodes collided
         c.execute("UPDATE taps SET keg_ml=6000 WHERE keg_ml=30000 AND item_id IS NULL")
 
 

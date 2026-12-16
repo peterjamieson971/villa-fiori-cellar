@@ -962,4 +962,27 @@ async function route() {
   } catch (e) { toast(e.message, true); }
 }
 
+/* ------------------------------------------------------------------ version */
+// The version these screens were built as. If the server is newer, this screen is stale: reload it.
+const APP_VERSION = "0.1.10";
+function versionTag() {
+  let el = document.getElementById("app-version");
+  if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
+  el.textContent = "v" + APP_VERSION;
+  return el;
+}
+async function checkVersion() {
+  versionTag();
+  let st;
+  try { st = await (await fetch("api/admin/status", { cache: "no-store" })).json(); } catch (_) { return; }
+  if (!st.version || st.version === APP_VERSION) { sessionStorage.removeItem("cellar_reloaded"); return; }
+  const tried = sessionStorage.getItem("cellar_reloaded");
+  if (tried === st.version) { versionTag().textContent = `v${APP_VERSION} (server v${st.version}: pull down to refresh)`; return; }
+  sessionStorage.setItem("cellar_reloaded", st.version);
+  location.reload();
+}
+document.addEventListener("DOMContentLoaded", checkVersion);
+setInterval(checkVersion, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
+
 window.Cellar = { C, api, h, toast, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper };

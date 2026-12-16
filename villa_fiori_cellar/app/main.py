@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import barcode, db, ha
+from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("cellar")
@@ -143,7 +144,7 @@ def admin_login(body: PinIn):
 
 @app.get("/api/admin/status")
 def admin_status(request: Request):
-    return {"pin_set": bool(OPTS["admin_pin"]), "admin": is_admin(request)}
+    return {"pin_set": bool(OPTS["admin_pin"]), "admin": is_admin(request), "version": VERSION}
 
 
 # --------------------------------------------------------------------------- pages
@@ -851,8 +852,7 @@ def _check_wine(body: WineIn) -> dict:
         raise HTTPException(400, "Category must be one of: " + ", ".join(db.CATEGORIES))
     if not data.get("size_ml"):
         data["size_ml"] = db.DEFAULT_SIZE[data["category"]]
-    if data.get("barcode"):
-        data["barcode"] = data["barcode"].strip() or None
+    data["barcode"] = (data.get("barcode") or "").strip() or None    # no barcode is NULL, never ""
     if data.get("tier") is None:
         data["tier"] = tier_for_price(data.get("price"))
     if data["tier"] not in TIERS:
