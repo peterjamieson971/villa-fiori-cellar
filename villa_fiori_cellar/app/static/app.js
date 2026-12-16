@@ -1,8 +1,12 @@
 /* Villa Fiori Cellar — screens shared by the admin app (index.html) and displays (launcher.html). */
 "use strict";
 
+const backParam = new URLSearchParams(location.search).get("back");
+if (backParam) sessionStorage.setItem("cellar_back", backParam);
+
 const C = {
   mode: window.CELLAR_MODE || "admin",          // "admin" or "display"
+  back: sessionStorage.getItem("cellar_back") || "",  // where the Back button goes (e.g. the Kitchen dashboard)
   key: localStorage.getItem("cellar_display_key") || "",
   token: sessionStorage.getItem("cellar_admin_token") || "",
   settings: null,
@@ -158,6 +162,7 @@ function page(title, ...content) {
   r.innerHTML = "";
   if (C.mode === "admin") {
     r.append(h("header", { class: "top" },
+      C.back ? h("a", { class: "btn small", href: C.back, title: "Back" }, "← Back") : null,
       h("a", { class: "brand", href: "#/" }, "Cellar"),
       title ? h("span", { class: "muted" }, "· " + title) : null,
       h("span", { class: "spacer" }),
