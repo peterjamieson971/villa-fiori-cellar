@@ -1,429 +1,594 @@
-/* The Stagger Inn — guest menu for the bar iPad: Apple-style large title, search, segmented tabs,
-   picture cards, form sheets, a basket and live order status. */
+/* The Stagger Inn — guest menu, "Hearth glass" design.
+   One file serves both the bar iPad (wide: sidebar, menu, order panel) and guests' own phones (a single
+   column with a floating order bar). Wine that's already open is shown first, to save opening new bottles. */
 "use strict";
 (function () {
   const { h, api, toast } = window.Cellar;
+  const C = window.Cellar.C;
 
   const BAR_NAME = "The Stagger Inn";
-  const TABS = [
-    ["cocktails", "Cocktails"], ["wine", "Wine"], ["beer", "Beer"], ["spirit", "Spirits"], ["soft", "Soft Drinks"],
-  ];
-  const state = { data: null, tab: null, filter: "", q: "", basket: [], root: null };
+  const CATS = [["cocktails", "Cocktails"], ["draught", "Draught"], ["wine", "Wine"], ["beer", "Beer & cider"],
+    ["spirit", "Spirits"], ["soft", "Soft drinks"]];
+  const state = { data: null, cat: null, q: "", basket: [], note: "", root: null, mine: [], tracking: null };
 
-  /* ---------------------------------------------------------------- pictures */
+  /* ---------------------------------------------------------------- small helpers */
 
-  const ICONS = {
+  const svg = (inner, vb = "0 0 24 24", sw = 2) =>
+    `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  const I = {
+    x: svg('<path d="M6 6l12 12M18 6L6 18"/>', "0 0 24 24", 2.6),
+    back: svg('<path d="M15 5l-7 7 7 7"/>', "0 0 24 24", 2.6),
+    search: svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6"/>', "0 0 24 24", 2.4),
+    receipt: svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),
+    check: svg('<path d="M5 12l5 5 9-10"/>', "0 0 24 24", 3.2),
+    moon: svg('<path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5z"/>'),
+    share: svg('<path d="M12 4v11M7 9l5-5 5 5"/><path d="M5 14v5h14v-5"/>', "0 0 24 24", 2.4),
+    plus: svg('<path d="M12 5v14M5 12h14"/>', "0 0 24 24", 2.4),
+    phone: svg('<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
+  };
+  const GLYPH = {
     wine: '<path d="M22 6h20l-1 14c-1 8-6 12-9 12s-8-4-9-12z"/><path d="M32 32v18M24 54h16"/>',
-    beer: '<path d="M18 14h22v34a4 4 0 0 1-4 4H22a4 4 0 0 1-4-4z"/><path d="M40 22h5a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-5"/><path d="M18 20h22"/>',
-    cocktails: '<path d="M14 12h36L32 32z"/><path d="M32 32v18M24 54h16"/><path d="M42 6l-8 10"/>',
-    spirit: '<path d="M18 22h28l-3 30H21z"/><path d="M20 34h24"/><rect x="25" y="38" width="9" height="9" rx="2"/>',
+    draught: '<path d="M18 14h22v34a4 4 0 0 1-4 4H22a4 4 0 0 1-4-4z"/><path d="M40 22h5a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-5"/><path d="M18 20h22"/>',
+    beer: '<path d="M24 8h12v8l4 8v26a4 4 0 0 1-4 4H24a4 4 0 0 1-4-4V24l4-8z"/><path d="M20 32h20"/>',
+    cocktails: '<path d="M14 12h36L32 32z"/><path d="M32 32v18M24 54h16"/>',
+    spirit: '<path d="M18 22h28l-3 30H21z"/><path d="M20 34h24"/>',
     soft: '<rect x="20" y="10" width="24" height="44" rx="6"/><path d="M20 20h24M20 44h24"/>',
   };
+  const glyph = (cat, sw = 3) => svg(GLYPH[cat] || GLYPH.wine, "0 0 64 64", sw);
   const TINTS = {
-    red: ["#e0475b", "#8e1b35"], white: ["#f7d774", "#d9a23a"], "rosé": ["#ffb0b8", "#ef6f87"],
-    sparkling: ["#f3e7a9", "#c9b56a"], sweet: ["#ffc46b", "#e08a2c"], fortified: ["#c0563a", "#6e2416"],
-    beer: ["#ffc94a", "#e38b12"], cocktails: ["#c86dd7", "#6a3093"], spirit: ["#d6a05c", "#8a5523"],
-    soft: ["#5ee7df", "#21a3c4"], wine: ["#d94a64", "#7d1a33"],
+    red: ["#d94a64", "#7d1a33"], white: ["#f7d774", "#c99a2e"], "rosé": ["#f9a8b8", "#c2566e"], rose: ["#f9a8b8", "#c2566e"],
+    sparkling: ["#efe3a3", "#b8a45a"], sweet: ["#ffc46b", "#d1802a"], fortified: ["#c0563a", "#6e2416"],
+    draught: ["#ffc94a", "#c97a10"], beer: ["#ffc94a", "#c97a10"], spirit: ["#d6a05c", "#7a4a1e"],
+    soft: ["#5eead4", "#0f766e"], wine: ["#d94a64", "#7d1a33"],
   };
-  function placeholder(kind, colour) {
-    const [a, b] = TINTS[(colour || "").toLowerCase()] || TINTS[kind] || TINTS.wine;
-    const el = h("div", { class: "gm-ph", style: `background: linear-gradient(160deg, ${a}, ${b})` });
-    el.innerHTML = `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind] || ICONS.wine}</svg>`;
-    return el;
+  const COCKTAIL_TINTS = [["#e2562a", "#7a1c0b"], ["#fdba74", "#c2410c"], ["#99f6e4", "#0f766e"], ["#a16207", "#292524"],
+    ["#fcd34d", "#92400e"], ["#f59e0b", "#7c2d12"], ["#c4b5fd", "#6d28d9"], ["#f9a8d4", "#9d174d"]];
+  function tint(it) {
+    if (it.kind === "cocktail") return COCKTAIL_TINTS[(it.id || 0) % COCKTAIL_TINTS.length];
+    return TINTS[(it.colour || "").toLowerCase()] || TINTS[it.cat] || TINTS.wine;
   }
-  function picture(it, kind, badges) {
-    const pic = h("div", { class: "gm-pic" + (it.label_image ? " contain" : "") },
-      it.label_image ? h("img", { src: "api/labels/" + it.label_image, alt: "", loading: "lazy" }) : placeholder(kind, it.colour));
-    if (badges && badges.length) pic.append(h("div", { class: "gm-badges" }, badges));
-    return pic;
+  const grad = (it, radial = true) => {
+    const [a, b] = tint(it);
+    return radial ? `radial-gradient(120% 90% at 30% 20%, ${a}, ${b})` : `linear-gradient(160deg, ${a}, ${b})`;
+  };
+  const html = (el, s) => { el.innerHTML = s; return el; };
+  const cap = s => String(s || "").charAt(0).toUpperCase() + String(s || "").slice(1);
+  const words = n => ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][n] || String(n);
+  const drinks = n => `${n} drink${n === 1 ? "" : "s"}`;
+  const isNight = () => { const hr = new Date().getHours(); return hr >= 17 || hr < 4; };
+  const when = () => (isNight() ? "tonight" : "today");
+  function greeting() {
+    const hr = new Date().getHours();
+    return hr >= 4 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : "Good evening";
   }
-  const badge = (t, live) => h("span", { class: "gm-badge" + (live ? " live" : "") }, t);
+  const wide = () => !C.phone && window.matchMedia("(min-width: 900px)").matches;
+  const myName = () => (C.phone ? (localStorage.getItem("stagger_name") || "") : "");
 
-  /* ---------------------------------------------------------------- data shaping */
+  /* ---------------------------------------------------------------- the menu as one list */
 
-  function title(it) {
+  function titleOf(it) {
     if (it.kind === "cocktail") return it.name;
     const n = it.name && it.name !== it.producer ? it.name : "";
     return [it.producer, n].filter(Boolean).join(" ") || "Unnamed";
   }
-  function subtitle(it) {
-    if (it.kind === "cocktail") return it.glass ? `Served in a ${it.glass.toLowerCase()} glass` : "";
-    const bits = [];
-    if (it.vintage) bits.push(it.vintage);
-    if (it.style && it.category !== "wine") bits.push(it.style);
-    if (it.category === "wine") bits.push(it.region || it.style || "");
-    if (it.country && it.category !== "wine") bits.push(it.country);
-    return bits.filter(Boolean).join(" · ");
+  function subOf(it) {
+    if (it.kind === "cocktail") return it.description || "";
+    if (it.kind === "tap") return it.style || "On the PerfectDraft";
+    if (it.cat === "wine") {
+      if (it.open) return `Open · about ${words(it.glasses_left)} glass${it.glasses_left === 1 ? "" : "es"} left`;
+      return [it.vintage, it.region || it.style].filter(Boolean).join(" · ");
+    }
+    return [it.style, it.country].filter(Boolean).join(" · ");
   }
-
-  function allItems() {
-    const d = state.data;
-    const out = [];
-    d.cocktails.forEach(c => out.push(Object.assign({ kind: "cocktail", tab: "cocktails" }, c)));
-    d.taps.forEach(t => out.push(Object.assign({ kind: "tap", tab: "beer", tapId: t.id, onTap: true }, t.item)));
-    ["wine", "beer", "spirit", "soft"].forEach(cat =>
-      d[cat].forEach(it => out.push(Object.assign({ kind: "item", tab: cat }, it))));
+  function items() {
+    const d = state.data, out = [];
+    d.cocktails.forEach(c => out.push(Object.assign({}, c, { kind: "cocktail", cat: "cocktails", ref: c.id })));
+    d.taps.forEach(t => out.push(Object.assign({}, t.item, { kind: "tap", cat: "draught", ref: t.id, tap: t })));
+    ["wine", "beer", "spirit", "soft"].forEach(cat => d[cat].forEach(it => out.push(Object.assign({}, it, { kind: "item", cat, ref: it.id }))));
+    out.forEach(it => { it.title = titleOf(it); it.key = it.kind + ":" + it.ref; });
     return out;
   }
-
-  function filtersFor(tab, items) {
-    const uniq = arr => [...new Set(arr.filter(Boolean))];
-    if (tab === "wine") return uniq(items.map(i => i.colour)).map(c => [c, c[0].toUpperCase() + c.slice(1)]);
-    if (tab === "beer") return [["tap", "On tap"]].filter(() => items.some(i => i.onTap)).concat(uniq(items.map(i => i.style)).map(s => [s, s]));
-    if (tab === "spirit") return uniq(items.map(i => family(i.style))).map(f => [f, f]);
-    if (tab === "cocktails") return items.some(i => i.special) ? [["special", "House specials"], ["classic", "Classics"]] : [];
-    return [];
-  }
-  function family(style) {
-    const s = (style || "").toLowerCase();
-    for (const f of ["gin", "whisky", "whiskey", "rum", "vodka", "tequila", "mezcal", "brandy", "cognac", "vermouth", "liqueur", "amaro", "aperitivo"]) {
-      if (s.includes(f)) return f === "whiskey" ? "Whisky" : f[0].toUpperCase() + f.slice(1);
-    }
-    return style ? "Other" : "";
-  }
-  function matchesFilter(it) {
-    const f = state.filter;
-    if (!f) return true;
-    if (state.tab === "wine") return (it.colour || "") === f;
-    if (state.tab === "beer") return f === "tap" ? it.onTap : it.style === f;
-    if (state.tab === "spirit") return family(it.style) === f;
-    if (state.tab === "cocktails") return f === "special" ? it.special : !it.special;
-    return true;
-  }
-  function matchesSearch(it, q) {
-    const hay = [it.name, it.producer, it.style, it.region, it.country, it.grapes, it.description, it.colour,
+  const openWines = () => (state.data.open_wines || []).map(id => state.items.find(i => i.kind === "item" && i.ref === id)).filter(Boolean);
+  function matches(it, q) {
+    const hay = [it.title, it.style, it.region, it.country, it.grapes, it.description, it.colour,
       ...(it.ingredients || []).map(i => i.type)].join(" ").toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
   }
 
-  /* ---------------------------------------------------------------- render */
+  /* ---------------------------------------------------------------- page */
 
   async function load() {
     state.data = await api("api/menu");
+    state.items = items();
   }
 
   function render() {
     const root = state.root;
     root.innerHTML = "";
+    document.querySelectorAll(".sg-dock").forEach(e => e.remove());
     const d = state.data;
-    if (!d.bar_open) {
-      root.append(h("div", { class: "gm-closed" }, h("div", { class: "eyebrow" }, BAR_NAME), h("h1", {}, "We're Closed"), h("div", {}, "See you next time.")));
-      return;
-    }
-    const items = allItems();
-    const counts = {};
-    items.forEach(i => { counts[i.tab] = (counts[i.tab] || 0) + 1; });
-    const tabs = TABS.filter(([k]) => counts[k]);
-    if (!state.tab || !counts[state.tab]) state.tab = tabs.length ? tabs[0][0] : null;
+    if (!d.bar_open) { root.append(closedScreen()); return; }
+    if (C.phone && !localStorage.getItem("stagger_name") && !localStorage.getItem("stagger_name_skip")) { root.append(welcome()); return; }
 
-    const search = h("input", { type: "search", placeholder: "Search", value: state.q, autocomplete: "off", autocorrect: "off", spellcheck: "false" });
-    const searchBox = h("div", { class: "gm-search" + (state.q ? " has" : "") }, search,
-      h("button", { class: "clr", "aria-label": "Clear", onclick: () => { search.value = ""; state.q = ""; searchBox.classList.remove("has"); renderBody(); } }, "✕"));
-    searchBox.insertAdjacentHTML("afterbegin", '<svg class="mag" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6"/></svg>');
+    const cats = CATS.filter(([k]) => state.items.some(i => i.cat === k));
+    if (!state.cat || !cats.some(([k]) => k === state.cat)) state.cat = cats.length ? cats[0][0] : null;
+
+    const bg = h("div", { class: "sg-bg" }, h("img", { src: "static/bar-blur.jpg", alt: "" }));
+    const main = h("div", { class: "sg-main" });
+    const page = h("div", { class: "sg" + (C.phone ? "" : " sg-wide") }, bg, sideBar(cats), main, orderPanel());
+    root.append(page);
+
+    // Header
+    const name = myName();
+    main.append(h("div", { class: "sg-head" },
+      h("div", { class: "grow" }, h("div", { class: "sg-eyebrow" }, greeting() + (name ? ", " + name : "")), h("h1", { class: "sg-title" }, BAR_NAME)),
+      C.phone ? null : html(h("button", { class: "sg-round g-glass", "aria-label": "Order from your phone", onclick: phoneSheet }), I.phone),
+      mineButton("sg-round g-glass")));
+
+    // Search
+    const input = h("input", { type: "search", placeholder: "Search drinks", value: state.q, autocomplete: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "search" });
+    const clr = h("button", { class: "clr", "aria-label": "Clear search", style: state.q ? "" : "display:none" }, "✕");
+    const search = h("label", { class: "sg-search g-glass" }, html(h("span", { style: "display:flex;width:18px;height:18px" }), I.search), input, clr);
     let t;
-    search.addEventListener("input", () => {
-      searchBox.classList.toggle("has", !!search.value);
-      clearTimeout(t); t = setTimeout(() => { state.q = search.value.trim(); renderBody(); }, 150);
+    input.addEventListener("input", () => {
+      clr.style.display = input.value ? "" : "none";
+      clearTimeout(t); t = setTimeout(() => { state.q = input.value.trim(); drawBody(); }, 140);
     });
+    clr.addEventListener("click", e => { e.preventDefault(); input.value = ""; state.q = ""; clr.style.display = "none"; drawBody(); });
+    main.append(search);
 
-    const head = h("div", { class: "gm-head" },
-      h("div", { class: "grow" }, h("div", { class: "eyebrow" }, greeting()), h("h1", {}, BAR_NAME)),
-      window.Cellar.C.phone ? null : h("button", { class: "gm-mine", onclick: phoneSheet }, "📱 Use Your Phone"),
-      mineButton());
-    const bar = h("div", { class: "gm-bar" },
-      h("div", { class: "gm-mini" }, BAR_NAME),
-      searchBox,
-      h("div", { class: "gm-seg", id: "gm-tabs" }),
-      h("div", { class: "gm-chips", id: "gm-chips" }));
-    const wrap = h("div", { class: "gm" }, head, bar, h("div", { id: "gm-body" }));
-    root.append(wrap);
-    // Frost the bar and show the small title once the large title has scrolled away.
-    if (state.io) state.io.disconnect();
-    state.io = new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting), { threshold: 0 });
-    state.io.observe(head);
-    renderBody();
-    renderBasket();
+    const body = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
+    main.append(body);
+    drawBody();
+    renderOrder();
 
-    function renderBody() {
-      const tabsEl = wrap.querySelector("#gm-tabs");
-      const chipsEl = wrap.querySelector("#gm-chips");
-      const body = wrap.querySelector("#gm-body");
-      tabsEl.innerHTML = ""; chipsEl.innerHTML = ""; body.innerHTML = "";
-      tabsEl.classList.toggle("hide", !!state.q || tabs.length < 2);
+    function drawBody() {
+      body.innerHTML = "";
       const q = state.q.toLowerCase();
       if (q) {
-        const hits = items.filter(i => matchesSearch(i, q));
-        if (!hits.length) { body.append(h("div", { class: "gm-empty" }, h("b", {}, "No Results"), `Nothing matches “${state.q}”.`)); return; }
-        TABS.forEach(([k, label]) => {
-          const these = hits.filter(i => i.tab === k);
-          if (these.length) body.append(h("div", { class: "gm-sec" }, label), h("div", { class: "gm-grid" }, these.map(card)));
+        const hits = state.items.filter(i => matches(i, q));
+        if (!hits.length) { body.append(h("div", { class: "sg-empty" }, h("b", {}, "Nothing found"), `Nothing on the menu matches “${state.q}”.`)); return; }
+        CATS.forEach(([k, l]) => {
+          const these = hits.filter(i => i.cat === k);
+          if (these.length) body.append(h("h2", { class: "sg-h2" }, l), h("div", { class: "sg-grid" }, these.map(card)));
         });
         return;
       }
-      const thumb = h("div", { class: "thumb" });
-      tabsEl.append(thumb);
-      tabs.forEach(([k, label]) => tabsEl.append(h("button", { class: state.tab === k ? "on" : "",
-        onclick: () => { state.tab = k; state.filter = ""; renderBody(); window.scrollTo({ top: Math.min(window.scrollY, head.offsetHeight), behavior: "smooth" }); } }, label)));
-      requestAnimationFrame(() => placeThumb(tabsEl));
-      if (!state.tab) { body.append(h("div", { class: "gm-empty" }, "The menu is being prepared.")); return; }
-      const inTab = items.filter(i => i.tab === state.tab);
-      const fs = filtersFor(state.tab, inTab);
-      if (fs.length > 1) {
-        chipsEl.append(h("button", { class: "gm-chip" + (!state.filter ? " on" : ""), onclick: () => { state.filter = ""; renderBody(); } }, "All"));
-        fs.forEach(([v, l]) => chipsEl.append(h("button", { class: "gm-chip" + (state.filter === v ? " on" : ""),
-          onclick: () => { state.filter = v; renderBody(); } }, l)));
+      body.append(hero());
+      const open = openWines();
+      if (open.length) {
+        body.append(h("h2", { class: "sg-h2" }, "Off the grape " + when()),
+          h("div", { class: "sg-lede" }, "These bottles are already open, so they're poured fresh."),
+          h("div", { class: "sg-row" }, open.map(openCard)));
       }
-      const shown = inTab.filter(matchesFilter);
-      if (state.tab === "beer" && !state.filter && shown.some(i => i.onTap)) {
-        body.append(h("div", { class: "gm-sec" }, "On tap"), h("div", { class: "gm-grid" }, shown.filter(i => i.onTap).map(card)));
-        const bottles = shown.filter(i => !i.onTap);
-        if (bottles.length) body.append(h("div", { class: "gm-sec" }, "Bottles"), h("div", { class: "gm-grid" }, bottles.map(card)));
-        return;
+      if (!state.cat) { body.append(h("div", { class: "sg-empty" }, "The menu is being got ready.")); return; }
+      body.append(h("div", { class: "sg-chips" }, cats.map(([k, l]) => h("button", { class: "sg-chip" + (state.cat === k ? " on" : ""),
+        onclick: () => { state.cat = k; drawBody(); } }, l))));
+      const label = (CATS.find(([k]) => k === state.cat) || [])[1];
+      const these = state.items.filter(i => i.cat === state.cat);
+      if (wide()) body.append(h("h2", { class: "sg-h2" }, label));
+      if (state.cat === "cocktails" && these.some(i => i.special) && these.some(i => !i.special)) {
+        body.append(h("div", { class: "sg-sec" }, "House specials"), h("div", { class: "sg-grid" }, these.filter(i => i.special).map(card)),
+          h("div", { class: "sg-sec" }, "Classics"), h("div", { class: "sg-grid" }, these.filter(i => !i.special).map(card)));
+      } else if (state.cat === "wine" && these.some(i => i.open) && these.some(i => !i.open)) {
+        body.append(h("div", { class: "sg-sec" }, "Already open"), h("div", { class: "sg-grid" }, these.filter(i => i.open).map(card)),
+          h("div", { class: "sg-sec" }, "Opens a new bottle"), h("div", { class: "sg-grid" }, these.filter(i => !i.open).map(card)));
+      } else {
+        body.append(h("div", { class: "sg-grid" }, these.map(card)));
       }
-      if (state.tab === "cocktails" && !state.filter && shown.some(i => i.special) && shown.some(i => !i.special)) {
-        body.append(h("div", { class: "gm-sec" }, "House specials"), h("div", { class: "gm-grid" }, shown.filter(i => i.special).map(card)),
-          h("div", { class: "gm-sec" }, "Classics"), h("div", { class: "gm-grid" }, shown.filter(i => !i.special).map(card)));
-        return;
-      }
-      body.append(h("div", { class: "gm-sec" }, (tabs.find(([k]) => k === state.tab) || [])[1] || ""), h("div", { class: "gm-grid" }, shown.map(card)));
+      document.querySelectorAll(".sg-side .cat").forEach(b => b.classList.toggle("on", b.dataset.cat === state.cat));
     }
+    state.drawBody = drawBody;
   }
 
-  function placeThumb(seg) {
-    const on = seg.querySelector("button.on"), th = seg.querySelector(".thumb");
-    if (!on || !th) return;
-    th.style.left = on.offsetLeft + "px"; th.style.width = on.offsetWidth + "px";
+  function hero() {
+    const tap = state.items.find(i => i.kind === "tap");
+    const box = h("div", { class: "sg-hero" }, h("img", { src: "static/bar.jpg", alt: "The bar at The Stagger Inn" }));
+    if (tap) {
+      box.append(h("div", { class: "txt" },
+        h("div", { class: "grow" }, h("div", { class: "sg-kicker" }, "On draught " + when()), h("h2", {}, tap.title),
+          h("div", { class: "s" }, tap.style || tap.description || "Fresh from the PerfectDraft")),
+        h("button", { class: "pour", onclick: () => openItem(tap) }, "Pour me one")));
+    } else {
+      box.append(h("div", { class: "txt" }, h("div", { class: "grow" }, h("div", { class: "sg-kicker" }, "Welcome"), h("h2", {}, "Pull up a stool"),
+        h("div", { class: "s" }, "Have a look and order from here."))));
+    }
+    return box;
   }
-  function greeting() {
-    const hr = new Date().getHours();
-    return hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+
+  function openCard(it) {
+    const kind = { white: "White", red: "Red", "rosé": "Rosé", rose: "Rosé", sparkling: "Fizz" }[(it.colour || "").toLowerCase()] || "Wine";
+    return h("button", { class: "sg-open g-card", onclick: () => openItem(it) },
+      h("div", { class: "top" }, html(h("span", { class: "sg-tile", style: `background:${grad(it, false)};color:#fff` }), glyph("wine", 3.6)),
+        h("span", { class: "sg-live" }, "Open")),
+      h("div", {}, h("div", { class: "k" }, kind), h("div", { class: "t" }, it.title)),
+      h("div", { class: "l" }, `About ${words(it.glasses_left)} glass${it.glasses_left === 1 ? "" : "es"} left`));
   }
-  // Segmented control for 2–3 short choices, a checkmark list otherwise.
-  function chooser(g, choices) {
-    const short = g.opts.length <= 3 && g.opts.every(([, l]) => l.length <= 14);
-    const el = h("div", { class: short ? "gm-seg" : "gm-list" });
+
+  function picture(it, cls) {
+    if (it.label_image) {
+      return h("div", { class: cls + " photo" }, h("img", { src: "api/labels/" + it.label_image, alt: "", loading: "lazy" }));
+    }
+    return html(h("div", { class: cls, style: `background:${grad(it)};color:#fff` }), glyph(it.cat === "draught" ? "draught" : it.cat, 2.6));
+  }
+
+  function card(it) {
+    const pic = picture(it, "sg-pic");
+    const tag = it.kind === "tap" ? ["On draught", true] : it.special ? ["House special"] : it.open ? ["Open", true] : null;
+    if (tag) pic.append(h("span", { class: "sg-tag" + (tag[1] ? " live" : "") }, tag[0]));
+    const sub = subOf(it);
+    return h("button", { class: "sg-card g-card", onclick: () => openItem(it) }, pic,
+      h("div", { class: "b" }, h("div", { class: "t" }, it.title), sub ? h("div", { class: "s" + (it.open ? " open" : "") }, sub) : null));
+  }
+
+  /* ---------------------------------------------------------------- iPad: sidebar and order panel */
+
+  function sideBar(cats) {
+    if (C.phone) return null;
+    const side = h("nav", { class: "sg-side g-sheet" },
+      h("div", { class: "eb" }, greeting()), h("div", { class: "ttl" }, BAR_NAME),
+      cats.map(([k, l]) => h("button", { class: "cat" + (state.cat === k ? " on" : ""), "data-cat": k,
+        onclick: () => { state.cat = k; state.q = ""; const i = document.querySelector(".sg-search input"); if (i) i.value = ""; state.drawBody(); } }, l)),
+      h("div", { class: "grow" }),
+      mineButton("mine g-card", true),
+      h("button", { class: "phone g-card", onclick: phoneSheet },
+        h("img", { src: "api/qr/wifi.svg", alt: "" }),
+        h("span", { class: "x" }, h("b", {}, "Order from your phone"), h("br"), "Scan to join the Wi-Fi and open the menu")));
+    return side;
+  }
+
+  function orderPanel() {
+    if (C.phone) return null;
+    return h("aside", { class: "sg-panel g-sheet", id: "sg-panel" });
+  }
+
+  /* ---------------------------------------------------------------- sheets */
+
+  function sheet(build, opts = {}) {
+    document.querySelectorAll(".sg-sheet-bg").forEach(e => e.remove());
+    const bg = h("div", { class: "sg-sheet-bg" });
+    const sh = h("div", { class: "sg-sheet g-sheet", role: "dialog", "aria-modal": "true" });
+    const close = () => { bg.remove(); if (opts.onClose) opts.onClose(); };
+    bg.addEventListener("click", e => { if (e.target === bg) close(); });
+    sh.append(h("span", { class: "sg-grab" }), html(h("button", { class: "sg-x g-glass", "aria-label": "Close", onclick: close }), I.x));
+    build(sh, close);
+    bg.append(sh);
+    document.body.append(bg);
+    return { bg, close };
+  }
+
+  function serveGroups(it) {
+    if (it.kind === "tap") return [{ key: "serve", opts: [["pint", "Pint"], ["half", "Half pint"]] }];
+    if (it.cat === "wine") return [{ key: "serve", opts: [["glass", "A glass"], ["bottle", "The bottle"]] }];
+    if (it.cat === "spirit") {
+      const how = [["neat", "Neat", ""], ["ice", "Over ice", ""]].concat(state.data.mixers.map(m => ["mixer:" + m.id, "With " + m.name, m.brand]));
+      return [{ key: "measure", label: "Measure", opts: [["single", "Single"], ["double", "Double"]] },
+              { key: "how", label: "How would you like it?", list: true, opts: how }];
+    }
+    return [];
+  }
+
+  function chooser(g, choices, onChange) {
+    const el = h("div", { class: g.list ? "sg-list g-card" : "sg-seg" });
     const draw = () => {
       el.innerHTML = "";
-      if (short) {
-        const th = h("div", { class: "thumb" }); el.append(th);
-        g.opts.forEach(([v, l]) => el.append(h("button", { class: choices[g.key] === v ? "on" : "", onclick: () => { choices[g.key] = v; draw(); } }, l)));
-        requestAnimationFrame(() => placeThumb(el));
-      } else {
-        g.opts.forEach(([v, l]) => el.append(h("button", { class: "gm-row" + (choices[g.key] === v ? " on" : ""), onclick: () => { choices[g.key] = v; draw(); } },
-          h("span", { class: "grow" }, l), h("span", { class: "chk" }, "✓"))));
-      }
+      g.opts.forEach(([v, l, s]) => el.append(g.list
+        ? h("button", { class: "sg-li pick" + (choices[g.key] === v ? " on" : ""), onclick: () => { choices[g.key] = v; draw(); onChange && onChange(); } },
+            h("span", { class: "grow" }, l, s ? h("div", { class: "sv" }, s) : null), h("span", { class: "tick" }))
+        : h("button", { class: choices[g.key] === v ? "on" : "", onclick: () => { choices[g.key] = v; draw(); onChange && onChange(); } }, l)));
     };
     draw();
     return el;
   }
 
-  function card(it) {
-    const kind = it.kind === "cocktail" ? "cocktails" : it.tab;
-    const badges = [];
-    if (it.onTap) badges.push(badge("On tap", true));
-    if (it.special) badges.push(badge("House special"));
-    if (it.kind === "item" && it.category === "wine" && it.ready === false) badges.push(badge(`Best from ${it.drink_from}`));
-    const desc = it.description || (it.kind === "cocktail" ? "" : (it.tasting_notes || "").split(". ")[0]);
-    return h("button", { class: "gm-card", onclick: () => openItem(it) },
-      picture(it, kind, badges),
-      h("div", { class: "gm-body" },
-        h("div", { class: "gm-title" }, title(it)),
-        subtitle(it) ? h("div", { class: "gm-sub" }, subtitle(it)) : null,
-        desc ? h("div", { class: "gm-desc" }, desc) : null));
-  }
-
-  /* ---------------------------------------------------------------- item sheet */
-
-  function sheet(...kids) {
-    const bg = h("div", { class: "gm-sheet-bg", onclick: e => { if (e.target === bg) bg.remove(); } });
-    const sh = h("div", { class: "gm-sheet" }, h("button", { class: "gm-close", onclick: () => bg.remove(), "aria-label": "Close" }, "✕"), ...kids);
-    bg.append(sh);
-    document.body.append(bg);
-    return bg;
-  }
-
-  function serveOptions(it) {
-    if (it.kind === "cocktail") return [];
-    if (it.kind === "tap") return [{ key: "serve", label: "Size", opts: [["pint", "Pint"], ["half", "Half Pint"]] }];
-    if (it.category === "wine") return [{ key: "serve", label: "Serve", opts: [["glass", "Glass"], ["bottle", "Bottle"]] }];
-    if (it.category === "spirit") {
-      const how = [["neat", "Neat"], ["ice", "On ice"]].concat(state.data.mixers.map(m => ["mixer:" + m.id, "With " + m.name]));
-      return [{ key: "measure", label: "Measure", opts: [["single", "Single"], ["double", "Double"]] },
-              { key: "how", label: "How would you like it?", opts: how }];
-    }
-    return [];
-  }
-
   function openItem(it) {
-    const kind = it.kind === "cocktail" ? "cocktails" : it.tab;
-    const choices = {};
-    const groups = serveOptions(it).map(g => {
-      choices[g.key] = g.opts[0][0];
-      return [h("div", { class: "label" }, g.label), chooser(g, choices)];
+    sheet((sh, close) => {
+      const choices = {};
+      const groups = serveGroups(it);
+      groups.forEach(g => { choices[g.key] = g.opts[0][0]; });
+      let qty = 1;
+      const pic = picture(it, "pic");
+      if (it.kind === "tap") pic.append(h("span", { class: "sg-tag live" }, "On draught"));
+      else if (it.special) pic.append(h("span", { class: "sg-tag" }, "House special"));
+      const nudge = h("div");
+      const drawNudge = () => {
+        nudge.innerHTML = "";
+        if (it.cat !== "wine") return;
+        if (it.open) {
+          nudge.append(h("span", { class: "sg-okpill" }, h("span", { class: "sg-live" }, ""),
+            `Open now · about ${words(it.glasses_left)} glass${it.glasses_left === 1 ? "" : "es"} left`));
+          return;
+        }
+        const open = openWines();
+        if (choices.serve === "glass" && open.length) {
+          nudge.append(h("div", { class: "sg-nudge g-card" },
+            h("div", { class: "h" }, "This one opens a new bottle"),
+            h("div", { class: "p" }, "Happy to open it. Or try one that's already open:"),
+            h("div", { class: "opts" }, open.slice(0, 4).map(w => h("button", { onclick: () => openItem(w) },
+              h("span", { class: "dot", style: `background:${grad(w, false)}` }), w.title)))));
+        }
+      };
+      drawNudge();
+      const meta = [];
+      if (it.grapes) meta.push(it.grapes);
+      if (it.abv) meta.push(it.abv);
+      if (it.kind === "item" && it.cat === "wine" && it.ready === false && it.drink_from) meta.push(`Best from ${it.drink_from}`);
+      const qb = h("b", {}, "1");
+      const add = h("button", { class: "sg-cta g-amber" }, "Add to order");
+      const setQty = n => { qty = Math.max(1, Math.min(12, n)); qb.textContent = qty; add.textContent = qty === 1 ? "Add to order" : `Add ${words(qty)} to order`; };
+      add.addEventListener("click", () => { addToBasket(it, choices, qty); close(); });
+      const notes = it.kind === "cocktail" ? it.description : (it.tasting_notes || it.description);
+      const ings = (it.ingredients || []).filter(i => !["ice", "water"].includes(String(i.type).toLowerCase()));
+      sh.append(h("div", { class: "scroll" }, pic,
+        h("div", { class: "in" },
+          h("div", {}, h("h2", { class: "sg-big" }, it.title),
+            it.kind !== "cocktail" && subOf(it) && !it.open ? h("div", { class: "sg-meta", style: "margin-top:6px" }, subOf(it)) : null),
+          nudge,
+          notes ? h("div", { class: "sg-p" }, notes) : null,
+          ings.length ? [h("div", { class: "sg-label" }, "What's in it"),
+            h("div", { class: "sg-list g-card" }, ings.map(i => h("div", { class: "sg-li" }, h("span", { class: "grow" }, cap(i.type)),
+              h("span", { class: "v" }, i.ml ? `${i.ml} ml` : (i.amount || "")))))] : null,
+          it.garnish ? h("div", { class: "sg-meta" }, "Garnish: " + it.garnish) : null,
+          it.food_pairing ? h("div", { class: "sg-meta" }, "Lovely with " + it.food_pairing.charAt(0).toLowerCase() + it.food_pairing.slice(1)) : null,
+          meta.length ? h("div", { class: "sg-meta" }, meta.join(" · ")) : null,
+          groups.map(g => [g.label ? h("div", { class: "sg-label" }, g.label) : null, chooser(g, choices, drawNudge)]))),
+        h("div", { class: "sg-foot" },
+          h("div", { class: "sg-step g-glass" },
+            h("button", { "aria-label": "One fewer", onclick: () => setQty(qty - 1) }, "−"), qb,
+            h("button", { "aria-label": "One more", onclick: () => setQty(qty + 1) }, "+")),
+          add));
     });
-    let qty = 1;
-    const qb = h("b", {}, "1");
-    const meta = [];
-    if (it.grapes) meta.push(it.grapes);
-    if (it.abv) meta.push(it.abv);
-    if (it.kind === "item" && it.category === "wine" && it.drink_from) meta.push(`Drinking ${it.drink_from}–${it.drink_to || ""}`);
-    const bg = sheet(
-      picture(it, kind, []),
-      h("div", { class: "in" },
-        h("h2", {}, title(it)),
-        subtitle(it) ? h("div", { class: "sub" }, subtitle(it)) : null,
-        it.kind === "cocktail"
-          ? [it.description ? h("div", { class: "notes" }, it.description) : null,
-             h("div", { class: "label" }, "What's in it"),
-             h("div", { class: "gm-list" }, (it.ingredients || []).filter(i => !["ice", "water"].includes(String(i.type).toLowerCase()))
-               .map(i => h("div", { class: "gm-row" }, h("span", { class: "grow" }, cap(i.type)), h("span", { class: "val" }, i.ml ? `${i.ml} ml` : (i.amount || ""))))),
-             it.garnish ? h("div", { class: "meta" }, "Garnish: " + it.garnish) : null]
-          : [it.tasting_notes ? h("div", { class: "notes" }, it.tasting_notes) : (it.description ? h("div", { class: "notes" }, it.description) : null),
-             it.food_pairing ? h("div", { class: "meta" }, "With: " + it.food_pairing) : null,
-             meta.length ? h("div", { class: "meta" }, meta.join(" · ")) : null],
-        groups,
-        h("div", { class: "gm-actions" },
-          h("div", { class: "gm-qty" },
-            h("button", { onclick: () => { qty = Math.max(1, qty - 1); qb.textContent = qty; } }, "−"), qb,
-            h("button", { onclick: () => { qty = Math.min(12, qty + 1); qb.textContent = qty; } }, "+")),
-          h("button", { class: "gm-add", onclick: () => { addToBasket(it, choices, qty); bg.remove(); } }, "Add to Order"))));
   }
-  const cap = s => String(s || "").charAt(0).toUpperCase() + String(s || "").slice(1);
 
-  /* ---------------------------------------------------------------- basket and sending */
+  /* ---------------------------------------------------------------- the order */
 
   function addToBasket(it, choices, qty) {
     let serve = "", mixer_id = null, sv = "";
-    if (it.kind === "tap") { serve = choices.serve; sv = choices.serve === "half" ? "Half" : "Pint"; }
-    else if (it.kind === "item" && it.category === "wine") { serve = choices.serve; sv = choices.serve === "glass" ? "Glass" : "Bottle"; }
-    else if (it.kind === "item" && it.category === "spirit") {
+    if (it.kind === "tap") { serve = choices.serve; sv = choices.serve === "half" ? "Half pint" : "Pint"; }
+    else if (it.cat === "wine") { serve = choices.serve; sv = choices.serve === "glass" ? "A glass" : "The bottle"; }
+    else if (it.cat === "spirit") {
       const how = choices.how || "neat";
       serve = choices.measure + (how === "ice" ? " · ice" : how === "neat" ? " · neat" : "");
       if (how.startsWith("mixer:")) { mixer_id = +how.slice(6); const m = state.data.mixers.find(x => x.id === mixer_id); serve += " · with " + (m ? m.name : "mixer"); }
       sv = cap(serve.replace(/ · /g, ", "));
-    }
-    state.basket.push({ kind: it.kind === "cocktail" ? "cocktail" : it.kind, ref_id: it.kind === "tap" ? it.tapId : it.id, qty, serve, mixer_id, label: title(it), sv });
-    toast(`Added ${qty > 1 ? qty + " × " : ""}${title(it)}`);
-    renderBasket();
+    } else if (it.kind === "cocktail") sv = it.special ? "House special" : "Cocktail";
+    const same = state.basket.find(l => l.kind === it.kind && l.ref_id === it.ref && l.serve === serve && l.mixer_id === mixer_id);
+    if (same) same.qty = Math.min(12, same.qty + qty);
+    else state.basket.push({ kind: it.kind === "cocktail" ? "cocktail" : it.kind, ref_id: it.ref, qty, serve, mixer_id, label: it.title, sv, it });
+    renderOrder();
+  }
+  const count = () => state.basket.reduce((a, l) => a + l.qty, 0);
+
+  function renderOrder() {
+    document.querySelectorAll(".sg-dock").forEach(e => e.remove());
+    const panel = document.getElementById("sg-panel");
+    if (panel && wide()) { drawOrderInto(panel, true); return; }
+    if (!state.basket.length) return;
+    const n = count();
+    document.body.append(h("div", { class: "sg-dock g-glass" },
+      h("div", { class: "grow" }, h("div", { class: "t" }, "Your order"), h("div", { class: "s" }, drinks(n))),
+      h("button", { class: "go g-amber", onclick: review }, "Review")));
   }
 
-  function renderBasket() {
-    document.querySelectorAll(".gm-basket").forEach(b => b.remove());
-    if (!state.basket.length) return;
-    const n = state.basket.reduce((a, l) => a + l.qty, 0);
-    document.body.append(h("div", { class: "gm-basket" },
-      h("div", { class: "t" }, h("b", {}, "Your Order"), h("span", {}, ` · ${n} drink${n > 1 ? "s" : ""}`)),
-      h("button", { onclick: review }, "Review")));
+  function lineRow(l, onChange) {
+    const tile = l.it && l.it.label_image ? h("span", { class: "sg-tile" }, h("img", { src: "api/labels/" + l.it.label_image, alt: "" }))
+      : html(h("span", { class: "sg-tile", style: `background:${l.it ? grad(l.it) : "#7a1c0b"};color:#fff` }), glyph(l.it ? l.it.cat : "wine", 3.4));
+    return h("div", { class: "sg-li" }, tile,
+      h("div", { class: "grow" }, h("div", { class: "nm" }, l.label), l.sv ? h("div", { class: "sv" }, l.sv) : null),
+      h("div", { class: "sg-step sm g-glass" },
+        h("button", { "aria-label": "One fewer", onclick: () => { l.qty -= 1; if (l.qty <= 0) state.basket.splice(state.basket.indexOf(l), 1); onChange(); } }, "−"),
+        h("b", {}, String(l.qty)),
+        h("button", { "aria-label": "One more", onclick: () => { l.qty = Math.min(12, l.qty + 1); onChange(); } }, "+")));
+  }
+
+  // The order: the review sheet on a phone, the always-there panel on the iPad.
+  function drawOrderInto(box, inPanel, close) {
+    box.innerHTML = "";
+    const redraw = () => { renderOrder(); if (!inPanel) { if (!state.basket.length) close(); else drawOrderInto(box, false, close); } };
+    const recent = JSON.parse(localStorage.getItem("cellar_guest_names") || "[]");
+    const phoneName = myName();
+    const nameIn = h("input", { placeholder: "Your name", value: inPanel ? (box.dataset.name || "") : (phoneName || sessionStorage.getItem("cellar_guest") || ""),
+      autocomplete: "off", autocapitalize: "words", enterkeyhint: "done", "aria-label": "Your name" });
+    nameIn.addEventListener("input", () => { box.dataset.name = nameIn.value; });
+    const noteIn = h("input", { placeholder: "Less ice, no garnish…", value: state.note, "aria-label": "Note for the bar" });
+    noteIn.addEventListener("input", () => { state.note = noteIn.value; });
+    const n = count();
+    const send = h("button", { class: "sg-cta g-amber", style: "flex:none;width:100%", disabled: !n }, n ? `Send ${drinks(n)} to the bar` : "Choose a drink");
+    send.addEventListener("click", async () => {
+      const who = nameIn.value.trim();
+      if (!who) { nameIn.focus(); toast("Add your name so we know who it's for", true); return; }
+      send.disabled = true; send.textContent = "Sending…";
+      try {
+        const o = await api("api/orders", { method: "POST", body: { guest: who, note: state.note.trim(),
+          lines: state.basket.map(({ kind, ref_id, qty, serve, mixer_id }) => ({ kind, ref_id, qty, serve, mixer_id })) } });
+        if (C.phone && !phoneName) saveName(who);
+        sessionStorage.setItem("cellar_guest", who);
+        localStorage.setItem("cellar_guest_names", JSON.stringify([who, ...recent.filter(r => r !== who)].slice(0, 6)));
+        state.basket = []; state.note = ""; box.dataset.name = "";
+        if (close) close();
+        renderOrder();
+        await refreshMine();
+        track(o.id, o);
+      } catch (e) { toast(e.message, true); send.disabled = false; send.textContent = `Send ${drinks(count())} to the bar`; }
+    });
+
+    const scroll = h("div", { class: inPanel ? "scroll" : "" });
+    if (inPanel) box.append(h("div", { class: "hd" }, "Your order"));
+    if (!state.basket.length) {
+      scroll.append(h("div", { class: "none" }, "Tap a drink to add it here."));
+    } else {
+      scroll.append(h("div", { class: "sg-list g-card" }, state.basket.map(l => lineRow(l, redraw)),
+        inPanel ? null : h("button", { class: "sg-li sg-link", onclick: close }, html(h("span", { style: "display:flex;width:18px;height:18px" }), I.plus), "Add something else")));
+    }
+    if (C.phone && phoneName) {
+      const row = h("div", { class: "sg-li" }, h("span", { class: "sg-avatar" }, phoneName.charAt(0).toUpperCase()),
+        h("div", { class: "grow" }, h("div", { class: "sv", style: "margin:0" }, "Ordering as"), h("div", { class: "nm", style: "font-size:17px" }, phoneName)),
+        h("button", { class: "sg-link", onclick: () => { row.replaceWith(h("div", { class: "sg-li" }, nameIn)); nameIn.focus(); } }, "Change"));
+      scroll.append(h("div", { class: "sg-list g-card" }, row,
+        h("div", { class: "sg-li", style: "flex-direction:column;align-items:stretch;gap:2px" }, h("div", { class: "sv", style: "margin:0" }, "Note for the bar"), noteIn)));
+    } else {
+      scroll.append(h("label", { class: "sg-field col g-card" }, h("span", { class: "k" }, "Name"), nameIn));
+      if (!C.phone && recent.length) scroll.append(h("div", { class: "sg-recent" }, recent.map(r => h("button", { onclick: () => { nameIn.value = r; box.dataset.name = r; } }, r))));
+      scroll.append(h("label", { class: "sg-field col g-card" }, h("span", { class: "k" }, "Note for the bar"), noteIn));
+    }
+    if (!inPanel) scroll.append(h("div", { class: "sg-meta", style: "text-align:center;line-height:1.4" }, "We'll bring it over when it's ready.", h("br"), "You can watch it being made here."));
+    box.append(scroll, send);
   }
 
   function review() {
-    const recent = JSON.parse(localStorage.getItem("cellar_guest_names") || "[]");
-    const name = h("input", { class: "gm-name", placeholder: "Your name", value: sessionStorage.getItem("cellar_guest") || "", autocomplete: "off" });
-    const list = h("div", { class: "gm-list" });
-    const draw = () => {
-      list.innerHTML = "";
-      state.basket.forEach((l, i) => list.append(h("div", { class: "gm-row" },
-        h("span", { class: "grow" }, `${l.qty} × ${l.label}`, l.sv ? h("span", { class: "sv" }, l.sv) : null),
-        h("button", { class: "rm", onclick: () => { state.basket.splice(i, 1); renderBasket(); if (!state.basket.length) bg.remove(); else draw(); } }, "Remove"))));
-    };
-    draw();
-    const send = h("button", { class: "gm-add", onclick: async () => {
-      const who = name.value.trim();
-      if (!who) { name.focus(); toast("Add your name so we know who it's for", true); return; }
-      send.disabled = true; send.textContent = "Sending…";
-      try {
-        const o = await api("api/orders", { method: "POST", body: { guest: who, lines: state.basket.map(({ kind, ref_id, qty, serve, mixer_id }) => ({ kind, ref_id, qty, serve, mixer_id })) } });
-        sessionStorage.setItem("cellar_guest", who);
-        localStorage.setItem("cellar_guest_names", JSON.stringify([who, ...recent.filter(r => r !== who)].slice(0, 8)));
-        state.basket = []; renderBasket(); bg.remove();
-        sent(o);
-        refreshMine();
-      } catch (e) { toast(e.message, true); send.disabled = false; send.textContent = "Send to Bar"; }
-    } }, "Send to Bar");
-    const bg = sheet(h("div", { class: "in" },
-      h("h2", {}, "Your Order"), h("div", { class: "label" }, "Drinks"), list,
-      h("div", { class: "label" }, "Name"), name,
-      recent.length ? h("div", { class: "gm-recent" }, recent.map(r => h("button", { class: "gm-chip", onclick: () => { name.value = r; } }, r))) : null,
-      h("div", { class: "gm-actions" }, send)));
+    sheet((sh, close) => {
+      const box = h("div", { class: "in top", style: "flex:1;min-height:0;overflow-y:auto" });
+      sh.append(h("div", { style: "position:absolute;top:26px;left:0;right:0;text-align:center;font-size:17px;font-weight:600" }, "Your order"), box);
+      drawOrderInto(box, false, close);
+    });
   }
 
-  /* ---------------------------------------------------------------- order from your own phone */
+  /* ---------------------------------------------------------------- tracking */
 
-  function phoneSheet() {
-    sheet(h("div", { class: "in", style: "text-align:center" },
-      h("h2", {}, "Order From Your Phone"),
-      h("div", { class: "sub" }, "Scan with your phone's camera."),
-      h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:22px" },
-        h("div", {}, h("div", { class: "label", style: "margin:0 0 8px" }, "1 · Join the Wi-Fi"),
-          h("img", { src: "api/qr/wifi.svg", style: "width:100%;max-width:230px;border-radius:14px;background:#fff" }),
-          h("div", { class: "sub", id: "gm-ssid" }, "Stagger Inn")),
-        h("div", {}, h("div", { class: "label", style: "margin:0 0 8px" }, "2 · Open the menu"),
-          h("img", { src: "api/qr/menu.svg", style: "width:100%;max-width:230px;border-radius:14px;background:#fff" }),
-          h("div", { class: "sub", id: "gm-menu-name" }, "Then order as here"))),
-      h("div", { class: "gm-actions" }, h("button", { class: "gm-add", onclick: e => e.target.closest(".gm-sheet-bg").remove() }, "Done"))));
-    api("api/guest-wifi").then(i => {
-      const s = document.getElementById("gm-ssid"), m = document.getElementById("gm-menu-name");
-      if (s) s.textContent = i.ssid;
-      if (m && i.menu_name) m.textContent = "or type " + i.menu_name;
-    }).catch(() => {});
-  }
-
-  /* ---------------------------------------------------------------- order status */
-
-  const STEPS = [["new", "Received"], ["making", "Being made"], ["ready", "Ready"]];
+  const STEP_TEXT = {
+    new: ["Sent to the bar", "Your order is in. The bar will start on it shortly."],
+    making: ["Being made", "Your drinks are being made right now."],
+    ready: ["Ready", "All done. It's on its way over to you."],
+    done: ["Enjoy!", "Your drinks have been brought over. Cheers!"],
+    cancelled: ["Not this time", "Sorry, the bar couldn't make this one. Have a word at the bar."],
+  };
   function steps(status) {
-    const at = STEPS.findIndex(([s]) => s === status);
-    return h("div", { class: "gm-steps" }, STEPS.map(([s, l], i) =>
-      h("div", { class: "gm-step" + (i === at ? " on" : i < at ? " done" : "") + (s === "ready" ? " ready" : "") },
-        h("div", { class: "c" }, i <= at ? "✓" : ""), l)));
+    const at = { new: 0, making: 1, ready: 2, done: 2 }[status];
+    const el = h("div", { class: "sg-steps" + (at === 2 ? " ready" : "") });
+    ["Received", "Being made", "Ready"].forEach((l, i) => el.append(h("div", { class: "sg-stp" + (i < at ? " done" : i === at ? " on" : "") },
+      html(h("span", { class: "c" }), I.check), l)));
+    return el;
   }
-  function sent(o) {
-    const bg = sheet(h("div", { class: "in gm-hero", style: "padding-bottom:10px" },
-      h("div", { class: "tick" }, "✓"),
-      h("h2", {}, `Thanks, ${o.guest}`),
-      h("div", { class: "sub" }, "Your order is with the bar. We'll let you know when it's ready."),
-      h("div", { id: "gm-sent-steps" }, steps(o.status)),
-      h("div", { class: "gm-actions" }, h("button", { class: "gm-add", onclick: () => bg.remove() }, "Done"))));
-    bg.dataset.order = o.id;
+  function trackCard(o) {
+    const [big, p] = STEP_TEXT[o.status] || STEP_TEXT.new;
+    return h("div", { class: "sg-track g-sheet" },
+      h("div", { class: "sg-label", style: "margin:0" }, o.guest ? `${o.guest}'s order` : "Your order"),
+      h("div", { class: "big" }, big), h("div", { class: "p" }, p),
+      o.status === "cancelled" ? null : steps(o.status),
+      h("div", { class: "sg-list g-card", style: "margin-top:4px" }, o.lines.map(l => h("div", { class: "sg-li" },
+        h("span", { class: "grow" }, `${l.qty} × ${l.name}`), l.serve ? h("span", { class: "v" }, cap(l.serve.split(" · ")[0])) : null))));
+  }
+  function track(id, fallback) {
+    state.tracking = id;
+    sheet((sh, close) => {
+      const box = h("div", { class: "in top", id: "sg-track", style: "overflow-y:auto" });
+      sh.append(h("div", { style: "position:absolute;top:26px;left:0;right:0;text-align:center;font-size:17px;font-weight:600" }, "Order #" + id), box);
+      drawTrack(box, fallback);
+      box.append();
+      sh.dataset.close = "1";
+      state.closeTrack = close;
+    }, { onClose: () => { state.tracking = null; } });
+  }
+  function drawTrack(box, fallback) {
+    const o = state.mine.find(x => x.id === state.tracking) || fallback;
+    if (!o) return;
+    box.innerHTML = "";
+    box.append(trackCard(o),
+      h("button", { class: "sg-ghost g-glass", onclick: () => state.closeTrack && state.closeTrack() }, "Order something else"));
+    const standalone = window.navigator.standalone || window.matchMedia("(display-mode: standalone)").matches;
+    if (C.phone && !standalone && /iPhone|iPad/.test(navigator.userAgent)) {
+      box.append(h("div", { class: "sg-li g-card", style: "border-radius:22px;padding:14px 16px" },
+        html(h("span", { class: "sg-tile", style: "width:44px;height:44px;border-radius:12px;background:var(--amber);color:var(--on-amber)" }), I.share),
+        h("div", { class: "grow" }, h("div", { class: "nm" }, "Keep the menu handy"), h("div", { class: "sv" }, "Tap Share, then Add to Home Screen."))));
+    }
   }
 
-  let mineBtn = null;
-  function mineButton() {
-    mineBtn = h("button", { class: "gm-mine", style: "display:none", onclick: showMine });
-    refreshMine();
-    return mineBtn;
+  let mineBtns = [];
+  function mineButton(cls, labelled) {
+    const b = h("button", { class: cls, style: "display:none", "aria-label": "Your orders", onclick: showMine });
+    b.dataset.labelled = labelled ? "1" : "";
+    mineBtns.push(b);
+    drawMineButton(b);
+    return b;
+  }
+  function drawMineButton(b) {
+    const active = state.mine.filter(o => ["new", "making", "ready"].includes(o.status));
+    b.style.display = active.length ? "" : "none";
+    const ready = active.filter(o => o.status === "ready").length;
+    b.innerHTML = "";
+    if (b.dataset.labelled) {
+      b.append(h("span", { class: "sg-live", style: ready ? "" : "color:var(--amber)" }, ""), ready ? `${ready} ready` : `${active.length} on the way`);
+    } else {
+      b.innerHTML = I.receipt;
+      b.append(h("span", { class: "n" + (ready ? " ready" : "") }, String(active.length)));
+    }
   }
   async function refreshMine() {
-    if (!mineBtn) return;
-    let mine = [];
-    try { mine = (await api("api/orders/mine")).orders.filter(o => ["new", "making", "ready"].includes(o.status)); } catch (_) { /* admin preview */ }
-    mineBtn.style.display = mine.length ? "" : "none";
-    mineBtn.innerHTML = "";
-    const ready = mine.filter(o => o.status === "ready").length;
-    mineBtn.append(h("span", { class: "dot" + (ready ? " ready" : "") }), ready ? `${ready} Ready` : `${mine.length} On the Way`);
-    state.mine = mine;
-    document.querySelectorAll("#gm-sent-steps").forEach(el => {
-      const id = +el.closest(".gm-sheet-bg").dataset.order;
-      const o = mine.find(x => x.id === id);
-      if (o) { el.innerHTML = ""; el.append(steps(o.status)); }
-    });
-    const list = document.getElementById("gm-mine-list");
-    if (list) drawMine(list);
-    // Backup for live updates: while something is on its way, check every few seconds.
+    try { state.mine = (await api("api/orders/mine")).orders; } catch (_) { state.mine = []; }
+    mineBtns = mineBtns.filter(b => b.isConnected);
+    mineBtns.forEach(drawMineButton);
+    const tb = document.getElementById("sg-track");
+    if (tb && state.tracking) drawTrack(tb);
+    const ml = document.getElementById("sg-mine");
+    if (ml) drawMineList(ml);
     clearTimeout(state.poll);
-    if (mine.some(o => o.status !== "ready")) state.poll = setTimeout(refreshMine, 6000);
+    if (state.mine.some(o => ["new", "making"].includes(o.status))) state.poll = setTimeout(refreshMine, 6000);
   }
-  function drawMine(list) {
-    list.innerHTML = "";
-    if (!(state.mine || []).length) { list.append(h("div", { class: "sub", style: "margin-top:12px" }, "Nothing on its way.")); return; }
-    state.mine.forEach(o => list.append(h("div", { class: "gm-order" },
-      h("div", { class: "nm" }, o.guest), h("div", { class: "sub" }, o.lines.map(l => `${l.qty} × ${l.name}`).join(", ")),
-      steps(o.status))));
+  function drawMineList(box) {
+    box.innerHTML = "";
+    const active = state.mine.filter(o => ["new", "making", "ready"].includes(o.status));
+    if (!active.length) { box.append(h("div", { class: "sg-empty" }, "Nothing on its way right now.")); return; }
+    active.forEach(o => box.append(trackCard(o)));
   }
   function showMine() {
-    const list = h("div", { id: "gm-mine-list" });
-    drawMine(list);
-    sheet(h("div", { class: "in" }, h("h2", {}, "Your Orders"), list));
+    const active = state.mine.filter(o => ["new", "making", "ready"].includes(o.status));
+    if (active.length === 1) { track(active[0].id); return; }
+    sheet(sh => {
+      const box = h("div", { class: "in top", id: "sg-mine", style: "overflow-y:auto" });
+      sh.append(h("div", { style: "position:absolute;top:26px;left:0;right:0;text-align:center;font-size:17px;font-weight:600" }, "Your orders"), box);
+      drawMineList(box);
+    });
+  }
+
+  /* ---------------------------------------------------------------- welcome, closed, phone QR */
+
+  function saveName(n) {
+    localStorage.setItem("stagger_name", n);
+    localStorage.removeItem("stagger_name_skip");
+    if (C.phone && C.key) api("api/phone/name", { method: "POST", body: { name: n } }).catch(() => {});
+  }
+  window.Cellar.stagger = { saveName };
+
+  function welcome() {
+    const input = h("input", { placeholder: "Your first name", autocomplete: "given-name", autocapitalize: "words", enterkeyhint: "go", maxlength: "30", "aria-label": "Your first name" });
+    const go = () => {
+      const n = input.value.trim().split(/\s+/)[0] || "";
+      if (!n) { input.focus(); return; }
+      saveName(cap(n));
+      render();
+    };
+    input.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+    return h("div", { class: "sg" }, h("div", { class: "sg-full" }, h("img", { src: "static/bar.jpg", alt: "The bar at The Stagger Inn" }),
+      h("div", { class: "sg-card-float g-sheet" },
+        h("div", { class: "sg-eyebrow" }, "Welcome to"),
+        h("h1", { class: "sg-big", style: "margin-top:-8px" }, BAR_NAME),
+        h("div", { class: "sg-p" }, "What should we call you? It's how the bar knows whose drinks are whose."),
+        h("label", { class: "sg-field g-card" }, input),
+        h("button", { class: "sg-cta g-amber", onclick: go }, "Continue"),
+        h("button", { class: "skip", onclick: () => { localStorage.setItem("stagger_name_skip", "1"); render(); } }, "Skip for now"))));
+  }
+
+  function closedScreen() {
+    return h("div", { class: "sg" }, h("div", { class: "sg-full dim" }, h("img", { src: "static/bar.jpg", alt: "The bar at The Stagger Inn, lights low" }),
+      h("div", { class: "sg-card-float g-sheet" },
+        html(h("span", { class: "moon g-glass", style: "display:flex;align-items:center;justify-content:center;color:#ffd28a" }),
+          I.moon.replace("<svg ", '<svg width="26" height="26" ')),
+        h("div", { class: "sg-eyebrow" }, BAR_NAME),
+        h("h1", { class: "sg-big" }, "The bar's closed", h("br"), "for now"),
+        h("div", { class: "sg-p" }, "Come back when the lights are on.", h("br"), "The menu opens here as soon as it does."))));
+  }
+
+  function phoneSheet() {
+    sheet(sh => {
+      const ssid = h("div", { class: "n" }, "Stagger Inn"), menuName = h("div", { class: "n" }, "Then order from there");
+      sh.append(h("div", { class: "in top" },
+        h("h2", { class: "sg-big", style: "text-align:center" }, "Order from your phone"),
+        h("div", { class: "sg-p", style: "text-align:center;margin-top:-8px" }, "Point your phone's camera at each code."),
+        h("div", { class: "sg-qr" },
+          h("div", {}, h("div", { class: "k" }, "1 · Join the Wi-Fi"), h("img", { src: "api/qr/wifi.svg", alt: "Wi-Fi code" }), ssid),
+          h("div", {}, h("div", { class: "k" }, "2 · Open the menu"), h("img", { src: "api/qr/menu.svg", alt: "Menu code" }), menuName))));
+      api("api/guest-wifi").then(i => { ssid.textContent = i.ssid; if (i.menu_name) menuName.textContent = "or type " + i.menu_name; }).catch(() => {});
+    });
   }
 
   /* ---------------------------------------------------------------- entry points */
@@ -432,16 +597,30 @@
     state.root = document.getElementById("app");
     try { await load(); } catch (e) {
       state.root.innerHTML = "";
-      state.root.append(h("div", { class: "gm-closed" }, h("div", { class: "eyebrow" }, BAR_NAME), h("h1", {}, "Back Shortly"), h("div", {}, "The menu is being refreshed.")));
+      state.root.append(h("div", { class: "sg" }, h("div", { class: "sg-full dim" }, h("img", { src: "static/bar.jpg", alt: "" }),
+        h("div", { class: "sg-card-float g-sheet" }, h("div", { class: "sg-eyebrow" }, BAR_NAME), h("h1", { class: "sg-big" }, "Back shortly"),
+          h("div", { class: "sg-p" }, "The menu is being refreshed.")))));
       return;
     }
+    // Drop basket lines for drinks that have come off the menu.
+    state.basket = state.basket.filter(l => state.items.some(i => i.kind === l.kind && i.ref === l.ref_id));
     render();
+    refreshMine();
   };
   window.Cellar.menuEvent = async function (msg) {
-    if (msg.type === "order-status") { refreshMine(); if (msg.status === "ready") toast("Your drinks are ready"); }
+    if (msg.type === "order-status") {
+      await refreshMine();
+      if (msg.status === "ready") toast("Your drinks are ready");
+    }
     if (msg.type === "menu") {
-      if (document.querySelector(".gm-sheet-bg")) return;   // don't yank the page while someone is choosing
+      if (document.querySelector(".sg-sheet-bg")) { try { await load(); } catch (_) { /* keep */ } return; }   // don't yank the page mid-choice
       try { await load(); render(); } catch (_) { /* keep what's shown */ }
     }
   };
+  let lastWide = null;
+  window.addEventListener("resize", () => {
+    if (!state.data || !document.querySelector(".sg")) return;
+    const w = wide();
+    if (w !== lastWide) { lastWide = w; render(); }
+  });
 })();

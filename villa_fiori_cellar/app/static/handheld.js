@@ -701,8 +701,9 @@
   /* ---------------------------------------------------------------- Bar */
 
   async function viewBar() {
-    const [{ taps }, ck, kegs, st] = await Promise.all([api("api/taps"), api("api/cocktails"),
-      api("api/wines?category=keg&stock=in").catch(() => ({ wines: [] })), api("api/settings")]);
+    const [{ taps }, ck, kegs, st, menu] = await Promise.all([api("api/taps"), api("api/cocktails"),
+      api("api/wines?category=keg&stock=in").catch(() => ({ wines: [] })), api("api/settings"),
+      api("api/menu").catch(() => ({ wine: [], open_wines: [] }))]);
     S.barOpen = st.bar_open;
     const sw = h("button", { class: "hh-card pad", style: "flex-direction:row;align-items:center;border:none;color:#fff;text-align:left;width:100%", onclick: async () => {
       const want = !S.barOpen;
@@ -716,6 +717,18 @@
       h("span", { class: "hh-switch" + (S.barOpen ? " on" : "") }));
     const out = head("Bar").concat([sw]);
     taps.forEach(t => out.push(h("div", { class: "hh-sec" }, "PerfectDraft"), tapCard(t, kegs.wines)));
+    // Open wine: what guests see first under "Off the grape". Finish a bottle here to take it off.
+    const openW = (menu.open_wines || []).map(id => (menu.wine || []).find(w => w.id === id)).filter(Boolean);
+    out.push(h("div", { class: "row between", style: "margin-top:6px" }, h("span", { class: "hh-sec", style: "margin:0" }, "Open wine"),
+      h("span", { class: "hh-s" }, openW.length ? "Guests see these first" : "")));
+    out.push(openW.length ? h("div", { class: "hh-card" }, openW.map(w => h("div", { class: "hh-row" },
+      h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)),
+        h("div", { class: "hh-s" }, `${(w.colour || "wine").replace(/^./, c => c.toUpperCase())} · about ${w.glasses_left} glass${w.glasses_left === 1 ? "" : "es"} left`)),
+      h("button", { class: "hh-btn", onclick: async () => {
+        if (!(await ask(`Finished with ${title(w)}? It comes off the open list and out of stock.`, "Finished"))) return;
+        try { await api("api/bottles/level", { method: "POST", body: { wine_id: w.id, level_ml: 0 } }); feedback(true, title(w), "Bottle finished"); show("bar"); }
+        catch (e) { feedback(false, e.message); }
+      } }, "Finished")))) : h("div", { class: "hh-note", style: "text-align:left" }, "No wine open. Pouring a glass opens a bottle, and it shows here."));
     out.push(h("div", { class: "row between", style: "margin-top:6px" }, h("span", { class: "hh-sec", style: "margin:0" }, "Cocktails"),
       h("span", { class: "hh-s" }, `${ck.cocktails.filter(c => c.active).length} on the menu`)));
     out.push(ck.cocktails.length ? h("div", { class: "hh-card" }, ck.cocktails.map(c => h("button", { class: "hh-row", onclick: async () => {

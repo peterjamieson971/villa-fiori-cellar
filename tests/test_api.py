@@ -380,5 +380,27 @@ check(c.post("api/pour", headers=D2, json={"code": "NOPE"}).json()["reason"] == 
 check(c.post("api/pour", headers=D, json={"code": "5056025400123"}).status_code == 403, "guest screens can't pour")
 c.post("api/service/bar", headers=D2, json={"open": True})
 
+# ---- Open wine first ("Off the grape") and the phone's name
+mz = [x for x in c.get("api/menu", headers=D).json()["wine"] if x["producer"] == "Château Musar"][0]
+while mz["open"]:   # finish anything earlier tests opened
+    c.post("api/bottles/level", headers=D2, json={"wine_id": mz["id"], "level_ml": 0})
+    mz = [x for x in c.get("api/menu", headers=D).json()["wine"] if x["producer"] == "Château Musar"][0]
+check(mz["open"] is False and mz["id"] not in c.get("api/menu", headers=D).json()["open_wines"], "nothing open yet")
+c.post("api/bottles", headers=A, json={"wine_id": mz["id"], "count": 2})
+r = c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": mz["id"], "serve": "glass", "guest": "Me"}).json()
+check(r.get("poured"), f"poured a glass of Musar: {r}")
+m = c.get("api/menu", headers=D).json()
+mz = [x for x in m["wine"] if x["id"] == mz["id"]][0]
+check(mz["id"] in m["open_wines"] and mz["open"] and mz["glasses_left"] == 3, f"Musar is open with 3 glasses left: {mz.get('glasses_left')}")
+c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": mz["id"], "serve": "glass", "guest": "Me"})
+mz2 = [x for x in c.get("api/menu", headers=D).json()["wine"] if x["id"] == mz["id"]][0]
+check(mz2["glasses_left"] == 2, f"second glass comes from the same open bottle: {mz2['glasses_left']}")
+c.post("api/bottles/level", headers=D2, json={"wine_id": mz["id"], "level_ml": 0})
+check(mz["id"] not in c.get("api/menu", headers=D).json()["open_wines"], "finished bottle leaves the open list")
+check(G.post("api/phone/name", headers=P, json={"name": "  Sarah  "}).json()["name"] == "Sarah", "phone saves its name")
+check(G.post("api/phone/hello", headers=P).json()["name"] == "Sarah", "phone is reminded of its name")
+check(G.post("api/phone/name", json={"name": "X"}).status_code == 401, "no name without a phone session")
+check(G.get("static/bar.jpg").status_code == 200 and G.get("static/bar-blur.jpg").status_code == 200, "guest door serves the bar pictures")
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

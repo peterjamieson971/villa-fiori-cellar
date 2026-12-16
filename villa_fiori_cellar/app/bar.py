@@ -244,7 +244,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
     def menu(request: Request):
         d = require_display_or_admin(request)
         if d and d.get("phone") and db.get_setting("bar_open", "1") != "1":
-            return {"bar_open": False, "cocktails": [], "wine": [], "beer": [], "spirit": [], "soft": [], "taps": [], "mixers": []}
+            return {"bar_open": False, "cocktails": [], "wine": [], "beer": [], "spirit": [], "soft": [], "taps": [], "mixers": [],
+                    "open_wines": []}
         is_guest_or_service(d)
         level = db.get_setting("guest_level", "good")
         allowed = TIERS[: TIERS.index(level) + 1] if level in TIERS else ["house"]
@@ -269,6 +270,21 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 mixers.append({"id": w["id"], "name": w["style"] or w["name"], "brand": w["producer"]})
             elif w["category"] in groups:
                 groups[w["category"]].append(item)
+        # Wine already open: guests are nudged towards these so fewer bottles get opened.
+        opened = {r["wine_id"]: r["ml"] for r in db.rows(
+            "SELECT b.wine_id, SUM(b.level_ml) AS ml FROM bottles b JOIN wines w ON w.id=b.wine_id "
+            "WHERE w.category='wine' AND b.status='in' AND b.level_ml > 0 GROUP BY b.wine_id")}
+        open_wines = []
+        for it in groups["wine"]:
+            ml = opened.get(it["id"]) or 0
+            glasses = int(ml // GLASS_ML)
+            it["open"] = glasses > 0
+            it["glasses_left"] = glasses
+            if glasses > 0:
+                open_wines.append(it["id"])
+        rank = {"white": 0, "red": 1, "rosé": 2, "rose": 2, "sparkling": 3}
+        by_id = {it["id"]: it for it in groups["wine"]}
+        open_wines.sort(key=lambda i: (rank.get((by_id[i].get("colour") or "").lower(), 4), by_id[i].get("producer") or ""))
         types = in_stock_types()
         cocktails = [cocktail_out(c, types) for c in db.rows("SELECT * FROM cocktails WHERE active=1 ORDER BY special DESC, name")]
         taps = [tap_out(t) for t in db.rows("SELECT * FROM taps ORDER BY id")]
@@ -276,7 +292,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         return {"bar_open": db.get_setting("bar_open", "1") == "1",
                 "cocktails": [c for c in cocktails if c["available"]],
                 "wine": groups["wine"], "beer": groups["beer"], "spirit": groups["spirit"],
-                "soft": groups["soft"], "taps": taps, "mixers": mixers}
+                "soft": groups["soft"], "taps": taps, "mixers": mixers, "open_wines": open_wines,
+                "glass_ml": GLASS_ML}
 
     # ----------------------------------------------------------------- tap
 

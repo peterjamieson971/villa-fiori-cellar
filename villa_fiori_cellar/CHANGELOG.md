@@ -76,3 +76,11 @@
 - Label printing: a clear "A4 sheet | Label printer" choice that shows which one you're on, with a line explaining each. A4 is now the default everywhere, the PerfectDraft label included.
 - The A4 layout is three across, built so iPad Safari prints it reliably (no CSS grid).
 - Label-printer mode no longer adds blank pages.
+
+## 0.1.20
+- The Guest Door app has a new "Hearth glass" design: the bar illustration, blurred, behind frosted glass cards, sheets and a floating order bar. Same app on guests' phones and the bar iPad (sidebar, menu and order panel side by side).
+- "On draught today" turns into "On draught tonight" after 5pm.
+- "Off the grape": wine that's already open is shown first, with roughly how many glasses are left. Wine that would open a new bottle says so and suggests the open ones (it can still be ordered).
+- Guests' phones ask for a first name once and remember it; it's kept against that phone so the bar knows whose drinks are whose.
+- Live order tracker redesigned; a note for the bar can go with an order.
+- Handheld Bar tab lists open wine, with Finished to take a bottle off.

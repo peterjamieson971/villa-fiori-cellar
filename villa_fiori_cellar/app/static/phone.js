@@ -9,9 +9,13 @@
     const known = localStorage.getItem("stagger_phone") || "";
     const r = await fetch("api/phone/hello", { method: "POST", headers: known ? { "X-Display-Key": known } : {} });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Can't reach the bar");
-    const { key } = await r.json();
+    const { key, name } = await r.json();
     localStorage.setItem("stagger_phone", key);
     C.key = key;
+    // The name is kept on the phone; a new session (after a day away) is told it again.
+    const mine = localStorage.getItem("stagger_name") || "";
+    if (name && !mine) localStorage.setItem("stagger_name", name);
+    else if (mine && name !== mine) window.Cellar.stagger && window.Cellar.stagger.saveName(mine);
   }
 
   let es = null;
@@ -30,8 +34,9 @@
     try { await session(); }
     catch (e) {
       app.innerHTML = "";
-      app.append(h("div", { class: "gm-closed" }, h("div", { class: "eyebrow" }, "The Stagger Inn"),
-        h("h1", {}, "Just a Moment"), h("div", {}, e.message)));
+      app.append(h("div", { class: "sg" }, h("div", { class: "sg-full dim" }, h("img", { src: "static/bar.jpg", alt: "" }),
+        h("div", { class: "sg-card-float g-sheet" }, h("div", { class: "sg-eyebrow" }, "The Stagger Inn"),
+          h("h1", { class: "sg-big" }, "Just a moment"), h("div", { class: "sg-p" }, e.message)))));
       setTimeout(start, 15000);
       return;
     }

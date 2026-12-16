@@ -10,6 +10,7 @@ import time
 from collections import defaultdict, deque
 
 from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, Response
 
 from . import db
@@ -24,7 +25,8 @@ ORDERS_PER_HOUR = 12
 GUEST_EXACT = {
     ("GET", "/"), ("GET", "/favicon.ico"),
     ("GET", "/static/app.js"), ("GET", "/static/menu.js"), ("GET", "/static/menu.css"), ("GET", "/static/style.css"),
-    ("GET", "/static/phone.js"),
+    ("GET", "/static/phone.js"), ("GET", "/static/bar.jpg"), ("GET", "/static/bar-blur.jpg"),
+    ("POST", "/api/phone/name"),
     ("POST", "/api/phone/hello"), ("GET", "/api/menu"), ("POST", "/api/orders"), ("GET", "/api/orders/mine"),
     ("GET", "/api/displays/me/events"), ("GET", "/api/admin/status"),
 }
@@ -72,7 +74,23 @@ def wifi_qr_text(ssid: str, password: str) -> str:
     return f"WIFI:T:WPA;S:{esc(ssid)};P:{esc(password)};;"
 
 
+class NameIn(BaseModel):
+    name: str = Field(default="", max_length=30)
+
+
 def register(app: FastAPI, *, static_dir, opts, hub) -> None:
+
+    @app.post("/api/phone/name")
+    def set_name(request: Request, body: NameIn):
+        """The guest says what to call them; kept against this phone so the bar sees who's who."""
+        key = request.headers.get("x-display-key") or ""
+        d = db.row("SELECT id FROM displays WHERE key=? AND phone=1", (key,)) if key else None
+        if not d:
+            raise HTTPException(401, "Open the menu again")
+        name = " ".join(body.name.split())[:30]
+        with db.tx() as c:
+            c.execute("UPDATE displays SET name=? WHERE id=?", (name or "Phone", d["id"]))
+        return {"name": name}
 
     @app.post("/api/phone/hello")
     def hello(request: Request):
@@ -83,7 +101,7 @@ def register(app: FastAPI, *, static_dir, opts, hub) -> None:
             if d:
                 with db.tx() as c:
                     c.execute("UPDATE displays SET last_seen=? WHERE id=?", (time.time(), d["id"]))
-                return {"key": key}
+                return {"key": key, "name": "" if d["name"] == "Phone" else d["name"]}
         ip = request.client.host if request.client else "?"
         q = _hellos[ip]
         now = time.time()
@@ -99,7 +117,7 @@ def register(app: FastAPI, *, static_dir, opts, hub) -> None:
                       "created_at, phone) VALUES (?,?,?,?,?,?,?,?,?,?,1)",
                       (key, "", "Phone", "browser", "bar_guest", "bar_guest", 1, now,
                        (request.headers.get("user-agent") or "")[:200], now))
-        return {"key": key}
+        return {"key": key, "name": ""}
 
     @app.get("/api/qr/wifi.svg")
     def qr_wifi():
