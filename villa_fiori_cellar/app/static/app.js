@@ -301,6 +301,42 @@ function page(title, ...content) {
 
 const ADM_TITLES = { Stock: "Stock in & out", Bar: "Bar & cocktails" };
 
+const GUEST_LEVELS = [
+  ["house", "House only", "Everyday bottles and drinks"],
+  ["good", "House and Good", "The usual for friends"],
+  ["special", "Everything except Private", "A special night: Special bottles too"],
+];
+const levelName = v => (GUEST_LEVELS.find(l => l[0] === v) || [, v])[1];
+
+/* Opening the bar: choose what guests can order tonight (guest door, phones and the bar iPad).
+   The handheld always sees and can pour everything. Resolves the level, or null if cancelled. */
+function openBarDialog(current) {
+  return new Promise(resolve => {
+    const pick = v => { d.close(); resolve(v); };
+    const d = dialog("Open the bar",
+      h("div", { class: "muted", style: "margin-bottom:12px" }, "What can guests order tonight? The handheld can always pour anything."),
+      h("div", { class: "stack" }, GUEST_LEVELS.map(([v, l, sub]) =>
+        h("button", { class: "level-pick" + (v === current ? " on" : ""), onclick: () => pick(v) },
+          h("b", {}, l), h("span", { class: "muted small" }, sub), v === current ? h("span", { class: "small", style: "margin-left:auto" }, "Last time") : null))),
+      h("div", { class: "row", style: "justify-content:flex-end;margin-top:14px" },
+        h("button", { onclick: () => { d.close(); resolve(null); } }, "Cancel")));
+  });
+}
+
+async function setBar(open) {
+  const body = { bar_open: open };
+  if (open) {
+    const cur = (C.settings && C.settings.guest_level) || "good";
+    const level = await openBarDialog(cur);
+    if (!level) return null;
+    body.guest_level = level;
+  }
+  const s = await api("api/settings", { method: "PATCH", body });
+  C.settings = s;
+  toast(s.bar_open ? `Bar open · guests can order ${levelName(s.guest_level)}` : "Bar closed: tonight's journal is under Orders, Past sessions");
+  return s;
+}
+
 function barSwitch() {
   const input = h("input", { type: "checkbox" });
   const dot = h("span", { class: "dot" });
@@ -309,12 +345,13 @@ function barSwitch() {
   const show = open => { input.checked = open; label.textContent = open ? "Bar open" : "Bar closed"; dot.classList.toggle("on", open); };
   api("api/settings").then(s => { C.settings = s; show(s.bar_open); }).catch(() => {});
   input.addEventListener("change", async () => {
+    const want = input.checked;
     try {
-      const s = await api("api/settings", { method: "PATCH", body: { bar_open: input.checked } });
+      const s = await setBar(want);
+      if (!s) { input.checked = !want; return; }
       show(s.bar_open);
-      toast(s.bar_open ? "Bar open: a new session has started" : "Bar closed: tonight's journal is under Orders, Past sessions");
       if (!location.hash || location.hash === "#/") viewHome();
-    } catch (e) { toast(e.message, true); input.checked = !input.checked; }
+    } catch (e) { toast(e.message, true); input.checked = !want; }
   });
   return h("span", { class: "adm-bar" }, dot, label, sw);
 }
@@ -363,6 +400,7 @@ function viewHome() {
   Promise.all([api("api/settings"), api("api/orders").catch(() => ({ orders: [] })), api("api/guests").catch(() => null),
                api("api/sessions").catch(() => ({ current: null })), api("api/levels/open").catch(() => null), api("api/taps").catch(() => ({ taps: [] }))])
     .then(([st, o, g, ss, op, tp]) => {
+      C.settings = st;
       const open = st.bar_open;
       status.classList.toggle("closed", !open);
       const tapNow = (tp.taps || []).filter(t => t.item);
@@ -372,8 +410,19 @@ function viewHome() {
         h("div", { class: "k" }, open ? "The bar is open" : "The bar is closed"),
         h("h2", {}, open ? (ss.current ? `Open since ${new Date(ss.current.session.opened_at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : "Open") : "Lights off"),
         h("div", { class: "s" }, open ? (line || "Nothing on draught or in the slushy machine.") : "Guests can't order, and the Stagger Inn Wi-Fi has no internet."),
+        open ? h("button", { class: "small level-chip", onclick: async () => {
+          const cur = (C.settings && C.settings.guest_level) || "good";
+          const v = await new Promise(res => {
+            const d = dialog("What can guests order?",
+              h("div", { class: "stack" }, GUEST_LEVELS.map(([lv, l, sub]) => h("button", { class: "level-pick" + (lv === cur ? " on" : ""), onclick: () => { d.close(); res(lv); } }, h("b", {}, l), h("span", { class: "muted small" }, sub)))),
+              h("div", { class: "row", style: "justify-content:flex-end;margin-top:14px" }, h("button", { onclick: () => { d.close(); res(null); } }, "Cancel")));
+          });
+          if (!v) return;
+          try { C.settings = await api("api/settings", { method: "PATCH", body: { guest_level: v } }); toast("Guests can now order " + levelName(v)); viewHome(); }
+          catch (e) { toast(e.message, true); }
+        } }, "Guests: " + levelName((C.settings && C.settings.guest_level) || "good") + " ›") : null,
         h("button", { class: "go " + (open ? "" : "primary"), onclick: async () => {
-          try { await api("api/settings", { method: "PATCH", body: { bar_open: !open } }); toast(open ? "Bar closed: the journal is under Orders" : "Bar open"); viewHome(); }
+          try { if (await setBar(!open)) viewHome(); }
           catch (e) { toast(e.message, true); }
         } }, open ? "Close the bar" : "Open the bar"));
       sOrders.set(o.orders.length, o.orders.length > 0);
@@ -1703,7 +1752,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.39";
+const APP_VERSION = "0.1.40";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

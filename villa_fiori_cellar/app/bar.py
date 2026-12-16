@@ -237,6 +237,7 @@ class ScanIn(BaseModel):
 
 class OpenIn(BaseModel):
     open: bool
+    guest_level: Optional[str] = None   # what guests can order tonight: house, good or special
 
 
 class PourIn(BaseModel):
@@ -349,6 +350,14 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
 
     # ----------------------------------------------------------------- menu
 
+    def allowed_tiers(d: Optional[dict]) -> list[str]:
+        """Guests (phones, the guest door, the bar iPad) see up to tonight's level; the handheld and the
+        kitchen screen see everything, Private included, so they can pour anything."""
+        if d is None or (not d.get("phone") and effective_role(d) == "bar_service"):
+            return list(TIERS)
+        level = db.get_setting("guest_level", "good")
+        return TIERS[: TIERS.index(level) + 1] if level in ("house", "good", "special") else ["house"]
+
     @app.get("/api/menu")
     def menu(request: Request):
         d = require_display_or_admin(request)
@@ -356,8 +365,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             return {"bar_open": False, "cocktails": [], "wine": [], "beer": [], "cider": [], "spirit": [], "soft": [], "taps": [], "mixers": [],
                     "open_wines": []}
         is_guest_or_service(d)
-        level = db.get_setting("guest_level", "good")
-        allowed = TIERS[: TIERS.index(level) + 1] if level in TIERS else ["house"]
+        allowed = allowed_tiers(d)
         year = time.localtime().tm_year
         marks = ",".join("?" * len(allowed))
         rows = db.rows(
@@ -586,7 +594,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
 
 
 
-    def _line_name(l: LineIn) -> str:
+    def _line_name(l: LineIn, allowed: Optional[list[str]] = None) -> str:
         if l.kind == "cocktail":
             ck = db.row("SELECT name, active FROM cocktails WHERE id=?", (l.ref_id,))
             if not ck or not ck["active"]:
@@ -601,8 +609,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         w = db.row("SELECT * FROM wines WHERE id=?", (l.ref_id,))
         if not w:
             raise HTTPException(404, "No such drink")
-        if w["tier"] == "private":
-            raise HTTPException(403, "Not available")
+        if w["tier"] not in (allowed or TIERS[:3]):
+            raise HTTPException(403, "That isn't on tonight's menu")
         return " ".join(x for x in (w["producer"], w["name"] if w["name"] != w["producer"] else "", w["vintage"]) if x)
 
     def order_out(o: dict, detail: bool = False) -> dict:
@@ -650,7 +658,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             raise HTTPException(400, "Nothing in the order")
         from . import phone
         phone.check_order_rate(d)
-        named = [(l, _line_name(l)) for l in body.lines]
+        allowed = allowed_tiers(d)
+        named = [(l, _line_name(l, allowed)) for l in body.lines]
         t = time.time()
         with db.tx() as c:
             from . import sessions
@@ -850,6 +859,11 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         require_service(request)
         from . import main as m
         journal = None
+        if body.guest_level is not None:
+            if body.guest_level not in ("house", "good", "special"):
+                raise HTTPException(400, "Guest level must be house, good or special")
+            db.set_setting("guest_level", body.guest_level)
+            hub.push_all({"type": "menu"})
         if body.open != m.bar_open():
             db.set_setting("bar_open", "1" if body.open else "0")
             from . import sessions

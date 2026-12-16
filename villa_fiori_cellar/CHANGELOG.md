@@ -160,3 +160,7 @@
 - Handheld: "Count: set what's at each place" on a scanned item. Scan a shelf label to jump to its row (or add it), set the numbers, save. Same rules as the kitchen screen: bottles move rather than being replaced, extras come off as a correction.
 - Handheld: "Print this label" and "Print the whole depot" on a scanned shelf, straight to the office printer.
 - Screens open the app on the https address (new option `display_app_url`, default https://home.apj.me/cellar), so the handheld gets the hands-free label camera. A screen started on the old http address moves itself across, but only after checking the https address answers.
+
+## 0.1.40
+- Opening the bar asks what guests can order tonight: House only, House and Good, or Everything except Private. Kitchen screen (switch and Open the bar) and the handheld. Change it while open from the home banner ("Guests: … ›") or the handheld's Bar tab.
+- Guests (guest door, phones, bar iPad) only see and can only order up to tonight's level; an order above it is refused. The handheld always sees everything, Private included, and can pour or order anything.

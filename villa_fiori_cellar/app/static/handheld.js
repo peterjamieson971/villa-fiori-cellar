@@ -927,6 +927,19 @@
 
   /* ---------------------------------------------------------------- Bar */
 
+  const LEVELS = { house: "House only", good: "House and Good", special: "Everything except Private" };
+  // Pick what guests can order (the handheld itself always sees everything).
+  function levelSheet0(current, heading) {
+    return new Promise(resolve => {
+      let done = false;
+      const pick = v => { done = true; s.close(); resolve(v); };
+      const s = sheet(heading,
+        h("div", { class: "hh-s", style: "font-size:14px;margin-top:-4px" }, "What can guests order tonight on the guest door, phones and the bar iPad? You can always pour anything here."),
+        Object.entries(LEVELS).map(([v, l]) => h("button", { class: "hh-btn big wide" + (v === current ? " primary" : ""), onclick: () => pick(v) }, l)));
+      const restore = s.close; s.close = () => { restore(); if (!done) { done = true; resolve(null); } };
+    });
+  }
+
   async function viewBar() {
     const [{ taps }, ck, kegs, st, menu] = await Promise.all([api("api/taps"), api("api/cocktails"),
       api("api/wines?category=keg&stock=in").catch(() => ({ wines: [] })), api("api/settings"),
@@ -935,15 +948,23 @@
     const sw = h("button", { class: "hh-card pad", style: "flex-direction:row;align-items:center;border:none;color:#fff;text-align:left;width:100%", onclick: async () => {
       const want = !S.barOpen;
       if (!want && !(await ask("Close the bar? Guests can't order, and the Stagger Inn Wi-Fi loses internet.", "Close the bar", true))) return;
-      try { const r = await api("api/service/bar", { method: "POST", body: { open: want } }); S.barOpen = r.bar_open;
-        feedback(true, r.bar_open ? "Bar open" : "Bar closed", r.bar_open ? "A new session has started" : "Tonight's journal is saved"); show("bar");
+      let level = null;
+      if (want) { level = await levelSheet0(st.guest_level, "Open the bar"); if (!level) return; }
+      try { const r = await api("api/service/bar", { method: "POST", body: { open: want, guest_level: level } }); S.barOpen = r.bar_open;
+        feedback(true, r.bar_open ? "Bar open" : "Bar closed", r.bar_open ? "Guests: " + LEVELS[level] : "Tonight's journal is saved"); show("bar");
         if (r.journal) sheet("Tonight at The Stagger Inn", journalView(r.journal, true)); }
       catch (e) { feedback(false, e.message); }
     } },
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-size:17px;font-weight:600" }, S.barOpen ? "Bar open" : "Bar closed"),
         h("div", { class: "hh-s" }, S.barOpen ? "Guests can order · Stagger Inn Wi-Fi has internet" : "Ordering off · Stagger Inn Wi-Fi blocked")),
       h("span", { class: "hh-switch" + (S.barOpen ? " on" : "") }));
-    const out = head("Bar").concat([sw]);
+    const lvl = S.barOpen ? h("button", { class: "hh-row", style: "width:100%;border:none;background:#1c1c1e;border-radius:14px;color:#fff;margin-top:-2px", onclick: async () => {
+      const v = await levelSheet0(st.guest_level, "What can guests order?");
+      if (!v) return;
+      try { await api("api/service/bar", { method: "POST", body: { open: true, guest_level: v } }); feedback(true, "Guests: " + LEVELS[v]); show("bar"); }
+      catch (e) { feedback(false, e.message); }
+    } }, h("span", { class: "grow hh-s" }, "Guests can order"), h("span", { style: "font-weight:600" }, (LEVELS[st.guest_level] || "") + " ›")) : null;
+    const out = head("Bar").concat([sw, lvl]);
     taps.forEach(t => out.push(h("div", { class: "hh-sec" }, t.name), t.kind === "slushy" ? slushyCard(t, ck.cocktails) : tapCard(t, kegs.wines)));
     // Open wine: what guests see first under "Off the grape". Finish a bottle here to take it off.
     const openW = (menu.open_wines || []).map(id => (menu.wine || []).find(w => w.id === id)).filter(Boolean);
