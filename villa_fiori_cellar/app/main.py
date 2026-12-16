@@ -371,8 +371,15 @@ async def guest_wifi_follow_bar() -> None:
         log.warning("Couldn't switch %s: %s", sw, e)
 
 
-async def apply_all() -> None:
+async def apply_all(bar_change: bool = False) -> None:
+    """Send every screen where its role says. After the bar opens or closes, only screens whose role
+    depends on the bar are touched: reloading the kitchen tablet's dashboard for nothing blanks it."""
+    roles = roles_map()
     for d in db.rows("SELECT * FROM displays WHERE claimed=1"):
+        r = roles.get(d["role"]) or {}
+        # Only bar roles other than the service screen swap to standby and back with the bar.
+        if bar_change and not (r.get("is_bar") and r.get("key") != "bar_service"):
+            continue
         await apply_role(d)
 
 
@@ -633,7 +640,7 @@ async def settings_patch(body: SettingsPatch):
     if body.bar_open is not None and body.bar_open != bar_open():
         db.set_setting("bar_open", "1" if body.bar_open else "0")
         sessions.on_bar_change(body.bar_open)
-        await apply_all()
+        await apply_all(bar_change=True)
         await guest_wifi_follow_bar()
     return settings_out()
 

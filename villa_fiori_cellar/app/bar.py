@@ -879,7 +879,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             db.set_setting("bar_open", "1" if body.open else "0")
             from . import sessions
             journal = sessions.on_bar_change(body.open)
-            await m.apply_all()
+            await m.apply_all(bar_change=True)
             await m.guest_wifi_follow_bar()
         return {"bar_open": m.bar_open(), "journal": journal}
 

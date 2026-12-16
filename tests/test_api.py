@@ -589,3 +589,11 @@ _wi = c.post("api/web-images", headers=A, json={"producer": "Highland Spring", "
 check(_wi.status_code in (404, 501), f"picture options fail politely with nothing found: {_wi.status_code}")
 check(c.post(f"api/taps/{tap['id']}/picture?choices=1", headers=D2).status_code in (404, 409, 501, 502), "slushy picture options answer")
 check(c.post("api/web-images", json={"name": "Water"}).status_code == 401, "picture options need sign-in")
+
+
+# ---- opening or closing the bar doesn't reload screens whose role doesn't change (kitchen, the handheld)
+import time as _t
+_n0 = open("/tmp/cellar.log").read().count("load_url")
+c.patch("api/settings", headers=A, json={"bar_open": False}); c.patch("api/settings", headers=A, json={"bar_open": True})
+_t.sleep(0.3)
+check(open("/tmp/cellar.log").read().count("load_url") == _n0, "bar open/close leaves the handheld and kitchen screens alone")

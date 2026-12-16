@@ -173,3 +173,6 @@
 
 ## 0.1.43
 - Choose the picture: a search now brings back up to five pictures (barcode match, Claude's web search, Open Food Facts, Wikipedia, Wikimedia Commons) and you tap the best, or "None of these". For bottles (add form, handheld, picture editor), cocktails and the slushy machine. The open sources run while Claude searches. The automatic search when a slushy batch starts still picks one by itself.
+
+## 0.1.44
+- Opening or closing the bar no longer reloads the kitchen tablet (which blanked it until tapped). Only screens whose role actually changes with the bar (the bar iPad going to standby and back) are moved; the kitchen tablet and the handheld are left alone.
