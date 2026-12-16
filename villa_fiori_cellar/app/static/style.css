@@ -227,3 +227,5 @@ body:has(.gm-basket) #app-version { display: none; }
 .crop-h.sw { left: 0; top: 100%; cursor: nesw-resize; } .crop-h.se { left: 100%; top: 100%; cursor: nwse-resize; }
 .crop-h.n { left: 50%; top: 0; cursor: ns-resize; } .crop-h.s { left: 50%; top: 100%; cursor: ns-resize; }
 .crop-h.w { left: 0; top: 50%; cursor: ew-resize; } .crop-h.e { left: 100%; top: 50%; cursor: ew-resize; }
+.rescan-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 12px; border-radius: 14px; background: var(--panel-2, rgba(0,0,0,.05)); font-size: 14px; }
+.rescan-bar .grow { flex: 1; }

@@ -434,7 +434,8 @@ async function readBarcode(file) {
       ctx.restore();
       try {
         const bits = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)));
-        return reader.decode(bits).getText();
+        const text = reader.decode(bits).getText();
+        if (checkDigitOK(text.trim())) return text;
       } catch (_) { /* not at this size or angle */ }
     }
   }
@@ -458,6 +459,15 @@ function beep() {
     setTimeout(() => a.close(), 300);
   } catch (_) { /* no sound */ }
   if (navigator.vibrate) navigator.vibrate(40);
+}
+
+// EAN-13, EAN-8, UPC-A and UPC-E style numbers carry a check digit: a misread usually breaks it.
+function checkDigitOK(code) {
+  if (!/^\d+$/.test(code) || ![8, 12, 13, 14].includes(code.length)) return true;   // not a product number
+  const d = code.split("").map(Number), last = d.pop();
+  let sum = 0;
+  d.reverse().forEach((n, i) => { sum += n * (i % 2 === 0 ? 3 : 1); });
+  return (10 - (sum % 10)) % 10 === last;
 }
 
 async function liveScan(title = "Point the camera at a barcode") {
@@ -499,7 +509,7 @@ async function liveScan(title = "Point the camera at a barcode") {
     }
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    let reader = null;
+    let reader = null, lastRead = null, misses = 0;
     const tick = async () => {
       if (done) return;
       if (video.readyState >= 2) {
@@ -524,7 +534,13 @@ async function liveScan(title = "Point the camera at a barcode") {
             try { code = reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)))).getText(); }
             catch (_) { code = null; }
           }
-          if (code) { beep(); status.textContent = "Got it"; ov.classList.add("hit"); setTimeout(() => finish(code.trim()), 250); return; }
+          // Only accept a code read the same way on two frames in a row, with a valid check digit:
+          // a single glimpse at an angle is where the wrong numbers come from.
+          code = code ? code.trim() : null;
+          if (code && !checkDigitOK(code)) code = null;
+          if (code && code === lastRead) { beep(); status.textContent = "Got it"; ov.classList.add("hit"); setTimeout(() => finish(code), 250); return; }
+          if (code) { lastRead = code; status.textContent = "Hold still…"; }
+          else if (lastRead && ++misses > 4) { lastRead = null; misses = 0; status.textContent = title; }
         } catch (_) { /* keep looking */ }
       }
       timer = setTimeout(tick, detector ? 120 : 220);
@@ -762,7 +778,24 @@ function stockResult(...kids) {
   el.append(...kids);
 }
 
+// "Scanned 5012… · Wrong number? Scan again" above whatever a scan brought up.
+function rescanBar(code) {
+  const el = document.getElementById("stock-result");
+  if (!el || !el.firstChild || el.querySelector(".rescan-bar")) return;
+  el.prepend(h("div", { class: "rescan-bar" },
+    h("span", { class: "grow" }, "Scanned ", h("b", {}, code)),
+    h("button", { class: "small", onclick: async () => {
+      const again = await scanOnce("Scan the barcode again");
+      if (again) handleScan(again);
+    } }, "Wrong number? Scan again")));
+}
+
 async function handleScan(code) {
+  await handleScanInner(code);
+  if (!/^VFC-/i.test(code)) setTimeout(() => rescanBar(code), 0);
+}
+
+async function handleScanInner(code) {
   let r;
   try { r = await api("api/scan?code=" + encodeURIComponent(code)); }
   catch (e) { toast(e.message, true); return; }
@@ -1016,7 +1049,17 @@ function newItemFlow(barcodeValue, kind) {
   const camera = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
   const gallery = h("input", { type: "file", accept: "image/*", style: "display:none" });
   const status = h("div", { class: "stack" });
-  const bcLine = h("div", { class: "muted small", style: "margin-top:4px" }, ...(barcodeValue ? ["Barcode ", h("b", {}, barcodeValue)] : []));
+  const bcLine = h("div", { class: "muted small row", style: "margin-top:4px;align-items:center;gap:10px" });
+  const drawBc = () => bcLine.replaceChildren(
+    h("span", {}, barcodeValue ? ["Barcode ", h("b", {}, barcodeValue)] : "No barcode"),
+    h("button", { class: "small ghost", onclick: async () => {
+      const code = await scanOnce("Scan the bottle's barcode");
+      if (!code) return;
+      const r = await api("api/scan?code=" + encodeURIComponent(code)).catch(() => null);
+      if (r && r.type === "wine") { handleScan(code); return; }     // it's something already in stock
+      barcodeValue = code; drawBc();
+    } }, barcodeValue ? "Wrong? Scan again" : "Scan its barcode"));
+  drawBc();
   const blank = () => ({ barcode: barcodeValue, category: kind, size_ml: K.fixedSize || (K.sizes ? K.sizes[0][0] : "") });
   stockResult(h("div", { class: "card" },
     h("div", { class: "row between" },
@@ -1028,7 +1071,7 @@ function newItemFlow(barcodeValue, kind) {
         const got = await liveLabel();
         if (got === undefined) { camera.value = ""; camera.click(); return; }   // no live camera here: the camera app
         if (!got) return;
-        if (got.barcode && !barcodeValue) { barcodeValue = got.barcode; if (bcLine) bcLine.replaceChildren("Barcode ", h("b", {}, barcodeValue)); }
+        if (got.barcode && !barcodeValue) { barcodeValue = got.barcode; drawBc(); }
         onFile(got.blob);
       } }, liveCameraOK() ? "📷 Photograph the label (hold it up, it takes it)" : "📷 Photograph the label"),
       h("div", { class: "grid2" },
