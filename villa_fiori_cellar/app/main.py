@@ -982,13 +982,104 @@ async def label_read(request: Request, image: UploadFile = File(...), barcode_va
     media_id = f"media-source://media_source/local/cellar/labels/{name}"
     t0 = time.time()
     try:
-        fields = await ha.identify_wine(media_id, OPTS["ai_task_entity"], barcode_value.strip())
+        fields = await ha.read_label(media_id, OPTS["ai_task_entity"], barcode_value.strip())
         log.info("Label read in %.1f s: %s %s %s", time.time() - t0, fields.get("producer"),
                  fields.get("name"), fields.get("vintage"))
     except Exception as e:  # noqa: BLE001
         log.warning("Label reading failed: %s", e)
-        return {"label_image": name, "fields": {}, "error": "Claude couldn't read this label. Fill it in by hand."}
-    return {"label_image": name, "fields": fields}
+        return {"label_image": name, "photo": name, "fields": {},
+                "error": "Claude couldn't read this label. Fill it in by hand."}
+    cropped = _crop_label(LABEL_DIR / name, fields.pop("label_box", ""))
+    return {"label_image": cropped or name, "photo": name, "fields": fields}
+
+
+def _crop_label(path: Path, box: str) -> Optional[str]:
+    """Cut the front label out of the photo using the box Claude gave, and tidy the contrast."""
+    try:
+        nums = [float(x) for x in box.replace("%", "").split(",")]
+        if len(nums) != 4:
+            return None
+        left, top, width, height = nums
+        if width < 10 or height < 10 or width > 100 or height > 100:
+            return None
+        from PIL import Image, ImageOps
+        with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            W, H = im.size
+            pad = 0.03
+            x0 = max(0, (left / 100 - pad) * W)
+            y0 = max(0, (top / 100 - pad) * H)
+            x1 = min(W, ((left + width) / 100 + pad) * W)
+            y1 = min(H, ((top + height) / 100 + pad) * H)
+            if (x1 - x0) < 80 or (y1 - y0) < 80:
+                return None
+            out = ImageOps.autocontrast(im.crop((int(x0), int(y0), int(x1), int(y1))), cutoff=1)
+            out.thumbnail((1200, 1200))
+            name = path.stem + "-label.jpg"
+            out.save(path.parent / name, "JPEG", quality=88)
+            return name
+    except Exception as e:  # noqa: BLE001
+        log.info("No label crop (%s): %s", box, e)
+        return None
+
+
+class FieldsIn(BaseModel):
+    producer: str = ""
+    name: str = ""
+    vintage: str = ""
+    region: str = ""
+    country: str = ""
+
+
+@app.post("/api/enrich")
+async def enrich(request: Request, body: FieldsIn):
+    """Step 2 of reading a label: grapes, notes, food and drinking window, from Claude's knowledge."""
+    _require_stock_role(require_display_or_admin(request))
+    t0 = time.time()
+    try:
+        fields = await ha.enrich_wine(body.model_dump(), OPTS["ai_task_entity"])
+    except Exception as e:  # noqa: BLE001
+        log.warning("Enrich failed: %s", e)
+        raise HTTPException(502, "Claude couldn't add the tasting notes this time.")
+    log.info("Details added in %.1f s", time.time() - t0)
+    return {"fields": fields}
+
+
+@app.post("/api/web-image")
+async def web_image(request: Request, body: FieldsIn):
+    """Ask Claude (with web search) for a clean bottle shot, then fetch it and check it's really an image."""
+    _require_stock_role(require_display_or_admin(request))
+    try:
+        found = await ha.find_image(body.model_dump(), OPTS["ai_task_entity"])
+    except Exception as e:  # noqa: BLE001
+        log.warning("Image search failed: %s", e)
+        raise HTTPException(502, "Claude couldn't search for a picture this time.")
+    url = (found.get("image_url") or "").strip()
+    if found.get("web_search_used", "").lower().startswith("no"):
+        raise HTTPException(501, "Claude in Home Assistant doesn't have web search turned on, so it can't "
+                                 "look for a picture online yet.")
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(404, "No clean picture of this wine turned up online.")
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True,
+                                     headers={"User-Agent": "Mozilla/5.0 (Villa Fiori Cellar)"}) as client:
+            r = await client.get(url)
+        ctype = r.headers.get("content-type", "")
+        if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) > 8 * 1024 * 1024:
+            raise ValueError(f"{r.status_code} {ctype}")
+        from PIL import Image
+        import io
+        with Image.open(io.BytesIO(r.content)) as im:
+            im = im.convert("RGB")
+            if min(im.size) < 150:
+                raise ValueError("too small")
+            im.thumbnail((1200, 1200))
+            name = f"{uuid.uuid4().hex}-web.jpg"
+            im.save(LABEL_DIR / name, "JPEG", quality=88)
+    except Exception as e:  # noqa: BLE001
+        log.info("Web image unusable %s: %s", url, e)
+        raise HTTPException(404, "Claude found a picture, but it couldn't be downloaded. Keep your photo for now.")
+    return {"image": name, "source": found.get("source_page") or url}
 
 
 @app.get("/api/labels/{name}")

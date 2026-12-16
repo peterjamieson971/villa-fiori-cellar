@@ -408,7 +408,8 @@ function newWineFlow(barcodeValue) {
       clearInterval(tick);
       if (done) return;            // they chose to type it in meanwhile
       if (r.error) toast(r.error, true);
-      wineForm(Object.assign({ barcode: barcodeValue }, r.fields || {}), r.label_image);
+      wineForm(Object.assign({ barcode: barcodeValue }, r.fields || {}), r.label_image,
+        { photo: r.photo, enrich: !r.error });
     } catch (e) { clearInterval(tick); if (!done) { status.innerHTML = ""; toast(e.message, true); } }
   });
 }
@@ -452,6 +453,14 @@ function wineFields(w) {
       h("div", {}, h("label", {}, "Price paid (£)"), inputs.price),
       h("div", {}, h("label", {}, "Tier (who can see it)"), inputs.tier)),
     h("div", {}, h("label", {}, "Barcode"), inputs.barcode));
+  el.fill = (data) => {
+    // Only fill boxes that are still empty, so nothing typed in the meantime is overwritten.
+    const filled = [];
+    for (const [k, v] of Object.entries(data || {})) {
+      if (v && inputs[k] && !inputs[k].value.trim()) { inputs[k].value = v; filled.push(k); }
+    }
+    return filled;
+  };
   el.read = () => {
     const out = {};
     for (const [k, inp] of Object.entries(inputs)) out[k] = inp.value.trim();
@@ -462,21 +471,64 @@ function wineFields(w) {
   return el;
 }
 
-function wineForm(w, labelImage) {
+function wineForm(w, labelImage, opts = {}) {
   const fields = wineFields(w);
+  let picture = labelImage || "";
+  let saved = null;               // the wine once saved, so step 2 can still add to it
   const conf = w.confidence && w.confidence !== "high"
     ? h("div", { class: "pill", style: "margin-bottom:10px" }, `Claude's confidence: ${w.confidence}. Please check the details.`) : null;
+  const img = h("img", { class: "label-thumb", src: picture ? "api/labels/" + picture : "", style: picture ? "" : "display:none" });
+  const picNote = h("div", { class: "muted small" });
+  const setPicture = (name, note) => {
+    picture = name; img.src = "api/labels/" + name; img.style.display = ""; picNote.textContent = note || "";
+    if (saved) api("api/wines/" + saved.id, { method: "PATCH", body: { label_image: name } }).catch(() => {});
+  };
+  const findBtn = h("button", { class: "small", onclick: async () => {
+    findBtn.disabled = true; findBtn.textContent = "Searching…";
+    try {
+      const f = fields.read();
+      const r = await api("api/web-image", { method: "POST", body: f });
+      setPicture(r.image, "From " + (r.source || "the web"));
+      toast("Found a picture online");
+    } catch (e) { toast(e.message, true); }
+    findBtn.disabled = false; findBtn.textContent = "🔎 Find a clean picture online";
+  } }, "🔎 Find a clean picture online");
+  const picButtons = h("div", { class: "row" },
+    opts.photo && opts.photo !== labelImage ? h("button", { class: "small", onclick: () => setPicture(opts.photo, "Your full photo") }, "Use the full photo") : null,
+    opts.photo && opts.photo !== labelImage && labelImage ? h("button", { class: "small", onclick: () => setPicture(labelImage, "Label, cropped from your photo") }, "Use the cropped label") : null,
+    findBtn);
+  if (labelImage && opts.photo && labelImage !== opts.photo) picNote.textContent = "Label, cropped from your photo";
+
+  const enrichNote = h("div", { class: "small", style: "color:var(--gold)" });
+  if (opts.enrich) {
+    enrichNote.textContent = "Claude is adding grapes, tasting notes and the drinking window…";
+    const f = fields.read();
+    api("api/enrich", { method: "POST", body: { producer: f.producer, name: f.name, vintage: f.vintage, region: f.region, country: f.country } })
+      .then(r => {
+        const added = fields.fill(r.fields);
+        enrichNote.textContent = added.length ? "✓ Tasting notes and details added. Check them before saving." : "";
+        if (saved && added.length) {
+          const patch = {};
+          for (const k of Object.keys(r.fields)) if (r.fields[k] && !saved[k]) patch[k] = r.fields[k];
+          if (Object.keys(patch).length) api("api/wines/" + saved.id, { method: "PATCH", body: patch })
+            .then(() => toast("Tasting notes added to " + wineTitle(saved))).catch(() => {});
+        }
+      })
+      .catch(() => { enrichNote.textContent = "Claude couldn't add tasting notes this time; you can type them in."; });
+  }
+
   const qty = stepper(1);
   stockResult(h("div", { class: "card stack" },
     h("h2", {}, "Check the details"), conf,
-    labelImage ? h("img", { class: "label-thumb", src: "api/labels/" + labelImage }) : null,
+    img, picNote, picButtons,
+    enrichNote,
     fields,
     h("label", {}, "Bottles you're adding now"), qty,
     h("button", { class: "primary wide", onclick: async () => {
-      const data = Object.assign(fields.read(), { label_image: labelImage || "" });
+      const data = Object.assign(fields.read(), { label_image: picture || "" });
       if (!data.producer && !data.name) { toast("Add at least a producer or a wine name", true); return; }
       let wine;
-      try { wine = await api("api/wines", { method: "POST", body: data }); }
+      try { wine = await api("api/wines", { method: "POST", body: data }); saved = wine; }
       catch (e) { toast(e.message, true); return; }
       const place = async shelf => {
         try {

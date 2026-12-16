@@ -41,9 +41,19 @@ check(s["type"] == "shelf" and s["where"] == "Bar wine fridge · Top shelf", f"s
 # --- unknown bottle → label → wine
 s = c.get("api/scan", headers=A, params={"code": "5000000000017"}).json()
 check(s["type"] == "unknown", "unknown barcode")
-img = io.BytesIO(b"\xff\xd8\xff\xe0fakejpeg")
-lab = c.post("api/label", headers=A, files={"image": ("l.jpg", img, "image/jpeg")}, data={"barcode_value": "5000000000017"}).json()
-check(lab["fields"].get("producer") == "Château Musar", "label read via ai_task (mock)")
+from PIL import Image
+buf = io.BytesIO(); Image.new("RGB", (1000, 800), (180, 160, 140)).save(buf, "JPEG"); buf.seek(0)
+lab = c.post("api/label", headers=A, files={"image": ("l.jpg", buf, "image/jpeg")}, data={"barcode_value": "5000000000017"}).json()
+check(lab["fields"].get("producer") == "Château Musar", "quick label read via ai_task (mock)")
+check("tasting_notes" not in lab["fields"] and "label_box" not in lab["fields"], "step 1 has no tasting notes or box")
+check(lab["label_image"].endswith("-label.jpg") and lab["photo"] != lab["label_image"], "label cropped from the photo")
+crop = Image.open(io.BytesIO(c.get("api/labels/" + lab["label_image"]).content))
+check(abs(crop.size[0] - 660) < 5 and abs(crop.size[1] - 608) < 5, f"crop size {crop.size}")
+en = c.post("api/enrich", headers=A, json={"producer": "Château Musar", "vintage": "2016"}).json()
+check(en["fields"].get("tasting_notes", "").startswith("Dried cherry"), "step 2 adds tasting notes")
+wi = c.post("api/web-image", headers=A, json={"producer": "Château Musar"})
+check(wi.status_code == 501 and "web search" in wi.json()["detail"], "web picture explains web search is off")
+lab["fields"].update(en["fields"])
 w = c.post("api/wines", headers=A, json={**{k: v for k, v in lab["fields"].items() if k != "confidence"},
                                           "barcode": "5000000000017", "price": 32, "label_image": lab["label_image"]}).json()
 check(w["tier"] == "good", f"tier from £32 price → {w['tier']}")

@@ -33,6 +33,15 @@ async def call_service(domain: str, service: str, data: dict[str, Any],
         mock_calls.append({"domain": domain, "service": service, "data": data})
         log.info("MOCK service %s.%s %s", domain, service, json.dumps(data))
         if domain == "ai_task":
+            task = data.get("task_name", "")
+            if task == "Read wine label":
+                w = _mock_wine()
+                return {"service_response": {"data": {k: w[k] for k in QUICK_STRUCTURE if k in w} | {"label_box": "20, 10, 60, 70"}}}
+            if task == "Wine details":
+                w = _mock_wine()
+                return {"service_response": {"data": {k: w[k] for k in ENRICH_STRUCTURE}}}
+            if task == "Find wine image":
+                return {"service_response": {"data": {"image_url": "", "source_page": "", "web_search_used": "no"}}}
             return {"service_response": {"data": _mock_wine()}}
         return []
     url = f"{BASE}/services/{domain}/{service}"
@@ -107,57 +116,102 @@ async def notify(service: str, message: str, title: str = "Cellar") -> None:
         log.warning("Notify failed: %s", e)
 
 
-WINE_STRUCTURE = {
-    "producer": {"description": "Producer or winery", "selector": {"text": {}}},
-    "name": {"description": "Wine name or cuvée, without producer or vintage", "selector": {"text": {}}},
-    "vintage": {"description": "Vintage year, or NV", "selector": {"text": {}}},
-    "colour": {"description": "One of: red, white, rosé, sparkling, sweet, fortified", "selector": {"text": {}}},
-    "country": {"description": "Country", "selector": {"text": {}}},
-    "region": {"description": "Region and appellation", "selector": {"text": {}}},
-    "grapes": {"description": "Grape varieties, comma separated", "selector": {"text": {}}},
-    "abv": {"description": "Alcohol by volume, e.g. 13.5%", "selector": {"text": {}}},
-    "tasting_notes": {"description": "Two or three sentences of tasting notes", "selector": {"text": {}}},
-    "food_pairing": {"description": "A short list of food that suits it", "selector": {"text": {}}},
-    "drink_from": {"description": "Year the drinking window opens", "selector": {"text": {}}},
-    "drink_to": {"description": "Year the drinking window closes", "selector": {"text": {}}},
-    "confidence": {"description": "high, medium or low: how sure you are of the identification", "selector": {"text": {}}},
+def _field(desc: str) -> dict:
+    return {"description": desc, "selector": {"text": {}}}
+
+
+# Step 1: read the photo. Only what's on the label, so it comes back in a few seconds.
+QUICK_STRUCTURE = {
+    "producer": _field("Producer or winery as printed"),
+    "name": _field("Wine name or cuvée, without producer or vintage"),
+    "vintage": _field("Vintage year as printed, or NV"),
+    "colour": _field("One of: red, white, rosé, sparkling, sweet, fortified"),
+    "country": _field("Country"),
+    "region": _field("Region and appellation"),
+    "confidence": _field("Exactly one word: high, medium or low"),
+    "label_box": _field("Where the front label sits in the photo, as four whole numbers 0-100 separated by "
+                        "commas: left, top, width, height, as percentages of the photo's width and height"),
 }
 
-WINE_INSTRUCTIONS = (
-    "Identify the wine in the attached photo of its label. Read the producer, wine name, "
-    "vintage, region and anything else printed. Fill in grapes, typical tasting notes, food "
-    "pairing and a drinking window from your knowledge of this wine, producer and vintage. "
-    "Use British English. If something isn't on the label and you can't be reasonably sure "
-    "of it, return an empty string for that field: never write placeholders such as "
-    "'unknown' or 'not visible'. Confidence must be exactly one word: high, medium or low."
+QUICK_INSTRUCTIONS = (
+    "Read the wine label in the attached photo. Give only what is printed on the label, plus the colour, "
+    "country and region if the label makes them clear. Use British English. If something isn't on the label, "
+    "return an empty string for that field: never write placeholders such as 'unknown' or 'not visible'. "
+    "Also give label_box: the rectangle of the front label within the photo."
 )
 
+# Step 2: fill in the rest from knowledge, text only, while the person carries on.
+ENRICH_STRUCTURE = {
+    "grapes": _field("Grape varieties, comma separated"),
+    "abv": _field("Typical alcohol by volume, e.g. 13.5%"),
+    "tasting_notes": _field("Two or three sentences of tasting notes"),
+    "food_pairing": _field("A short list of food that suits it"),
+    "drink_from": _field("Year the drinking window opens"),
+    "drink_to": _field("Year the drinking window closes"),
+}
 
-async def identify_wine(media_content_id: str, ai_task_entity: str, barcode: str = "") -> dict[str, Any]:
-    instructions = WINE_INSTRUCTIONS
-    if barcode:
-        instructions += f" The bottle's barcode is {barcode}."
-    resp = await call_service(
-        "ai_task", "generate_data",
-        {
-            "task_name": "Identify wine label",
-            "entity_id": ai_task_entity,
-            "instructions": instructions,
-            "structure": WINE_STRUCTURE,
-            "attachments": [{"media_content_id": media_content_id, "media_content_type": "image/jpeg"}],
-        },
-        return_response=True, timeout=90,
-    )
-    data = (resp or {}).get("service_response", {}).get("data") or {}
+IMAGE_STRUCTURE = {
+    "image_url": _field("A direct link to a clean product photo of this bottle or its front label, ending "
+                        "in .jpg, .jpeg, .png or .webp, taken from a web search result. Empty if none found."),
+    "source_page": _field("The web page the image was found on"),
+    "web_search_used": _field("yes or no"),
+}
+
+
+def _wine_desc(f: dict) -> str:
+    bits = [f.get("producer"), f.get("name"), f.get("vintage"), f.get("region"), f.get("country")]
+    return ", ".join(b for b in bits if b)
+
+
+async def _generate(task: str, entity: str, instructions: str, structure: dict,
+                    attachment: str | None = None, timeout: float = 90) -> dict[str, str]:
+    data: dict[str, Any] = {"task_name": task, "entity_id": entity,
+                            "instructions": instructions, "structure": structure}
+    if attachment:
+        data["attachments"] = [{"media_content_id": attachment, "media_content_type": "image/jpeg"}]
+    resp = await call_service("ai_task", "generate_data", data, return_response=True, timeout=timeout)
+    raw = (resp or {}).get("service_response", {}).get("data") or {}
     out = {}
-    for k, v in data.items():
+    for k, v in raw.items():
         v = "" if v is None else str(v).strip()
-        if k != "confidence" and _is_placeholder(v):
+        if k not in ("confidence", "label_box", "web_search_used") and _is_placeholder(v):
             v = ""
         out[k] = v
-    conf = out.get("confidence", "").lower()
-    out["confidence"] = next((w for w in ("high", "medium", "low") if conf.startswith(w)), "medium" if conf else "")
+    if "confidence" in out:
+        conf = out["confidence"].lower()
+        out["confidence"] = next((w for w in ("high", "medium", "low") if conf.startswith(w)),
+                                 "medium" if conf else "")
     return out
+
+
+async def read_label(media_content_id: str, ai_task_entity: str, barcode: str = "") -> dict[str, str]:
+    instructions = QUICK_INSTRUCTIONS + (f" The bottle's barcode is {barcode}." if barcode else "")
+    return await _generate("Read wine label", ai_task_entity, instructions, QUICK_STRUCTURE,
+                           attachment=media_content_id, timeout=60)
+
+
+async def enrich_wine(fields: dict, ai_task_entity: str) -> dict[str, str]:
+    desc = _wine_desc(fields)
+    if not desc:
+        return {}
+    return await _generate(
+        "Wine details", ai_task_entity,
+        f"For this wine: {desc}. From your knowledge of the wine, producer and vintage, give the grapes, "
+        "typical ABV, tasting notes, food pairing and drinking window. Use British English. Return an empty "
+        "string for anything you can't give with reasonable confidence; no placeholders.",
+        ENRICH_STRUCTURE, timeout=60)
+
+
+async def find_image(fields: dict, ai_task_entity: str) -> dict[str, str]:
+    desc = _wine_desc(fields)
+    if not desc:
+        return {}
+    return await _generate(
+        "Find wine image", ai_task_entity,
+        f"Use web search to find a clean product photo of this wine: {desc}. Prefer the producer's own "
+        "site, then a wine merchant. Give image_url only if it is a direct image link that appeared in your "
+        "search results; never construct or guess a URL. Say whether you used web search.",
+        IMAGE_STRUCTURE, timeout=90)
 
 
 _PLACEHOLDERS = ("unknown", "not visible", "not shown", "not stated", "n/a", "none", "unclear",
