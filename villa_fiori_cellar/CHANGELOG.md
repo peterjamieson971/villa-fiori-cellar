@@ -42,3 +42,7 @@
 - Depots can be marked "guest orders come from here first", so bottles for orders come out of the bar fridge before the store.
 - An item's page shows how many are in each location and its levels there.
 - The handheld's top buttons fit narrow screens.
+
+## 0.1.14
+- When adding stock, split the quantity across locations: "12 in the garage store, 6 in the bar fridge", with "+ Another location". Scanning a shelf label fills the last location.
+- Works both for new items and for adding more of something already in stock.

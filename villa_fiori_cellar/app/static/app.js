@@ -341,18 +341,73 @@ function pickShelfThen(title, done) {
   });
 }
 
+/* Where are they going? One or more locations, each with its own quantity. */
+function splitPicker(w, label) {
+  const el = h("div", { class: "stack" });
+  const rowsEl = h("div", { class: "stack" });
+  const total = h("div", { class: "muted small" });
+  let shelves = [];
+  const rows = [];
+  const unit = n => units(w, n);
+  const refresh = () => {
+    const n = rows.reduce((a, r) => a + r.qty.value(), 0);
+    total.textContent = rows.length > 1 ? `${n} ${unit(n)} in all` : "";
+  };
+  const addRow = (shelfId, qty = 1) => {
+    const sel = h("select", {}, h("option", { value: "" }, "Not on a shelf yet"),
+      shelves.map(g => h("optgroup", { label: g.depot }, g.shelves.map(sh =>
+        h("option", { value: sh.id, selected: sh.id === shelfId }, `${g.depot} · ${sh.name}`)))));
+    const q = stepper(qty, 1, 500);
+    const r = { sel, qty: q };
+    const rm = h("button", { class: "small ghost", title: "Remove", onclick: () => {
+      if (rows.length === 1) return;
+      rows.splice(rows.indexOf(r), 1); row.remove(); refresh(); } }, "✕");
+    const row = h("div", { class: "split-row" }, sel, q, rm);
+    q.addEventListener("click", refresh);
+    q.addEventListener("input", refresh);
+    rows.push(r); rowsEl.append(row); refresh();
+    return r;
+  };
+  el.append(h("label", {}, label || "Where are they going?"), rowsEl,
+    h("div", { class: "row between" },
+      h("button", { class: "small", onclick: () => addRow(null, 1) }, "+ Another location"), total),
+    h("div", { class: "muted small" }, "Scan a shelf label to fill in the last location."));
+  el.ready = api("api/depots").then(({ depots }) => {
+    shelves = depots.map(d => ({ depot: d.name, shelves: d.shelves }));
+    addRow(stock.shelf ? stock.shelf.id : null, 1);
+  });
+  el.takeShelf = id => { const r = rows[rows.length - 1]; if (r) r.sel.value = String(id); };
+  el.value = () => rows.map(r => ({ shelf_id: r.sel.value ? +r.sel.value : null, count: r.qty.value() }));
+  return el;
+}
+
+async function putAway(w, split) {
+  // One POST per location; then say where it all went.
+  const parts = split.value().filter(p => p.count > 0);
+  let out = null;
+  for (const p of parts) out = await api("api/bottles", { method: "POST", body: { wine_id: w.id, shelf_id: p.shelf_id, count: p.count } });
+  const n = parts.reduce((a, p) => a + p.count, 0);
+  toast(`Added ${n} ${units(w, n)} of ${wineTitle(w)}${parts.length > 1 ? ` across ${parts.length} locations` : ""}`);
+  return out;
+}
+
+function shelfScanInto(split) {
+  onScan(async code => {
+    const r = await api("api/scan?code=" + encodeURIComponent(code)).catch(() => null);
+    if (r && r.type === "shelf") { split.takeShelf(r.shelf.id); toast(r.where); }
+    else handleScan(code);
+  });
+}
+
 function addBottlesFlow(w) {
-  const qty = stepper(1);
-  stockResult(wineCard(w, h("div", { class: "stack", style: "margin-top:14px" },
-    h("label", {}, `How many ${units(w, 2)} are you adding?`), qty,
-    h("button", { class: "primary wide", onclick: () => pickShelfThen("Where are they going?", async (shelf, cancelled) => {
-      if (cancelled) return;
-      try {
-        const out = await api("api/bottles", { method: "POST", body: { wine_id: w.id, shelf_id: shelf ? shelf.id : null, count: qty.value() } });
-        toast(`Added ${qty.value()} × ${wineTitle(w)} → ${shelf.where}`);
-        stock.shelf = shelf; viewStock(); stockResult(wineCard(out));
-      } catch (e) { toast(e.message, true); }
-    }) }, "Choose the shelf"))));
+  const split = splitPicker(w, `How many ${units(w, 2)}, and where?`);
+  stockResult(wineCard(w, h("div", { class: "stack", style: "margin-top:14px" }, split,
+    h("button", { class: "primary wide", onclick: async e => {
+      e.target.disabled = true;
+      try { const out = await putAway(w, split); viewStock(); stockResult(wineCard(out)); }
+      catch (err) { toast(err.message, true); e.target.disabled = false; }
+    } }, "Add to stock"))));
+  shelfScanInto(split);
 }
 
 function takeOutFlow(w) {
@@ -622,18 +677,14 @@ function itemForm(w, labelImage, opts = {}) {
       .catch(() => { enrichNote.textContent = "Claude couldn't add details this time; you can type them in."; });
   }
 
-  const qty = stepper(1);
-  const qtyLabel = h("label", {});
-  const setQtyLabel = () => { qtyLabel.textContent = `How many ${KINDS[fields.kind()].many} are you adding?`; };
-  setQtyLabel();
-  fields.addEventListener("change", setQtyLabel);
+  const split = splitPicker({ category: w.category }, `How many ${KINDS[w.category || "wine"].many}, and where?`);
   let saveBtn;
   stockResult(h("div", { class: "card stack" },
     h("h2", {}, "Check the details"), conf,
     img, picNote, picButtons,
     enrichNote,
     fields,
-    qtyLabel, qty,
+    split,
     saveBtn = h("button", { class: "primary wide", onclick: async () => {
       if (saveBtn.disabled) return;
       const data = Object.assign(fields.read(), { label_image: picture || "" });
@@ -641,7 +692,7 @@ function itemForm(w, labelImage, opts = {}) {
       if (!data.producer && !data.name) { toast(`Add at least the ${K.producer.toLowerCase()} or the ${K.name.toLowerCase()}`, true); return; }
       if ((data.category === "mixer" || data.category === "spirit") && !data.style) { toast("Add the style. Cocktails need it.", true); return; }
       saveBtn.disabled = true; saveBtn.textContent = "Saving…";
-      const reset = () => { saveBtn.disabled = false; saveBtn.textContent = "Save and choose where it goes"; };
+      const reset = () => { saveBtn.disabled = false; saveBtn.textContent = "Save and add to stock"; };
       let item = saved;
       if (!item && data.barcode) {
         // Already saved (an earlier try, or another device)? Add to that rather than making a second one.
@@ -652,19 +703,14 @@ function itemForm(w, labelImage, opts = {}) {
         try { item = await api("api/wines", { method: "POST", body: data }); saved = item; }
         catch (e) { toast(e.message, true); reset(); return; }
       }
-      const n = qty.value();
-      const place = async shelf => {
-        try {
-          const out = await api("api/bottles", { method: "POST", body: { wine_id: item.id, shelf_id: shelf ? shelf.id : null, count: n } });
-          toast(`Saved ${wineTitle(item)}: ${n} ${n === 1 ? K.one : K.many}${shelf ? " → " + shelf.where : ""}`);
-          viewStock();
-          stockResult(wineCard(out));
-        } catch (e) { toast(e.message, true); }
-      };
-      reset();
-      if (stock.shelf) place(stock.shelf);
-      else pickShelfThen("Where are they going?", (shelf, cancelled) => place(cancelled ? null : shelf));
-    } }, "Save and choose where it goes")));
+      try {
+        const out = await putAway(item, split);
+        reset();
+        viewStock();
+        stockResult(wineCard(out));
+      } catch (e) { toast(e.message, true); reset(); }
+    } }, "Save and add to stock")));
+  shelfScanInto(split);
 }
 const wineForm = itemForm;
 
@@ -1009,7 +1055,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.13";
+const APP_VERSION = "0.1.14";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

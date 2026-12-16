@@ -168,3 +168,5 @@ body:has(.gm-basket) #app-version { display: none; }
   header.top.svc .brand, header.top.svc .spacer { display: none; }
   header.top.svc button { flex: 1; padding: 0 6px; }
 }
+.split-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; }
+@media (max-width: 520px) { .split-row { grid-template-columns: 1fr auto; } .split-row select { grid-column: 1 / -1; } }
