@@ -128,6 +128,14 @@ CREATE TABLE IF NOT EXISTS pars (
     PRIMARY KEY (wine_id, depot_id)
 );
 
+-- A bar session: from opening the bar to closing it. journal is written on closing.
+CREATE TABLE IF NOT EXISTS bar_sessions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    opened_at  REAL NOT NULL,
+    closed_at  REAL,
+    journal    TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS taps (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
@@ -190,7 +198,11 @@ MIGRATIONS = [
     ("taps", "kind", "TEXT NOT NULL DEFAULT 'draught'"),     # draught (PerfectDraft) or slushy (Ninja SLUSHi)
     ("taps", "label", "TEXT NOT NULL DEFAULT ''"),           # slushy: what's in it, e.g. Frozen Margarita
     ("taps", "notes", "TEXT NOT NULL DEFAULT ''"),           # slushy: a line for the guest menu
-    ("taps", "cocktail_id", "INTEGER"),                      # slushy: made from this cocktail's recipe       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
+    ("taps", "cocktail_id", "INTEGER"),                      # slushy: made from this cocktail's recipe
+    ("orders", "session_id", "INTEGER"),                     # the bar session it belongs to
+    ("displays", "ip", "TEXT NOT NULL DEFAULT ''"),          # a guest phone's address on the Stagger Inn Wi-Fi
+    ("bottles", "opened_at", "REAL"),                        # when the first pour came out of it
+    ("bottles", "last_poured_at", "REAL"),       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
 ]
 
 CATEGORIES = ["wine", "beer", "cider", "keg", "spirit", "mixer", "soft"]
@@ -267,6 +279,11 @@ def init() -> None:
         # The bar's draught machine is a PerfectDraft: 6-litre kegs only.
         c.execute("UPDATE taps SET name='PerfectDraft' WHERE name='Tap'")
         c.execute("UPDATE wines SET barcode=NULL WHERE trim(barcode)=''")
+        # The bar is open but no session is running (first start after the upgrade): start one now.
+        bo = c.execute("SELECT value FROM settings WHERE key='bar_open'").fetchone()
+        if (bo is None or bo[0] == "1") \
+                and not c.execute("SELECT 1 FROM bar_sessions WHERE closed_at IS NULL").fetchone():
+            c.execute("INSERT INTO bar_sessions(opened_at) VALUES (?)", (time.time(),))
         if not c.execute("SELECT 1 FROM taps WHERE kind='slushy'").fetchone():
             c.execute("INSERT INTO taps(name, keg_ml, kind) VALUES ('Ninja SLUSHi', ?, 'slushy')", (SLUSHY_ML,))
         c.execute("UPDATE taps SET code = printf('VFC-T%04d', id) WHERE code = ''")   # blank barcodes collided

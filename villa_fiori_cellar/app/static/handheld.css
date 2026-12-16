@@ -194,3 +194,15 @@ body.hh-body #app-version { bottom: 70px; left: auto; right: 10px; }
 .hh-sheet h3 { text-transform: none; letter-spacing: -0.01em; color: var(--label); font-size: 20px; font-weight: 700; margin: 0; }
 .hh button.hh-row { display: flex; }
 body.hh-body #app-version { bottom: 1px; right: 6px; font-size: 9px; z-index: 6; opacity: .35; }
+
+/* Orders: Queue · Guests · Tonight */
+.hh-segc { display: flex; padding: 3px; border-radius: 12px; background: var(--fill); margin: 2px 0 6px; }
+.hh-segc button { flex: 1; height: 36px; border-radius: 9px; border: none; background: none; color: var(--label2); font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.hh-segc button.on { background: #636366; color: #fff; }
+.hh-segc .n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #ff453a; color: #fff; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; }
+.hh-list { display: flex; flex-direction: column; border-top: 0.5px solid rgba(84,84,88,.6); }
+.hh-li { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 0.5px solid rgba(84,84,88,.35); }
+.hh-li .t { font-size: 15px; font-weight: 600; }
+.hh-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+.hh-stats div { display: flex; flex-direction: column; align-items: center; font-size: 12px; color: var(--label2); }
+.hh-stats b { font-size: 26px; color: #fff; font-weight: 700; }

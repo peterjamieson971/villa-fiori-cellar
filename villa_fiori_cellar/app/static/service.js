@@ -34,13 +34,84 @@
   let seen = new Set(JSON.parse(sessionStorage.getItem("cellar_seen_orders") || "[]"));
   let openRecipe = new Set();
 
+  let ordersTab = "queue";
   async function viewOrders() {
     C.page("Orders");
     const main = document.querySelector("main");
-    const list = h("div", { class: "list" }, h("div", { class: "spinner" }));
-    main.append(list);
+    const seg = h("div", { class: "row", style: "gap:8px;margin-bottom:12px" },
+      [["queue", "Queue"], ["guests", "Guests"], ["tonight", "Tonight"], ["history", "Past sessions"]].map(([k, l]) =>
+        h("button", { class: "small" + (ordersTab === k ? " primary" : ""), onclick: () => { ordersTab = k; viewOrders(); } }, l)));
+    main.append(seg);
     C.onScan(code => { location.hash = "#/stock"; C.viewStock(); setTimeout(() => C.handleScan(code), 50); });
-    await drawOrders(list);
+    const box = h("div", { class: ordersTab === "queue" ? "list" : "stack" }, h("div", { class: "spinner" }));
+    main.append(box);
+    if (ordersTab === "guests") return drawGuests(box);
+    if (ordersTab === "tonight") return drawTonight(box);
+    if (ordersTab === "history") return drawHistory(box);
+    await drawOrders(box);
+  }
+
+  const clock = t => new Date(t * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const sessionName = s => new Date(s.opened_at * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })
+    + `, ${clock(s.opened_at)}` + (s.closed_at ? `–${clock(s.closed_at)}` : " onwards");
+
+  async function drawGuests(box) {
+    let G;
+    try { G = await api("api/guests"); } catch (e) { toast(e.message, true); return; }
+    box.innerHTML = "";
+    box.append(h("div", { class: "muted" }, `${G.online} on the Stagger Inn Wi-Fi with the menu open now · ${G.drinks} drinks ${G.session.open ? "this session" : "today"}`));
+    if (!G.guests.length) { box.append(h("div", { class: "card muted" }, "No guests yet. They appear when they open the menu on their phone, or have a drink.")); return; }
+    G.guests.forEach(g => box.append(h("div", { class: "card stack" },
+      h("div", { class: "row between" },
+        h("div", {}, h("div", { style: "font-size:20px;font-weight:700" }, (g.kind === "phone" ? "📱 " : "🍺 ") + (g.named ? g.name : "Someone (no name yet)")),
+          h("div", { class: "muted small" }, [g.kind === "phone" ? `${g.device} on Stagger Inn` + (g.ip ? ` (${g.ip})` : "") : "At the bar · " + g.device,
+            g.since ? "since " + clock(g.since) : "", g.waiting ? `${g.waiting} waiting` : ""].filter(Boolean).join(" · "))),
+        h("div", { style: "text-align:right" }, h("div", { style: "font-size:22px;font-weight:700" }, `${g.drinks}`), h("div", { class: "muted small" }, "drinks"),
+          g.online === true ? h("span", { class: "pill sparkling" }, "Here now") : g.kind === "phone" ? h("span", { class: "pill" }, "Seen " + ago(g.last_seen)) : null)),
+      g.lines.length ? h("div", { class: "list" }, g.lines.slice().reverse().map(l => h("div", { class: "item" },
+        h("div", { class: "grow" }, h("div", { class: "title" }, `${l.qty} × ${l.name}`), h("div", { class: "sub" }, `${l.serve} · ${l.via}`)),
+        h("span", { class: "muted small" }, clock(l.at))))) : h("div", { class: "muted small" }, "Nothing ordered yet."))));
+  }
+
+  function journalCard(j) {
+    const t = j.totals;
+    return h("div", { class: "stack" },
+      h("div", { class: "card" }, h("div", { class: "muted small" }, j.session.open ? `Open since ${clock(j.session.opened_at)}` : sessionName(j.session)),
+        h("div", { class: "row", style: "gap:22px;margin-top:8px" }, [["drinks", t.drinks], ["guests", t.guests], ["orders", t.orders], ["poured on the handheld", t.handheld]].map(([l, n]) =>
+          h("div", {}, h("div", { style: "font-size:28px;font-weight:700" }, String(n)), h("div", { class: "muted small" }, l))))),
+      j.reorder.length ? h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, j.session.open ? "To buy (so far)" : "Reorder list"),
+        h("div", { class: "list" }, j.reorder.map(b => h("div", { class: "item" }, h("div", { class: "grow" },
+          h("div", { class: "title" }, (b.qty ? b.qty + " × " : "") + b.title), h("div", { class: "sub" }, b.why)))))) : null,
+      j.drinks.length ? h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "What was drunk"),
+        h("div", { class: "list" }, j.drinks.map(d => h("div", { class: "item" }, h("div", { class: "grow" }, h("div", { class: "title" }, d.name), h("div", { class: "sub" }, d.serve)),
+          h("b", {}, String(d.qty)))))) : h("div", { class: "card muted" }, "Nothing poured yet."),
+      j.guests.length ? h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Who had what"),
+        h("div", { class: "list" }, j.guests.map(g => h("div", { class: "item" }, h("div", { class: "grow" }, h("div", { class: "title" }, g.name),
+          h("div", { class: "sub" }, g.lines.map(l => `${l.qty} × ${l.name}`).join(", ") + " · " + g.via.join(", "))), h("b", {}, String(g.drinks)))))) : null,
+      j.finished.length || j.opened.length ? h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Bottles"),
+        h("div", { class: "list" }, [...j.finished.map(b => [b, "finished"]), ...j.opened.map(b => [b, "opened"])].map(([b, w]) =>
+          h("div", { class: "item" }, h("div", { class: "grow" }, h("div", { class: "title" }, b.title), h("div", { class: "sub" }, `${b.qty} ${w}`)))))) : null);
+  }
+
+  async function drawTonight(box) {
+    let data;
+    try { data = await api("api/sessions"); } catch (e) { toast(e.message, true); return; }
+    box.innerHTML = "";
+    box.append(data.current ? journalCard(data.current)
+      : h("div", { class: "card muted" }, "The bar's closed. Opening it starts a new session; closing it saves the journal under Past sessions."));
+  }
+
+  async function drawHistory(box) {
+    let data;
+    try { data = await api("api/sessions"); } catch (e) { toast(e.message, true); return; }
+    box.innerHTML = "";
+    const past = data.sessions.filter(s => s.closed_at);
+    if (!past.length) { box.append(h("div", { class: "card muted" }, "No sessions closed yet.")); return; }
+    const detail = h("div");
+    box.append(h("div", { class: "list" }, past.map(s => h("button", { class: "item", style: "width:100%;text-align:left", onclick: async () => {
+      detail.innerHTML = ""; detail.append(journalCard(await api("api/sessions/" + s.id))); detail.scrollIntoView({ behavior: "smooth" });
+    } }, h("div", { class: "grow" }, h("div", { class: "title" }, sessionName(s)),
+      h("div", { class: "sub" }, `${s.totals.drinks} drinks · ${s.totals.guests} guests` + (s.reorder ? ` · ${s.reorder} to buy` : ""))), "›"))), detail);
   }
 
   async function drawOrders(list) {
@@ -83,7 +154,7 @@
     return h("div", { class: "card" },
       h("div", { class: "row between" },
         h("div", {}, h("div", { style: "font-size:21px;font-weight:700" }, (o.phone ? "📱 " : "") + (o.guest || "Guest")),
-          h("div", { class: "muted small" }, `#${o.id} · ${ago(o.created_at)}`)),
+          h("div", { class: "muted small" }, `${o.via ? o.via + " · " : ""}#${o.id} · ${ago(o.created_at)}`)),
         h("span", { class: statusPill[1] }, statusPill[0])),
       o.note ? h("div", { class: "small", style: "margin-top:6px" }, "Note: " + o.note) : null,
       h("div", { style: "margin-top:8px" }, lines),
@@ -233,8 +304,9 @@
   C.viewBar = viewBar;
   C.serviceEvent = function (msg) {
     if (msg.type === "orders" && (document.querySelector("main") || {}).dataset && document.querySelector("main").dataset.view === "Orders") {
-      const list = document.querySelector("main .list");
-      if (list) drawOrders(list); else viewOrders();
+      const list = ordersTab === "queue" ? document.querySelector("main > .list") : null;
+      if (list) drawOrders(list);
+      else if (ordersTab === "queue" || ordersTab === "guests" || ordersTab === "tonight") viewOrders();
     } else if (msg.type === "orders") {
       // Not on the Orders screen: still chime, and show a nudge.
       api("api/orders").then(r => {

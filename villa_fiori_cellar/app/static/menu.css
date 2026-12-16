@@ -107,6 +107,11 @@ html:has(.sg) { background: #120c08; color-scheme: dark; }
 .sg-open .k { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sub); }
 .sg-open .t { font-size: 16px; font-weight: 600; line-height: 1.2; margin-top: 2px; }
 .sg-open .l { font-size: 13px; color: var(--sub); }
+.sg-special { width: 200px; }
+.sg-special .sg-tile.big { width: 100%; height: 108px; border-radius: 16px; display: flex; align-items: center; justify-content: center; }
+.sg-special .sg-tile.big svg { width: 54px; height: 54px; }
+.sg-special .k.frozen { color: #9fd8ff; }
+.sg-special .l { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
 
 .sg-chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -20px; padding: 0 20px; scrollbar-width: none; position: sticky; top: 0; z-index: 3; }
 .sg-chips::-webkit-scrollbar { display: none; }

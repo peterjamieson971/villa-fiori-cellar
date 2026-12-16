@@ -447,5 +447,45 @@ r = c.patch(f"api/taps/{sl['id']}", headers=D2, json={"empty": True}).json()
 check(r["item"] is None and not [t for t in c.get("api/menu", headers=D).json()["taps"] if t["kind"] == "slushy"], "empty machine leaves the menu")
 check(c.post("api/pour", headers=D2, json={"code": "VFC-T0002"}).status_code == 409, "can't pour from an empty slushy machine")
 
+# ---- Bar sessions: open → orders and pours belong to it → close writes the journal and reorder list
+c.post("api/service/bar", headers=D2, json={"open": False})
+c.post("api/service/bar", headers=D2, json={"open": True})
+ss = c.get("api/sessions", headers=D2).json()
+check(ss["current"] and ss["current"]["totals"]["drinks"] == 0, "opening the bar starts a fresh session")
+hk2 = G.post("api/phone/hello").json()["key"]
+P2 = {"X-Display-Key": hk2}
+G.post("api/phone/name", headers=P2, json={"name": "Fiona"})
+c.post("api/bottles", headers=A, json={"wine_id": cid["id"], "count": 2})
+o = G.post("api/orders", headers=P2, json={"guest": "Fiona", "lines": [{"kind": "item", "ref_id": cid["id"], "qty": 1}]}).json()
+c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": cid["id"], "guest": "Fiona"})
+c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": cid["id"], "guest": "Me"})
+gl = c.get("api/guests", headers=D2).json()
+fi = [g for g in gl["guests"] if g["name"] == "Fiona"]
+check(len(fi) == 1 and fi[0]["kind"] == "phone" and fi[0]["drinks"] == 2, f"Fiona's phone and her poured drink are one guest: {fi}")
+check(sorted({l["via"] for l in fi[0]["lines"]}) == ["Handheld", "Phone"], "each drink says where it came from")
+check(any(g["name"] == "Me" and g["device"] == "Handheld" for g in gl["guests"]), "a handheld pour is logged as Handheld")
+check(c.get("api/guests", headers=D).status_code == 403, "guest screens can't see the guest list")
+q = c.get("api/orders", headers=D2).json()["orders"]
+check(any(x["via"] == "Phone" for x in q), "orders say where they came from")
+cur = c.get("api/sessions", headers=D2).json()["current"]
+check(cur["totals"]["drinks"] == 3 and cur["totals"]["handheld"] == 2 and cur["totals"]["guests"] == 2, f"session totals: {cur['totals']}")
+left = c.get(f"api/wines/{cid['id']}", headers=A).json()["in_stock"]
+c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": cid["id"], "guest": "Me", "qty": left})
+r = c.post("api/service/bar", headers=D2, json={"open": False}).json()
+j = r["journal"]
+check(j and j["totals"]["drinks"] == 3 + left and j["drinks"][0]["name"].startswith("Thatchers"), "closing writes the journal")
+check(any(b["title"].startswith("Thatchers") and b["why"] == "Ran out tonight" for b in j["reorder"]), f"ran-out cider on the reorder list: {j['reorder']}")
+hist = c.get("api/sessions", headers=D2).json()
+check(hist["current"] is None and hist["sessions"][0]["closed_at"], "session closed and listed")
+check(c.get(f"api/sessions/{hist['sessions'][0]['id']}", headers=A).json()["totals"]["drinks"] == 3 + left, "journal kept")
+c.post("api/service/bar", headers=D2, json={"open": True})
+
+# ---- What's open: bottles with how long they've been open
+c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": gin["id"], "serve": "single", "guest": "Me"})
+op = c.get("api/levels/open", headers=D2).json()
+gb = [b for b in op["bottles"] if b["wine_id"] == gin["id"]]
+check(gb and gb[0]["opened_at"] and gb[0]["servings_left"] > 0 and gb[0]["serving"] == "single", f"open gin with singles left: {gb[:1]}")
+check(any(m["kind"] == "draught" for m in op["machines"]) and any(m["kind"] == "slushy" for m in op["machines"]), "both machines listed")
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

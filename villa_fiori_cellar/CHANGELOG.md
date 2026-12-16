@@ -90,3 +90,9 @@
 - The Ninja SLUSHi slushy machine works like the PerfectDraft: its own standing label (VFC-T0002) to scan to serve or pour, a card on the handheld and kitchen Bar screens showing what's in it and glasses left, New batch and It's empty.
 - A batch can be a cocktail from the menu (its spirits come off stock, scaled up to the batch) or anything you name, with a line for the menu. Glasses are 260 ml; Peter's phone gets a heads-up at two glasses left.
 - Slushies appear on the guest menu under Slushies, tagged Frozen, and on the draught banner ("Also tonight: … slushy").
+
+## 0.1.22
+- Bar sessions: opening the bar starts a session, and every order and handheld pour belongs to it. Closing the bar saves a journal (what was drunk, who had what, bottles opened and finished) and a reorder list (below your levels, ran out tonight, PerfectDraft low with no spare keg), and sends Peter a summary.
+- Orders (handheld and kitchen) now has Queue, Guests and Tonight (plus Past sessions on the kitchen screen). Guests lists phones with the Guest Door app open (here now, or when last seen) and everyone who's had a drink, with what they've had and where it came from: Phone, Bar iPad or Handheld.
+- Levels starts with Open now: the PerfectDraft and slushy machine, then every open bottle with servings left, how long it's been open, when it was last poured, where it is, and a nudge when wine's been open a while, fizz may have gone flat, or it's nearly empty.
+- Guest menu: a Specials row under the draught banner with the slushy and the house-special cocktails.

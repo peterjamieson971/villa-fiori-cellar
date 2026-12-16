@@ -4,7 +4,7 @@
 "use strict";
 (function () {
   const Cel = window.Cellar;
-  const S = { tab: "orders", orders: [], seen: null, open: new Set(), scan: null, wiz: null, barOpen: true, who: "Me" };
+  const S = { tab: "orders", orders: [], seen: null, open: new Set(), scan: null, wiz: null, barOpen: true, who: "Me", ov: "queue", gOpen: new Set() };
   let root, main, nav;
 
   /* ---------------------------------------------------------------- bits */
@@ -19,6 +19,7 @@
     move: '<path d="M4 12h14M13 7l5 5-5 5"/>', pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
     back: '<path d="M15 5l-7 7 7 7"/>', check: '<path d="M5 12l5 5 9-10"/>', phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/>',
     bag: '<path d="M5 7h14l-1.5 11a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/>',
+    chev: '<path d="M9 5l7 7-7 7"/>',
     spark: '<path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   };
   function ic(name, size = 24, color = "currentColor", w = 2) {
@@ -220,10 +221,21 @@
     if (nav) drawNav();
   }
 
+  // Orders has three views: the queue to make, the guests here tonight, and tonight's session so far.
+  function ordersSeg() {
+    const seg = h("div", { class: "hh-segc" });
+    [["queue", "Queue"], ["guests", "Guests"], ["tonight", "Tonight"]].forEach(([k, l]) => seg.append(
+      h("button", { class: S.ov === k ? "on" : "", onclick: () => { S.ov = k; show("orders"); } }, l,
+        k === "queue" && S.orders.length ? h("span", { class: "n" }, String(S.orders.length)) : null)));
+    return seg;
+  }
   async function viewOrders() {
+    if (S.ov === "guests") return viewGuests();
+    if (S.ov === "tonight") return viewTonight();
     const orders = S.orders;
     const drinks = orders.reduce((a, o) => a + o.lines.filter(l => !l.made).reduce((b, l) => b + (l.qty || 1), 0), 0);
     const out = head("Orders", barPill(), orders.length ? `${orders.length} order${orders.length > 1 ? "s" : ""} · ${drinks} drink${drinks === 1 ? "" : "s"} to make` : null);
+    out.push(ordersSeg());
     if (!orders.length) {
       out.push(h("div", { class: "hh-empty" }, ic("orders", 44, "rgba(235,235,245,0.3)", 1.6), h("b", {}, "No orders"),
         S.barOpen ? "New orders from the iPad and guests' phones arrive here with a chime." : "The bar is closed. Open it on the Bar tab."));
@@ -233,6 +245,101 @@
     if (orders.length > 1) out.push(h("div", { class: "hh-sec" }, "Also waiting"), orders.slice(1).map(o => orderCard(o, false)));
     out.push(h("div", { class: "hh-note", style: "margin-top:6px" }, "Scan a bottle or the PerfectDraft label to serve it."));
     return out;
+  }
+
+  const clock = t => new Date(t * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const since = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m} min` : m < 60 * 36 ? `${Math.floor(m / 60)} h ${m % 60 ? (m % 60) + " min" : ""}`.trim() : `${Math.round(m / 1440)} days`; };
+
+  async function viewGuests() {
+    const G = await api("api/guests");
+    const out = head("Orders", barPill(), `${G.online} here on the Wi-Fi now · ${G.drinks} drink${G.drinks === 1 ? "" : "s"} ${G.session.open ? "this session" : "today"}`);
+    out.push(ordersSeg());
+    if (!G.guests.length) {
+      out.push(h("div", { class: "hh-empty" }, ic("phone", 44, "rgba(235,235,245,0.3)", 1.6), h("b", {}, "No guests yet"),
+        "Guests show up here when they open the menu on their phone, or have a drink from the iPad or the handheld."));
+      return out;
+    }
+    G.guests.forEach(g => {
+      const openList = S.gOpen.has(g.key);
+      const lines = g.lines.slice().reverse();
+      const shown = openList ? lines : lines.slice(0, 3);
+      const status = g.online === true ? h("span", { class: "hh-pill green" }, h("span", { class: "hh-dot" }), "Here now")
+        : g.kind === "phone" ? h("span", { class: "hh-pill grey" }, "Seen " + ago(g.last_seen)) : null;
+      out.push(h("div", { class: "hh-card pad" },
+        h("div", { class: "hh-who" },
+          h("span", { class: "hh-avatar" }, g.kind === "phone" && !g.named ? ic("phone", 18, "#0a84ff") : g.name[0].toUpperCase()),
+          h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-size:19px;font-weight:700" }, g.named ? g.name : "Someone (no name yet)"),
+            h("div", { class: "hh-s" }, [g.kind === "phone" ? g.device + " on Stagger Inn" : "At the bar · " + g.device, g.waiting ? `${g.waiting} waiting` : ""].filter(Boolean).join(" · "))),
+          status),
+        h("div", { class: "row between", style: "margin-top:2px" },
+          h("span", { class: "hh-big", style: "font-size:24px;margin:0" }, `${g.drinks} drink${g.drinks === 1 ? "" : "s"}`),
+          g.since ? h("span", { class: "hh-s" }, "Since " + clock(g.since)) : null),
+        shown.length ? h("div", { class: "hh-list" }, shown.map(l => h("div", { class: "hh-li" },
+          h("span", { class: "t" }, `${l.qty > 1 ? l.qty + " × " : ""}${l.name}`),
+          h("span", { class: "hh-s" }, `${l.serve} · ${l.via} · ${clock(l.at)}`)))) : h("div", { class: "hh-s" }, "Nothing ordered yet."),
+        lines.length > 3 ? h("button", { class: "hh-btn small", style: "align-self:flex-start;background:none;color:#409cff;padding:0", onclick: () => {
+          openList ? S.gOpen.delete(g.key) : S.gOpen.add(g.key); show("orders"); } }, openList ? "Show less" : `Show all ${lines.length}`) : null));
+    });
+    out.push(h("div", { class: "hh-note" }, "Phones show here while the Guest Door app is open. Drinks poured on the handheld say Handheld."));
+    return out;
+  }
+
+  async function viewTonight() {
+    const data = await api("api/sessions");
+    const out = head("Orders", barPill());
+    out.push(ordersSeg());
+    if (data.current) out.push(journalView(data.current));
+    else out.push(h("div", { class: "hh-card pad" }, h("div", { style: "font-size:17px;font-weight:600" }, "The bar's closed"),
+      h("div", { class: "hh-s" }, "Opening the bar starts a new session. Closing it writes the journal below.")));
+    const past = data.sessions.filter(s => s.closed_at);
+    if (past.length) {
+      out.push(h("div", { class: "hh-sec" }, "Past sessions"), h("div", { class: "hh-card" }, past.map(s => h("button", { class: "hh-row", onclick: async () => {
+        const j = await api("api/sessions/" + s.id); sheet(sessionName(j.session), journalView(j, true));
+      } },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, sessionName(s)),
+          h("div", { class: "hh-s" }, `${s.totals.drinks} drinks · ${s.totals.guests} guests` + (s.reorder ? ` · ${s.reorder} to buy` : ""))),
+        ic("chev", 16, "rgba(235,235,245,0.4)", 2.4)))));
+    }
+    return out;
+  }
+  function sessionName(s) {
+    const d = new Date(s.opened_at * 1000);
+    const day = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
+    return `${day}, ${clock(s.opened_at)}` + (s.closed_at ? `–${clock(s.closed_at)}` : " onwards");
+  }
+  // One session: totals, what was drunk, who drank it, bottles opened and finished, and what to buy.
+  function journalView(j, inSheet) {
+    const t = j.totals;
+    const box = h("div", { style: "display:flex;flex-direction:column;gap:10px" });
+    box.append(h("div", { class: "hh-card pad" },
+      h("div", { class: "hh-s" }, j.session.open ? `Open since ${clock(j.session.opened_at)} · ${since(j.session.opened_at)}` : sessionName(j.session)),
+      h("div", { class: "hh-stats" },
+        h("div", {}, h("b", {}, String(t.drinks)), "drinks"), h("div", {}, h("b", {}, String(t.guests)), "guests"),
+        h("div", {}, h("b", {}, String(t.orders)), "orders"), h("div", {}, h("b", {}, String(t.handheld)), "poured"))));
+    if (j.reorder.length) box.append(h("div", { class: "hh-sec" }, j.session.open ? "To buy (so far)" : "Reorder list"),
+      h("div", { class: "hh-card" }, j.reorder.map(b => h("div", { class: "hh-row" },
+        h("span", { style: "width:34px;height:34px;border-radius:10px;background:rgba(255,69,58,0.18);display:flex;align-items:center;justify-content:center;flex:none" }, ic("bag", 18, "#ff453a", 2.2)),
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, (b.qty ? b.qty + " × " : "") + b.title), h("div", { class: "hh-s" }, b.why))))));
+    if (j.drinks.length) box.append(h("div", { class: "hh-sec" }, "What was drunk"),
+      h("div", { class: "hh-card" }, j.drinks.map(d => h("div", { class: "hh-row" },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, d.name), h("div", { class: "hh-s" }, d.serve)),
+        h("span", { class: "hh-n" }, String(d.qty))))));
+    if (j.guests.length) box.append(h("div", { class: "hh-sec" }, "Who had what"),
+      h("div", { class: "hh-card" }, j.guests.map(g => h("div", { class: "hh-row" },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, g.name), h("div", { class: "hh-s" }, summarise(g.lines) + " · " + g.via.join(", "))),
+        h("span", { class: "hh-n" }, String(g.drinks))))));
+    const bottles = [...j.finished.map(b => [b, "finished"]), ...j.opened.map(b => [b, "opened"])];
+    if (bottles.length) box.append(h("div", { class: "hh-sec" }, "Bottles"),
+      h("div", { class: "hh-card" }, bottles.map(([b, what]) => h("div", { class: "hh-row" },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, b.title), h("div", { class: "hh-s" }, `${b.qty} ${what}`))))));
+    if (!t.drinks) box.append(h("div", { class: "hh-note" }, "Nothing poured yet."));
+    if (inSheet) box.style.maxHeight = "70vh", box.style.overflowY = "auto";
+    return box;
+  }
+  function summarise(lines) {
+    const m = new Map();
+    lines.forEach(l => m.set(l.name, (m.get(l.name) || 0) + l.qty));
+    return [...m].map(([n, q]) => (q > 1 ? q + " × " : "") + n).join(", ");
   }
 
   function statusPill(s) {
@@ -247,7 +354,7 @@
       h("div", { class: "hh-who" },
         h("span", { class: "hh-avatar" }, o.phone ? ic("phone", 18, "#0a84ff") : who[0].toUpperCase()),
         h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-size:20px;font-weight:700" }, who),
-          h("div", { class: "hh-s" }, `${o.phone ? "From their phone · " : ""}#${o.id} · ${ago(o.created_at)}`)),
+          h("div", { class: "hh-s" }, `${o.via ? o.via + " · " : ""}#${o.id} · ${ago(o.created_at)}`)),
         statusPill(o.status)),
       o.note ? h("div", { class: "hh-s" }, "Note: " + o.note) : null,
       o.lines.map(l => lineRow(o, l)));
@@ -663,9 +770,10 @@
   /* ---------------------------------------------------------------- Levels */
 
   async function viewLevels() {
-    const L = await api("api/levels");
+    const [L, O] = await Promise.all([api("api/levels"), api("api/levels/open")]);
     const low = L.depots.reduce((a, d) => a + d.low, 0);
-    const out = head("Levels", null, `${low ? low + " below level" : "All at level"} · ${L.depots.length} depot${L.depots.length === 1 ? "" : "s"}`);
+    const out = head("Levels", null, `${O.summary.open} open · ${low ? low + " below level" : "all at level"}` + (O.summary.flags ? ` · ${O.summary.flags} to check` : ""));
+    out.push(openNow(O));
     if (L.moves.length || L.buys.length) {
       out.push(h("div", { class: "hh-sec" }, "Restock"), h("div", { class: "hh-card" },
         L.moves.map(m => h("div", { class: "hh-row" },
@@ -698,6 +806,34 @@
     return out;
   }
 
+  // What's open right now: the machines, then every opened bottle with how long it's been open.
+  function openNow(O) {
+    const out = [h("div", { class: "hh-sec" }, "Open now")];
+    const row = (title, sub, pct, flag, colour) => h("div", { class: "hh-row", style: "align-items:flex-start" },
+      h("div", { class: "grow" }, h("div", { class: "hh-t" }, title), h("div", { class: "hh-s" }, sub),
+        h("div", { class: "hh-bar" }, h("div", { style: `width:${pct}%;background:${colour}` })),
+        flag ? h("div", { class: "hh-s", style: "color:#ff9f0a;margin-top:4px" }, flag) : null),
+      h("span", { class: "hh-n" + (pct < 15 ? " low" : "") }, pct + "%"));
+    const ms = O.machines.map(m => m.empty
+      ? h("div", { class: "hh-row" }, h("div", { class: "grow" }, h("div", { class: "hh-t" }, m.name), h("div", { class: "hh-s" }, "Empty")))
+      : row(`${m.name}: ${m.title}`, [`${m.servings_left} ${m.servings_left === 1 ? m.serving : m.serving === "glass" ? "glasses" : m.serving + "s"} left`, m.since ? `on ${since(m.since)}` : ""].filter(Boolean).join(" · "),
+          m.pct, m.flag, m.kind === "slushy" ? "#5ac8fa" : "#ffd60a"));
+    out.push(h("div", { class: "hh-card" }, ms));
+    if (!O.bottles.length) { out.push(h("div", { class: "hh-note", style: "text-align:left" }, "No bottles open.")); return out; }
+    const groups = [["wine", "Wine"], ["spirit", "Spirits"], ["mixer", "Mixers"], ["soft", "Soft drinks"], ["beer", "Beer"], ["cider", "Cider"]];
+    groups.forEach(([cat, label]) => {
+      const bs = O.bottles.filter(b => b.category === cat);
+      if (!bs.length) return;
+      out.push(h("div", { class: "hh-h2", style: "font-size:17px" }, label));
+      out.push(h("div", { class: "hh-card" }, bs.map(b => row(b.title,
+        [b.servings_left != null ? `${b.servings_left} ${b.servings_left === 1 ? b.serving : b.serving === "glass" ? "glasses" : b.serving + "s"} left` : `${b.left_ml} ml left`,
+         b.opened_at ? "open " + since(b.opened_at) : "opened before tracking began",
+         b.last_poured_at ? "last poured " + ago(b.last_poured_at) : "", b.where].filter(Boolean).join(" · "),
+        b.pct, b.flag, b.pct < 15 ? "#ff453a" : "#30d158"))));
+    });
+    return out;
+  }
+
   /* ---------------------------------------------------------------- Bar */
 
   async function viewBar() {
@@ -709,7 +845,8 @@
       const want = !S.barOpen;
       if (!want && !(await ask("Close the bar? Guests can't order, and the Stagger Inn Wi-Fi loses internet.", "Close the bar", true))) return;
       try { const r = await api("api/service/bar", { method: "POST", body: { open: want } }); S.barOpen = r.bar_open;
-        feedback(true, r.bar_open ? "Bar open" : "Bar closed", r.bar_open ? "Guests can order" : "Ordering off"); show("bar"); }
+        feedback(true, r.bar_open ? "Bar open" : "Bar closed", r.bar_open ? "A new session has started" : "Tonight's journal is saved"); show("bar");
+        if (r.journal) sheet("Tonight at The Stagger Inn", journalView(r.journal, true)); }
       catch (e) { feedback(false, e.message); }
     } },
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-size:17px;font-weight:600" }, S.barOpen ? "Bar open" : "Bar closed"),

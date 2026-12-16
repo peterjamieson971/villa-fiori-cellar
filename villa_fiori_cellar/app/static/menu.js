@@ -158,6 +158,12 @@
         return;
       }
       body.append(hero());
+      // Specials: what's in the slushy machine, then the house-special cocktails.
+      const specials = state.items.filter(i => i.cat === "slushy").concat(state.items.filter(i => i.kind === "cocktail" && i.special));
+      if (specials.length) {
+        body.append(h("h2", { class: "sg-h2" }, "Specials " + when()),
+          h("div", { class: "sg-row" }, specials.map(specialCard)));
+      }
       const open = openWines();
       if (open.length) {
         body.append(h("h2", { class: "sg-h2" }, "Off the grape " + when()),
@@ -185,11 +191,10 @@
   }
 
   function hero() {
-    const tap = state.items.find(i => i.cat === "draught") || state.items.find(i => i.cat === "slushy");
+    const tap = state.items.find(i => i.cat === "draught");
     const box = h("div", { class: "sg-hero" }, h("img", { src: "static/bar.jpg", alt: "The bar at The Stagger Inn" }));
     if (tap) {
-      const frozen = tap.cat === "slushy";
-      const slushy = !frozen && state.items.find(i => i.cat === "slushy");
+      const frozen = false, slushy = null;
       box.append(h("div", { class: "txt" },
         h("div", { class: "grow" }, h("div", { class: "sg-kicker" }, (frozen ? "In the slushy machine " : "On draught ") + when()), h("h2", {}, tap.title),
           h("div", { class: "s" }, frozen ? (tap.description || "Frozen and ready") : (tap.style || tap.description || "Fresh from the PerfectDraft")),
@@ -200,6 +205,15 @@
         h("div", { class: "s" }, "Have a look and order from here."))));
     }
     return box;
+  }
+
+  function specialCard(it) {
+    const frozen = it.cat === "slushy";
+    return h("button", { class: "sg-open sg-special g-card", onclick: () => openItem(it) },
+      html(h("span", { class: "sg-tile big", style: `background:${grad(it)};color:#fff` }), glyph(frozen ? "slushy" : "cocktails", 3)),
+      h("div", {}, h("div", { class: "k" + (frozen ? " frozen" : "") }, frozen ? "Frozen · slushy machine" : "House special"),
+        h("div", { class: "t" }, it.title)),
+      h("div", { class: "l" }, frozen ? (it.description || "Frozen and ready") : (it.description || "")));
   }
 
   function openCard(it) {

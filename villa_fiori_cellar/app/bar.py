@@ -63,9 +63,10 @@ def pour(c, item_ids: list[int], ml: float) -> float:
         take = min(level, left)
         level -= take
         left -= take
+        now = time.time()
+        c.execute("UPDATE bottles SET opened_at=COALESCE(opened_at, ?), last_poured_at=? WHERE id=?", (now, now, b["id"]))
         if level <= 1:
-            c.execute("UPDATE bottles SET level_ml=0, status='consumed', removed_at=? WHERE id=?",
-                      (time.time(), b["id"]))
+            c.execute("UPDATE bottles SET level_ml=0, status='consumed', removed_at=? WHERE id=?", (now, b["id"]))
         else:
             c.execute("UPDATE bottles SET level_ml=? WHERE id=?", (level, b["id"]))
     return ml - left
@@ -420,7 +421,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 c.execute("UPDATE bottles SET level_ml=0, status='consumed', removed_at=? WHERE id=?",
                           (time.time(), b["id"]))
             else:
-                c.execute("UPDATE bottles SET level_ml=? WHERE id=?", (body.level_ml, b["id"]))
+                c.execute("UPDATE bottles SET level_ml=?, opened_at=COALESCE(opened_at, ?) WHERE id=?",
+                          (body.level_ml, time.time(), b["id"]))
         hub.push_all({"type": "menu"})
         from . import levels
         levels.check()
@@ -534,7 +536,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 item["where"] = f"{loc['depot']} · {loc['shelf']}" if loc else ""
             out_lines.append(item)
         src = db.row("SELECT phone FROM displays WHERE id=?", (o["display_id"],)) if o.get("display_id") else None
-        return {**o, "lines": out_lines, "phone": bool(src and src["phone"])}
+        from . import sessions
+        return {**o, "lines": out_lines, "phone": bool(src and src["phone"]), "via": sessions.via_of(o)}
 
     def _push_order(o_id: int) -> None:
         o = db.row("SELECT * FROM orders WHERE id=?", (o_id,))
@@ -559,9 +562,10 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         named = [(l, _line_name(l)) for l in body.lines]
         t = time.time()
         with db.tx() as c:
-            cur = c.execute("INSERT INTO orders(guest, note, status, display_id, created_at, updated_at) "
-                            "VALUES (?,?,?,?,?,?)",
-                            (body.guest.strip(), body.note.strip(), "new", d["id"] if d else None, t, t))
+            from . import sessions
+            cur = c.execute("INSERT INTO orders(guest, note, status, display_id, created_at, updated_at, session_id) "
+                            "VALUES (?,?,?,?,?,?,?)",
+                            (body.guest.strip(), body.note.strip(), "new", d["id"] if d else None, t, t, sessions.current_id()))
             oid = cur.lastrowid
             for l, name in named:
                 c.execute("INSERT INTO order_lines(order_id, kind, ref_id, name, serve, mixer_id, qty) "
@@ -726,8 +730,10 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             return {"poured": False, "reason": "choose", "kind": kind, "ref_id": ref, "title": name, "choices": choices}
         t0 = time.time()
         with db.tx() as c:
-            cur = c.execute("INSERT INTO orders(guest, note, status, display_id, created_at, updated_at, source) "
-                            "VALUES (?,?,?,?,?,?,?)", (body.guest.strip() or "Bar", "", "making", d["id"] if d else None, t0, t0, "bar"))
+            from . import sessions
+            cur = c.execute("INSERT INTO orders(guest, note, status, display_id, created_at, updated_at, source, session_id) "
+                            "VALUES (?,?,?,?,?,?,?,?)", (body.guest.strip() or "Bar", "", "making", d["id"] if d else None, t0, t0, "bar",
+                                                         sessions.current_id()))
             oid = cur.lastrowid
             lid = c.execute("INSERT INTO order_lines(order_id, kind, ref_id, name, serve, mixer_id, qty) VALUES (?,?,?,?,?,?,?)",
                             (oid, kind, ref, name, body.serve, body.mixer_id, body.qty)).lastrowid
@@ -752,11 +758,14 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         """Open or close the bar from the handheld (the admin's Settings does the same)."""
         require_service(request)
         from . import main as m
+        journal = None
         if body.open != m.bar_open():
             db.set_setting("bar_open", "1" if body.open else "0")
+            from . import sessions
+            journal = sessions.on_bar_change(body.open)
             await m.apply_all()
             await m.guest_wifi_follow_bar()
-        return {"bar_open": m.bar_open()}
+        return {"bar_open": m.bar_open(), "journal": journal}
 
     @app.post("/api/orders/{oid}/status")
     def order_status(request: Request, oid: int, body: StatusIn):

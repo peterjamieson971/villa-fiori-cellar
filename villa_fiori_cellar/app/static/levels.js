@@ -22,13 +22,47 @@
         } }, "Save")));
   }
 
+  // What's open now: the PerfectDraft and slushy machine, then every opened bottle, how long it's been open,
+  // when it was last poured, servings left, and anything worth checking.
+  function openCard(O) {
+    const since = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 60 ? `${m} min` : m < 2160 ? `${Math.floor(m / 60)} h` : `${Math.round(m / 1440)} days`; };
+    const bar = (pct, colour) => h("div", { style: "height:8px;border-radius:5px;background:#3a302d;margin-top:6px;overflow:hidden" },
+      h("div", { style: `height:100%;width:${pct}%;background:${colour}` }));
+    const rows = [];
+    O.machines.forEach(m => rows.push(h("div", { class: "item", style: "align-items:flex-start" },
+      h("div", { class: "grow" }, h("div", { class: "title" }, m.empty ? `${m.name}: empty` : `${m.name}: ${m.title}`),
+        m.empty ? null : [h("div", { class: "sub" }, `${m.servings_left} ${m.servings_left === 1 ? m.serving : m.serving === "glass" ? "glasses" : m.serving + "s"} left · on ${since(m.since)}`),
+          bar(m.pct, m.kind === "slushy" ? "#5ac8fa" : "var(--gold)"),
+          m.flag ? h("div", { class: "small", style: "color:var(--gold);margin-top:4px" }, "⚠️ " + m.flag) : null]),
+      m.empty ? null : h("b", {}, m.pct + "%"))));
+    const groups = [["wine", "🍷 Wine"], ["spirit", "🥃 Spirits"], ["mixer", "🧃 Mixers"], ["soft", "🥤 Soft drinks"], ["beer", "🍺 Beer"], ["cider", "🍏 Cider"]];
+    groups.forEach(([cat, label]) => {
+      const bs = O.bottles.filter(b => b.category === cat);
+      if (!bs.length) return;
+      rows.push(h("div", { class: "muted small", style: "margin-top:10px;font-weight:700" }, `${label} · ${bs.length} open`));
+      bs.forEach(b => rows.push(h("div", { class: "item", style: "align-items:flex-start" },
+        h("div", { class: "grow" }, h("div", { class: "title" }, b.title),
+          h("div", { class: "sub" }, [b.servings_left != null ? `${b.servings_left} ${b.servings_left === 1 ? b.serving : b.serving === "glass" ? "glasses" : b.serving + "s"} left (${b.left_ml} ml)` : `${b.left_ml} ml left`,
+            b.opened_at ? `open ${since(b.opened_at)}` : "opened before tracking began",
+            b.last_poured_at ? `last poured ${since(b.last_poured_at)} ago` : "", b.where].filter(Boolean).join(" · ")),
+          bar(b.pct, b.pct < 15 ? "var(--red)" : "var(--green)"),
+          b.flag ? h("div", { class: "small", style: "color:var(--gold);margin-top:4px" }, "⚠️ " + b.flag) : null),
+        h("b", {}, b.pct + "%"))));
+    });
+    return h("div", { class: "card stack" },
+      h("div", { class: "row between" }, h("h3", { style: "margin:0" }, "Open now"),
+        h("span", { class: "muted small" }, `${O.summary.open} bottle${O.summary.open === 1 ? "" : "s"} open` + (O.summary.flags ? ` · ${O.summary.flags} to check` : ""))),
+      O.bottles.length || O.machines.length ? h("div", { class: "list" }, rows) : h("div", { class: "muted" }, "Nothing open."));
+  }
+
   async function viewLevels() {
     C.page("Levels");
     const main = document.querySelector("main");
     main.append(h("div", { class: "spinner" }));
-    let L;
-    try { L = await api("api/levels"); } catch (e) { toast(e.message, true); return; }
+    let L, O;
+    try { [L, O] = await Promise.all([api("api/levels"), api("api/levels/open")]); } catch (e) { toast(e.message, true); return; }
     main.innerHTML = "";
+    main.append(openCard(O));
 
     // Restock list
     if (L.moves.length || L.buys.length) {

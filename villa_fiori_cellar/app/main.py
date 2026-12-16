@@ -627,6 +627,7 @@ async def settings_patch(body: SettingsPatch):
         db.set_setting("level_alerts", "1" if body.level_alerts else "0")
     if body.bar_open is not None and body.bar_open != bar_open():
         db.set_setting("bar_open", "1" if body.bar_open else "0")
+        sessions.on_bar_change(body.bar_open)
         await apply_all()
         await guest_wifi_follow_bar()
     return settings_out()
@@ -1317,3 +1318,5 @@ bar.register(app, require_display_or_admin=require_display_or_admin, require_adm
 from . import levels  # noqa: E402
 levels.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role)
 phone.register(app, static_dir=STATIC, opts=OPTS, hub=hub)
+from . import sessions  # noqa: E402
+sessions.register(app, require_display_or_admin=require_display_or_admin, effective_role=effective_role, hub=hub)

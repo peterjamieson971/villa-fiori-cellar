@@ -100,7 +100,8 @@ def register(app: FastAPI, *, static_dir, opts, hub) -> None:
             d = db.row("SELECT * FROM displays WHERE key=? AND phone=1", (key,))
             if d:
                 with db.tx() as c:
-                    c.execute("UPDATE displays SET last_seen=? WHERE id=?", (time.time(), d["id"]))
+                    c.execute("UPDATE displays SET last_seen=?, ip=? WHERE id=?",
+                              (time.time(), request.client.host if request.client else "", d["id"]))
                 return {"key": key, "name": "" if d["name"] == "Phone" else d["name"]}
         ip = request.client.host if request.client else "?"
         q = _hellos[ip]
@@ -114,9 +115,9 @@ def register(app: FastAPI, *, static_dir, opts, hub) -> None:
         with db.tx() as c:
             c.execute("DELETE FROM displays WHERE phone=1 AND COALESCE(last_seen, created_at) < ?", (now - PHONE_TTL,))
             c.execute("INSERT INTO displays(key, pair_code, name, kind, role, home_role, claimed, last_seen, user_agent, "
-                      "created_at, phone) VALUES (?,?,?,?,?,?,?,?,?,?,1)",
+                      "created_at, phone, ip) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)",
                       (key, "", "Phone", "browser", "bar_guest", "bar_guest", 1, now,
-                       (request.headers.get("user-agent") or "")[:200], now))
+                       (request.headers.get("user-agent") or "")[:200], now, ip))
         return {"key": key, "name": ""}
 
     @app.get("/api/qr/wifi.svg")
