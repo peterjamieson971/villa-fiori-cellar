@@ -384,8 +384,8 @@ async function liveScan(title = "Point the camera at a barcode") {
     stream = await navigator.mediaDevices.getUserMedia({ audio: false,
       video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
   } catch (e) {
-    toast(e.name === "NotAllowedError" ? "The camera is blocked for this page. Allow it in the browser's site settings." : "Couldn't start the camera.", true);
-    return null;
+    toast(e.name === "NotAllowedError" ? "Live camera not allowed here, so take a photo instead (Fully: turn on Enable Webcam Access)." : "Couldn't start the live camera, so take a photo instead.", true);
+    return undefined;   // tells the button to fall back to a photo
   }
   const video = h("video", { playsinline: true, muted: true, autoplay: true, class: "live-video" });
   video.srcObject = stream;
@@ -460,7 +460,8 @@ function cameraButton(label = "Scan with the camera") {
       const handler = scanHandler;
       const code = await liveScan();
       if (code && handler) handler(code);
-      return;
+      if (code !== undefined) return;
+      // The live camera was refused: carry on with a photo instead.
     }
     file.value = ""; file.click();
   } });
@@ -1323,7 +1324,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.31";
+const APP_VERSION = "0.1.32";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

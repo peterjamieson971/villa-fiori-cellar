@@ -126,3 +126,6 @@
 
 ## 0.1.31
 - Live camera scanning: where the page is allowed the camera (https, or the Chrome flag for this address), Scan with the camera opens a viewfinder that spots the barcode by itself, beeps and carries on. Torch button where the camera has one. Elsewhere it falls back to taking a photo.
+
+## 0.1.32
+- If the live camera is refused (for example Fully Kiosk without webcam access), Scan with the camera falls straight back to taking a photo.
