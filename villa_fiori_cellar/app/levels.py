@@ -130,7 +130,7 @@ def finished(days: int = 7) -> list[dict]:
         "w.size_ml, s.name AS shelf, d.name AS depot, "
         "(SELECT COUNT(*) FROM bottles b2 WHERE b2.wine_id=w.id AND b2.status='in' AND (b2.level_ml IS NULL OR b2.level_ml > 0)) AS left_in_stock "
         "FROM bottles b JOIN wines w ON w.id=b.wine_id LEFT JOIN shelves s ON s.id=b.shelf_id LEFT JOIN depots d ON d.id=s.depot_id "
-        "WHERE b.status='consumed' AND b.removed_at > ? AND b.opened_at IS NOT NULL AND w.category != 'keg' "
+        "WHERE b.status='consumed' AND b.removed_at > ? AND b.level_ml IS NOT NULL AND w.category != 'keg' "
         "ORDER BY b.removed_at DESC LIMIT 60", (since,))
     for r in rows:
         r["title"] = _title(r)
