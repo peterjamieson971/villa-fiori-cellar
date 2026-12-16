@@ -127,8 +127,9 @@ WINE_INSTRUCTIONS = (
     "Identify the wine in the attached photo of its label. Read the producer, wine name, "
     "vintage, region and anything else printed. Fill in grapes, typical tasting notes, food "
     "pairing and a drinking window from your knowledge of this wine, producer and vintage. "
-    "Use British English. Leave a field empty rather than guess wildly, and set confidence "
-    "to low if the label is unclear."
+    "Use British English. If something isn't on the label and you can't be reasonably sure "
+    "of it, return an empty string for that field: never write placeholders such as "
+    "'unknown' or 'not visible'. Confidence must be exactly one word: high, medium or low."
 )
 
 
@@ -148,7 +149,24 @@ async def identify_wine(media_content_id: str, ai_task_entity: str, barcode: str
         return_response=True, timeout=90,
     )
     data = (resp or {}).get("service_response", {}).get("data") or {}
-    return {k: ("" if v is None else str(v)) for k, v in data.items()}
+    out = {}
+    for k, v in data.items():
+        v = "" if v is None else str(v).strip()
+        if k != "confidence" and _is_placeholder(v):
+            v = ""
+        out[k] = v
+    conf = out.get("confidence", "").lower()
+    out["confidence"] = next((w for w in ("high", "medium", "low") if conf.startswith(w)), "medium" if conf else "")
+    return out
+
+
+_PLACEHOLDERS = ("unknown", "not visible", "not shown", "not stated", "n/a", "none", "unclear",
+                 "not specified", "not legible", "cannot", "can't")
+
+
+def _is_placeholder(v: str) -> bool:
+    low = v.lower()
+    return any(low.startswith(p) or f"({p}" in low for p in _PLACEHOLDERS)
 
 
 def _mock_wine() -> dict[str, str]:

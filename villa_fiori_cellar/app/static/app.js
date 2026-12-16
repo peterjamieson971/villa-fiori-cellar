@@ -389,15 +389,27 @@ function newWineFlow(barcodeValue) {
     const f = file.files[0];
     if (!f) return;
     status.innerHTML = "";
-    status.append(h("div", { class: "spinner" }), h("div", { class: "muted", style: "text-align:center" }, "Claude is reading the label…"));
+    const msg = h("div", { class: "muted", style: "text-align:center" }, "Sending the photo…");
+    const giveUp = h("button", { class: "wide ghost", style: "margin-top:8px",
+      onclick: () => { done = true; clearInterval(tick); wineForm({ barcode: barcodeValue }, ""); } }, "Fill it in by hand instead");
+    status.append(h("div", { class: "spinner" }), msg, giveUp);
+    let done = false;
+    const t0 = Date.now();
+    const tick = setInterval(() => {
+      const s = Math.round((Date.now() - t0) / 1000);
+      msg.textContent = s < 4 ? "Sending the photo…" : `Claude is reading the label… ${s} s`;
+      if (s >= 90) { clearInterval(tick); msg.textContent = "This is taking too long. Fill it in by hand, or try another photo."; }
+    }, 1000);
     try {
       const fd = new FormData();
       fd.append("image", await shrink(f), "label.jpg");
       fd.append("barcode_value", barcodeValue || "");
       const r = await api("api/label", { method: "POST", body: fd });
+      clearInterval(tick);
+      if (done) return;            // they chose to type it in meanwhile
       if (r.error) toast(r.error, true);
       wineForm(Object.assign({ barcode: barcodeValue }, r.fields || {}), r.label_image);
-    } catch (e) { status.innerHTML = ""; toast(e.message, true); }
+    } catch (e) { clearInterval(tick); if (!done) { status.innerHTML = ""; toast(e.message, true); } }
   });
 }
 

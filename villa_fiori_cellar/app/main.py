@@ -980,8 +980,11 @@ async def label_read(request: Request, image: UploadFile = File(...), barcode_va
     LABEL_DIR.mkdir(parents=True, exist_ok=True)
     (LABEL_DIR / name).write_bytes(data)
     media_id = f"media-source://media_source/local/cellar/labels/{name}"
+    t0 = time.time()
     try:
         fields = await ha.identify_wine(media_id, OPTS["ai_task_entity"], barcode_value.strip())
+        log.info("Label read in %.1f s: %s %s %s", time.time() - t0, fields.get("producer"),
+                 fields.get("name"), fields.get("vintage"))
     except Exception as e:  # noqa: BLE001
         log.warning("Label reading failed: %s", e)
         return {"label_image": name, "fields": {}, "error": "Claude couldn't read this label. Fill it in by hand."}
