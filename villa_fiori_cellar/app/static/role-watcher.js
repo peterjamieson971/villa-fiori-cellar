@@ -16,7 +16,8 @@
   if (!key || window.__cellarWatcher) return;
   window.__cellarWatcher = true;
 
-  const app = new URL(import.meta.url).origin;
+  // The folder this script came from: http://host:8765 directly, or https://home.apj.me/cellar through the proxy.
+  const app = new URL(".", import.meta.url).href.replace(/\/$/, "");
 
   function onDashboard(target) {
     // Same dashboard (first path segment) counts as "there", so people can use its tabs.

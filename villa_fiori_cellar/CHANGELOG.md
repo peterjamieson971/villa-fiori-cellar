@@ -143,3 +143,7 @@
 ## 0.1.35
 - Label crops are tighter: Claude is asked for a box that touches the label's edges, and the extra margin around it is mostly gone.
 - "Crop it myself": drag a box over the label on the full photo (move it, pull its corners or edges, or draw a new one). On the add form (admin and handheld) and "Crop" in an item's picture editor, as long as the original photo is still there.
+
+## 0.1.36
+- Screens are sent to Home Assistant dashboards on the https address (new option `display_ha_url`, default https://home.apj.me), so the kitchen tablet stays on https and the live camera keeps working after a restart. Before, a restart of the add-on sent the tablet back to the plain http address, where browsers don't allow live camera video.
+- role-watcher.js works when loaded through the https proxy (/cellar/role-watcher.js).

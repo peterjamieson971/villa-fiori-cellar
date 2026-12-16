@@ -65,6 +65,8 @@ def load_options() -> dict[str, Any]:
         "guest_closed_switch": str(opts.get("guest_closed_switch") or ""),
         "guest_menu_name": str(opts.get("guest_menu_name") or "").strip(),   # e.g. stagger.inn (local DNS)
         "printer_url": str(opts.get("printer_url") or "ipp://192.168.1.225:631/ipp/print").strip(),
+        # Where the screens open Home Assistant dashboards. https, so the tablet's live camera is allowed.
+        "display_ha_url": str(opts.get("display_ha_url") or "https://home.apj.me").rstrip("/"),
     }
 
 
@@ -289,7 +291,7 @@ def role_target(d: dict) -> dict:
     if r["kind"] == "dashboard":
         url = r["url"]
         if url.startswith("/"):
-            url = OPTS["ha_url"] + url
+            url = OPTS["display_ha_url"] + url
         sep = "&" if "?" in url else "?"
         return {"role": eff, "name": r["name"], "kind": "dashboard",
                 "url": f"{url}{sep}cellar_display={d['key']}", "launcher": launcher_url}
