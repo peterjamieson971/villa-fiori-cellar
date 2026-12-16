@@ -254,5 +254,15 @@ js = re.search(r'APP_VERSION = "([^"]+)"', (base / "villa_fiori_cellar/app/stati
 st = c.get("api/admin/status").json()
 check(st.get("version") == js == cfg, f"versions agree: server {st.get('version')}, screens {js}, add-on {cfg}")
 
+# Picture after adding: upload a photo and attach it
+import io
+from PIL import Image as _I
+buf = io.BytesIO(); _I.new("RGB", (300, 400), (200, 150, 40)).save(buf, "JPEG")
+up = c.post("api/pictures", headers=D2, files={"image": ("p.jpg", buf.getvalue(), "image/jpeg")})
+check(up.status_code == 200 and up.json()["image"].endswith(".jpg"), "photo uploaded")
+r = c.patch(f"api/wines/{n1.json()['id']}", headers=D2, json={"label_image": up.json()["image"]})
+check(r.status_code == 200 and c.get(f"api/labels/{up.json()['image']}", headers=A).status_code == 200, "picture attached after adding")
+check(c.post("api/pictures", headers=D2, files={"image": ("x.jpg", b"not a photo", "image/jpeg")}).status_code == 400, "non-photo refused")
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

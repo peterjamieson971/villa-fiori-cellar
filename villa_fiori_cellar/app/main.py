@@ -1159,6 +1159,25 @@ async def web_image(request: Request, body: FieldsIn):
     return {"image": name, "source": found.get("source_page") or url}
 
 
+@app.post("/api/pictures")
+async def picture_upload(request: Request, image: UploadFile = File(...)):
+    """Store a photo as an item's picture, without asking Claude to read it."""
+    _require_stock_role(require_display_or_admin(request))
+    data = await image.read()
+    if len(data) > 12 * 1024 * 1024:
+        raise HTTPException(413, "Photo too large")
+    try:
+        from PIL import Image
+        import io
+        Image.open(io.BytesIO(data)).verify()
+    except Exception:  # noqa: BLE001
+        raise HTTPException(400, "That isn't a photo")
+    name = f"{uuid.uuid4().hex}.jpg"
+    LABEL_DIR.mkdir(parents=True, exist_ok=True)
+    (LABEL_DIR / name).write_bytes(data)
+    return {"image": name}
+
+
 @app.get("/api/labels/{name}")
 def label_image(name: str):
     p = LABEL_DIR / Path(name).name

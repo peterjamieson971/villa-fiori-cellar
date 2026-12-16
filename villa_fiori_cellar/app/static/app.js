@@ -703,13 +703,52 @@ async function viewWines() {
   load();
 }
 
+function pictureEditor(w, fields) {
+  // Change an item's picture after it's been added: search online, take a photo, or remove it.
+  const img = h("img", { class: "label-thumb", src: w.label_image ? "api/labels/" + w.label_image : "", style: w.label_image ? "" : "display:none" });
+  const none = h("div", { class: "muted small", style: w.label_image ? "display:none" : "" }, "No picture yet.");
+  const note = h("div", { class: "muted small" });
+  const set = async (name, msg) => {
+    await api("api/wines/" + w.id, { method: "PATCH", body: { label_image: name } });
+    w.label_image = name;
+    img.src = name ? "api/labels/" + name : ""; img.style.display = name ? "" : "none"; none.style.display = name ? "none" : "";
+    rm.style.display = name ? "" : "none";
+    note.textContent = msg || ""; toast(name ? "Picture saved" : "Picture removed");
+  };
+  const find = h("button", { class: "small", onclick: async () => {
+    find.disabled = true; find.textContent = "Searching…"; note.textContent = "Claude is searching the web. This can take up to a minute.";
+    try {
+      const f = fields.read();
+      const body = {};
+      for (const k of ["producer", "name", "vintage", "region", "country", "style", "category"]) body[k] = String(f[k] ?? w[k] ?? "");
+      const r = await api("api/web-image", { method: "POST", body });
+      await set(r.image, "From " + (r.source || "the web"));
+    } catch (e) { note.textContent = ""; toast(e.message, true); }
+    find.disabled = false; find.textContent = "🔎 Find a picture online";
+  } }, "🔎 Find a picture online");
+  const file = h("input", { type: "file", accept: "image/*", style: "display:none" });
+  file.addEventListener("change", async () => {
+    const f = file.files[0]; if (!f) return;
+    try {
+      const fd = new FormData(); fd.append("image", await shrink(f), "photo.jpg");
+      const r = await api("api/pictures", { method: "POST", body: fd });
+      await set(r.image, "Your photo");
+    } catch (e) { toast(e.message, true); }
+    file.value = "";
+  });
+  const photo = h("button", { class: "small", onclick: () => file.click() }, "📷 Use a photo");
+  const rm = h("button", { class: "small ghost", style: w.label_image ? "" : "display:none",
+    onclick: async () => { if (await confirmBox("Remove this picture?", "Remove")) set("", ""); } }, "Remove");
+  return h("div", { class: "stack" }, h("label", {}, "Picture"), img, none, h("div", { class: "row" }, find, photo, rm), note, file);
+}
+
 async function viewWine(id) {
   const w = await api("api/wines/" + id);
   const fields = wineFields(w);
   page(wineTitle(w),
     wineCard(w),
     h("div", { class: "card stack" },
-      w.label_image ? h("img", { class: "label-thumb", src: "api/labels/" + w.label_image }) : null,
+      pictureEditor(w, fields),
       fields,
       h("div", { class: "row between" },
         h("button", { class: "danger", onclick: async () => {
@@ -964,7 +1003,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.10";
+const APP_VERSION = "0.1.11";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

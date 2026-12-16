@@ -27,3 +27,6 @@
 - Fixed "Request failed (500)" when adding a second item without a barcode (blank barcodes are now stored as none).
 - "Find a clean picture online" knows what it's looking for: PerfectDraft kegs on perfectdraft.com, spirits at the distillery or Master of Malt, beer at the brewery, and so on.
 - Version number at the bottom of every screen. A screen older than the server reloads itself.
+
+## 0.1.11
+- Change an item's picture after it's been added: find one online, use a photo, or remove it, from the item's page in the Stock list.
