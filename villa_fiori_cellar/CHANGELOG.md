@@ -103,3 +103,8 @@
 ## 0.1.24
 - Pictures for cocktails and the slushy machine. Claude searches the web for a photo of the drink when a slushy batch goes on (unless its cocktail already has one) and for each new cocktail it writes, in the background. Find a picture and Upload buttons on the kitchen Bar screen (each cocktail and the slushy card); Find a picture on the handheld slushy card.
 - Drink photos fill their card on the guest menu.
+
+## 0.1.25
+- The kitchen admin app now uses the Hearth glass design: the bar illustration blurred behind frosted-glass cards, a floating header with the bar switch, large serif titles, amber buttons, grouped lists and Apple-style controls.
+- New home screen: the bar (open or closed, what is on draught and in the slushy machine, open/close button), live counts (orders to make, guests here, drinks this session, open bottles to check) and coloured tiles for each area.
+- Back button on every page (wine and depot pages go back to their lists).

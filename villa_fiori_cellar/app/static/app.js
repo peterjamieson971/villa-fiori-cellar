@@ -193,12 +193,18 @@ function page(title, ...content) {
   const r = root();
   r.innerHTML = "";
   if (C.mode === "admin") {
-    r.append(h("header", { class: "top" },
-      C.back ? h("a", { class: "btn small", href: C.back, title: "Back" }, "← Back") : null,
-      h("a", { class: "brand", href: "#/" }, "Cellar"),
-      title ? h("span", { class: "muted" }, "· " + title) : null,
+    const hs = location.hash || "";
+    const up = hs.startsWith("#/wine/") ? "#/wines" : hs.startsWith("#/depot/") ? "#/depots" : "#/";
+    const back = title ? h("a", { class: "btn adm-back", href: up, title: "Back", "aria-label": "Back" }) : null;
+    if (back) back.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
+    const mark = h("span", { class: "mark" });
+    mark.innerHTML = '<svg width="18" height="18" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 12h36L32 32z"/><path d="M32 32v18M24 54h16"/></svg>';
+    r.append(h("header", { class: "top" }, back,
+      h("a", { class: "brand", href: "#/" }, mark, "The Stagger Inn"),
+      title ? h("span", { class: "crumb" }, title) : null,
       h("span", { class: "spacer" }),
       barSwitch()));
+    if (title) content.unshift(h("div", { class: "adm-title" }, h("h1", {}, ADM_TITLES[title] || title)));
   } else {
     const nav = [["Orders", () => window.Cellar.viewOrders()], ["Stock", () => viewStock()], ["Levels", () => window.Cellar.viewLevels()], ["Bar", () => window.Cellar.viewBar()]];
     r.append(h("header", { class: "top svc" },
@@ -210,40 +216,93 @@ function page(title, ...content) {
   window.scrollTo(0, 0);
 }
 
+const ADM_TITLES = { Stock: "Stock in & out", Bar: "Bar & cocktails" };
+
 function barSwitch() {
   const input = h("input", { type: "checkbox" });
-  const label = h("span", { class: "small muted" }, "Bar");
+  const dot = h("span", { class: "dot" });
+  const label = h("span", {}, "Bar");
   const sw = h("label", { class: "switch", title: "Bar open" }, input, h("span"));
-  api("api/settings").then(s => {
-    C.settings = s; input.checked = s.bar_open; label.textContent = s.bar_open ? "Bar open" : "Bar closed";
-  }).catch(() => {});
+  const show = open => { input.checked = open; label.textContent = open ? "Bar open" : "Bar closed"; dot.classList.toggle("on", open); };
+  api("api/settings").then(s => { C.settings = s; show(s.bar_open); }).catch(() => {});
   input.addEventListener("change", async () => {
     try {
       const s = await api("api/settings", { method: "PATCH", body: { bar_open: input.checked } });
-      label.textContent = s.bar_open ? "Bar open" : "Bar closed";
-      toast(s.bar_open ? "Bar open: bar screens are back on their roles" : "Bar closed: bar screens on standby");
+      show(s.bar_open);
+      toast(s.bar_open ? "Bar open: a new session has started" : "Bar closed: tonight's journal is under Orders, Past sessions");
+      if (!location.hash || location.hash === "#/") viewHome();
     } catch (e) { toast(e.message, true); input.checked = !input.checked; }
   });
-  return h("span", { class: "row" }, label, sw);
+  return h("span", { class: "adm-bar" }, dot, label, sw);
 }
 
 /* ------------------------------------------------------------------ home */
 
+const TILE_ICONS = {
+  stock: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><path d="M8 9v6M11 9v6M14 9v6M17 9v6"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  levels: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
+  orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  bar: '<path d="M5 4h14l-7 8z"/><path d="M12 12v7M8 20h8"/>',
+  depots: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16"/>',
+  displays: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+};
+
 function viewHome() {
+  const hr = new Date().getHours();
+  const hello = hr >= 4 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : "Good evening";
+  const status = h("div", { class: "adm-status closed" }, h("img", { src: "static/bar.jpg", alt: "" }),
+    h("div", { class: "k" }, "The bar"), h("h2", {}, "…"));
+  const stat = (href, label) => {
+    const b = h("b", {}, "–");
+    const a = h("a", { class: "adm-stat", href }, b, h("span", {}, label));
+    return { a, set: (n, alert) => { b.textContent = String(n); a.classList.toggle("alert", !!alert); } };
+  };
+  const sOrders = stat("#/orders", "orders to make"), sGuests = stat("#/orders", "guests here now"),
+        sDrinks = stat("#/orders", "drinks this session"), sCheck = stat("#/levels", "open bottles to check");
   page("",
+    h("div", { class: "adm-title" }, h("div", { class: "eb" }, hello), h("h1", {}, "The Stagger Inn")),
+    h("div", { class: "adm-hero" }, status, h("div", { class: "adm-stats" }, sOrders.a, sGuests.a, sDrinks.a, sCheck.a)),
+    h("div", { class: "adm-sec" }, "Behind the bar"),
     h("div", { class: "tiles" },
-      tile("#/stock", "📦", "Stock in & out", "Scan bottles and shelves"),
-      tile("#/wines", "🍷", "Stock list", "Wine, beer, spirits, mixers"),
-      tile("#/levels", "📊", "Levels", "What's where, and what's low"),
-      tile("#/orders", "🧾", "Orders", "What guests have asked for"),
-      tile("#/bar", "🍸", "Bar & cocktails", "The tap and Claude's cocktails"),
-      tile("#/depots", "🗄️", "Depots & shelves", "Fridges, racks, labels"),
-      tile("#/displays", "📱", "Displays", "Tablets and their roles"),
-      tile("#/settings", "⚙️", "Settings", "Guest level and roles")));
+      tile("#/orders", "orders", "#ff9f0a", "Orders", "Queue, guests and tonight"),
+      tile("#/bar", "bar", "#d94a64", "Bar & cocktails", "PerfectDraft, slushy, cocktails"),
+      tile("#/levels", "levels", "#30d158", "Levels", "What's open, what's low"),
+      tile("#/stock", "stock", "#0a84ff", "Stock in & out", "Scan bottles and shelves")),
+    h("div", { class: "adm-sec", style: "margin-top:22px" }, "Set-up"),
+    h("div", { class: "tiles" },
+      tile("#/wines", "list", "#bf5af2", "Stock list", "Everything you keep"),
+      tile("#/depots", "depots", "#64d2ff", "Depots & shelves", "Fridges, racks, labels"),
+      tile("#/displays", "displays", "#5e5ce6", "Displays", "Screens and their roles"),
+      tile("#/settings", "settings", "#8e8e93", "Settings", "Guest level and alerts")));
+  // Live numbers for the hero.
+  Promise.all([api("api/settings"), api("api/orders").catch(() => ({ orders: [] })), api("api/guests").catch(() => null),
+               api("api/sessions").catch(() => ({ current: null })), api("api/levels/open").catch(() => null), api("api/taps").catch(() => ({ taps: [] }))])
+    .then(([st, o, g, ss, op, tp]) => {
+      const open = st.bar_open;
+      status.classList.toggle("closed", !open);
+      const tapNow = (tp.taps || []).filter(t => t.item);
+      const line = tapNow.map(t => t.kind === "slushy" ? `${t.item.name} in the slushy machine` : `${[t.item.producer, t.item.name].filter(Boolean).join(" ")} on draught`).join(" · ");
+      status.innerHTML = "";
+      status.append(h("img", { src: "static/bar.jpg", alt: "" }),
+        h("div", { class: "k" }, open ? "The bar is open" : "The bar is closed"),
+        h("h2", {}, open ? (ss.current ? `Open since ${new Date(ss.current.session.opened_at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : "Open") : "Lights off"),
+        h("div", { class: "s" }, open ? (line || "Nothing on draught or in the slushy machine.") : "Guests can't order, and the Stagger Inn Wi-Fi has no internet."),
+        h("button", { class: "go " + (open ? "" : "primary"), onclick: async () => {
+          try { await api("api/settings", { method: "PATCH", body: { bar_open: !open } }); toast(open ? "Bar closed: the journal is under Orders" : "Bar open"); viewHome(); }
+          catch (e) { toast(e.message, true); }
+        } }, open ? "Close the bar" : "Open the bar"));
+      sOrders.set(o.orders.length, o.orders.length > 0);
+      sGuests.set(g ? g.online : 0);
+      sDrinks.set(ss.current ? ss.current.totals.drinks : 0);
+      sCheck.set(op ? op.summary.flags : 0, op && op.summary.flags > 0);
+    }).catch(() => {});
 }
-function tile(href, icon, title, sub) {
-  return h("a", { class: "tile", href }, h("span", { class: "icon" }, icon),
-    h("span", {}, h("div", { class: "big" }, title), h("div", { class: "muted small" }, sub)));
+function tile(href, icon, colour, title, sub) {
+  const ico = h("span", { class: "ico", style: `background:linear-gradient(160deg, ${colour}, ${colour}cc)` });
+  ico.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TILE_ICONS[icon]}</svg>`;
+  return h("a", { class: "tile", href }, ico, h("span", {}, h("div", { class: "big" }, title), h("div", { class: "muted small" }, sub)));
 }
 
 /* ------------------------------------------------------------------ stock in & out */
@@ -1091,7 +1150,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.24";
+const APP_VERSION = "0.1.25";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

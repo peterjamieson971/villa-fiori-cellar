@@ -61,7 +61,7 @@
     main.append(h("div", { class: "spinner" }));
     let L, O;
     try { [L, O] = await Promise.all([api("api/levels"), api("api/levels/open")]); } catch (e) { toast(e.message, true); return; }
-    main.innerHTML = "";
+    main.querySelectorAll(":scope > :not(.adm-title)").forEach(e => e.remove());
     main.append(openCard(O));
 
     // Restock list
