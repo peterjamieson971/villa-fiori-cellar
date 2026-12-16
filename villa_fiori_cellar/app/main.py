@@ -1127,6 +1127,62 @@ def bottles_remove(request: Request, body: RemoveIn):
     return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (body.wine_id,)))
 
 
+class StockLoc(BaseModel):
+    shelf_id: Optional[int] = None
+    count: int = Field(ge=0, le=500)
+
+
+class StockIn(BaseModel):
+    locations: list[StockLoc]
+
+
+@app.post("/api/wines/{wine_id}/stock")
+def wine_stock_set(wine_id: int, body: StockIn, request: Request):
+    """Set how many of an item are at each location, as counted. Bottles already in stock are moved
+    where they can (an opened bottle keeps its level), new ones are added for the rest, and any left
+    over are taken out as a correction ('removed', so they don't count as drunk)."""
+    d = require_display_or_admin(request)
+    _require_stock_role(d)
+    if not db.row("SELECT 1 FROM wines WHERE id=?", (wine_id,)):
+        raise HTTPException(404, "No such item")
+    want: dict[Optional[int], int] = {}
+    for loc in body.locations:
+        if loc.shelf_id is not None and not db.row("SELECT 1 FROM shelves WHERE id=?", (loc.shelf_id,)):
+            raise HTTPException(404, "No such shelf")
+        want[loc.shelf_id] = want.get(loc.shelf_id, 0) + loc.count
+    have: dict[Optional[int], list[int]] = {}
+    # sealed bottles last in each list, newest last, so surplus comes off sealed-and-newest first
+    for r in db.rows("SELECT id, shelf_id FROM bottles WHERE wine_id=? AND status='in' "
+                     "ORDER BY (level_ml IS NULL), added_at, id", (wine_id,)):
+        have.setdefault(r["shelf_id"], []).append(r["id"])
+    spare: list[int] = []
+    for shelf, ids in have.items():
+        extra = len(ids) - want.get(shelf, 0)
+        if extra > 0:
+            spare += ids[len(ids) - extra:]
+    t = time.time()
+    moved = added = removed = 0
+    with db.tx() as c:
+        for shelf, n in want.items():
+            short = n - len(have.get(shelf, []))
+            while short > 0 and spare:
+                c.execute("UPDATE bottles SET shelf_id=? WHERE id=?", (shelf, spare.pop()))
+                short -= 1; moved += 1
+            for _ in range(max(0, short)):
+                c.execute("INSERT INTO bottles(wine_id, shelf_id, status, added_at) VALUES (?,?,?,?)",
+                          (wine_id, shelf, "in", t))
+                added += 1
+        for i in spare:
+            c.execute("UPDATE bottles SET status='removed', removed_at=? WHERE id=?", (t, i))
+            removed += 1
+    log.info("Stock count for item %s: %d moved, %d added, %d taken off", wine_id, moved, added, removed)
+    hub.push_all({"type": "menu"})
+    levels.check()
+    out = _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (wine_id,)))
+    out["changes"] = {"moved": moved, "added": added, "removed": removed}
+    return out
+
+
 def _require_stock_role(d: Optional[dict]) -> None:
     """Displays may change stock only while in the bar service role; admins always may."""
     if d is None:

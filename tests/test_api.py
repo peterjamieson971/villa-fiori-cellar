@@ -546,3 +546,19 @@ check(_im.size == (400, 300), f"hand crop size {_im.size}")
 check(c.post("api/labels/../x.jpg/crop", headers=A, json={"left": 1, "top": 1, "width": 50, "height": 50}).status_code in (404, 405), "bad name refused")
 check(c.post(f"api/labels/{_r['photo']}/crop", json={"left": 1, "top": 1, "width": 50, "height": 50}).status_code == 401, "crop needs sign-in")
 check(c.get(f"api/labels/{_cr.json()['image']}/original", headers=A).json()["photo"] == _r["photo"], "original found from crop")
+
+# ---- adjust stock: set counts per location
+_w = [x for x in c.get("api/wines?q=Punk", headers=A).json()["wines"]][0]
+_w = c.get(f"api/wines/{_w['id']}", headers=A).json()
+_locs = _w["locations"]; _shelves = [s for d in c.get("api/depots", headers=A).json()["depots"] for s in d["shelves"]]
+_new = next(s for s in _shelves if s["id"] not in [l["shelf_id"] for l in _locs])
+_before = _w["in_stock"]
+_body = {"locations": [{"shelf_id": _locs[0]["shelf_id"], "count": _locs[0]["n"] - 3},
+                       {"shelf_id": _new["id"], "count": 5}] + [{"shelf_id": l["shelf_id"], "count": l["n"]} for l in _locs[1:]]}
+_o = c.post(f"api/wines/{_w['id']}/stock", headers=A, json=_body).json()
+check(_o["changes"] == {"moved": 3, "added": 2, "removed": 0}, f"stock set: {_o.get('changes')}")
+check(_o["in_stock"] == _before + 2, f"total now {_o['in_stock']}")
+check({l["shelf_id"]: l["n"] for l in _o["locations"]}[_new["id"]] == 5, "new location has 5")
+_o2 = c.post(f"api/wines/{_w['id']}/stock", headers=A, json={"locations": [{"shelf_id": _new["id"], "count": 1}] + [{"shelf_id": l["shelf_id"], "count": l["n"]} for l in _locs[1:]] + [{"shelf_id": _locs[0]["shelf_id"], "count": 0}]}).json()
+check(_o2["changes"]["removed"] == 4 + _locs[0]["n"] - 3 and _o2["changes"]["added"] == 0, f"taken off: {_o2['changes']}")
+check(c.post(f"api/wines/{_w['id']}/stock", json={"locations": []}).status_code == 401, "stock set needs sign-in")

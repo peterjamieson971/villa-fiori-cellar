@@ -73,7 +73,8 @@ function stepper(value = 1, min = 1, max = 120) {
     h("button", { type: "button", onclick: () => set(+input.value - 1) }, "−"),
     input,
     h("button", { type: "button", onclick: () => set(+input.value + 1) }, "+"));
-  el.value = () => Math.max(min, Math.min(max, parseInt(input.value || "1", 10)));
+  el.value = () => Math.max(min, Math.min(max, parseInt(input.value || String(min), 10) || min));
+  el.set = set;
   return el;
 }
 
@@ -1374,7 +1375,8 @@ async function viewWine(id) {
   const w = await api("api/wines/" + id);
   const fields = wineFields(w);
   page(wineTitle(w),
-    wineCard(w),
+    wineCard(w, h("div", { class: "row", style: "margin-top:12px" },
+      h("button", { class: "primary", onclick: () => stockEditor(w, () => viewWine(id)) }, "✏️ Adjust quantities & locations"))),
     await window.Cellar.locationsCard(w),
     h("div", { class: "card stack" },
       pictureEditor(w, fields),
@@ -1389,6 +1391,53 @@ async function viewWine(id) {
           catch (e) { toast(e.message, true); }
         } }, "Save changes"))));
   onScan(handleScanFromAnywhere);
+}
+
+/* Adjust stock: set how many are at each location, as counted. Change a number, change the shelf to move
+   them, add a location, or set one to 0. Opened bottles keep their level when they move. */
+async function stockEditor(w, done) {
+  const { depots } = await api("api/depots");
+  const rowsEl = h("div", { class: "stack" });
+  const total = h("div", { class: "muted small" });
+  const rows = [];
+  const before = w.in_stock;
+  const refresh = () => {
+    const n = rows.reduce((a, r) => a + r.qty.value(), 0);
+    total.textContent = n === before ? `${n} ${units(w, n)} in all, as now` : `${n} ${units(w, n)} in all (was ${before})`;
+  };
+  const addRow = (shelfId, n) => {
+    const sel = h("select", {}, h("option", { value: "" }, "Not on a shelf"),
+      depots.map(d => h("optgroup", { label: d.name }, d.shelves.map(sh =>
+        h("option", { value: sh.id, selected: sh.id === shelfId }, `${d.name} · ${sh.name}`)))));
+    const qty = stepper(n, 0, 500);
+    const r = { sel, qty };
+    const rm = h("button", { class: "small ghost", title: "None here", onclick: () => { qty.set(0); refresh(); } }, "✕");
+    const row = h("div", { class: "split-row" }, sel, shelfScanButton(sel), qty, rm);
+    qty.addEventListener("click", refresh); qty.addEventListener("input", refresh);
+    rows.push(r); rowsEl.append(row); refresh();
+  };
+  w.locations.forEach(l => addRow(l.shelf_id, l.n));
+  if (w.unplaced) addRow(null, w.unplaced);
+  if (!rows.length) addRow(null, 0);
+  const save = h("button", { class: "primary", onclick: async () => {
+    save.disabled = true;
+    try {
+      const locations = rows.map(r => ({ shelf_id: r.sel.value ? +r.sel.value : null, count: r.qty.value() }));
+      const out = await api(`api/wines/${w.id}/stock`, { method: "POST", body: { locations } });
+      const c = out.changes || {};
+      const bits = [c.moved && `${c.moved} moved`, c.added && `${c.added} added`, c.removed && `${c.removed} taken off`].filter(Boolean);
+      toast(bits.length ? "Stock updated: " + bits.join(", ") : "No changes");
+      d.close(); if (done) done(out);
+    } catch (e) { toast(e.message, true); save.disabled = false; }
+  } }, "Save");
+  const d = dialog("Adjust stock: " + wineTitle(w),
+    h("div", { class: "muted small", style: "margin-bottom:10px" }, "Set what's actually at each place. Change the shelf to move them; 0 takes them off as a correction, not as drunk."),
+    rowsEl,
+    h("div", { class: "row between", style: "margin-top:10px" },
+      h("button", { class: "small", onclick: () => addRow(null, 1) }, "+ Another location"), total),
+    h("div", { class: "row", style: "justify-content:flex-end;margin-top:16px" },
+      h("button", { onclick: () => d.close() }, "Cancel"), save));
+  d.classList.add("wide-dialog");
 }
 
 function handleScanFromAnywhere(code) { location.hash = "#/stock"; setTimeout(() => handleScan(code), 50); }
@@ -1636,7 +1685,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.37";
+const APP_VERSION = "0.1.38";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

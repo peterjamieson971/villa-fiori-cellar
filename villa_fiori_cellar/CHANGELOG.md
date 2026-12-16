@@ -152,3 +152,6 @@
 - A Scan button beside every shelf list (where bottles are going, which shelf to take out from, moving from): tap it, point the camera at the shelf label, and it picks that shelf.
 - Fewer wrong barcode numbers: the live camera only accepts a barcode read the same way on two frames in a row, and product barcodes (EAN/UPC) must pass their check digit, on the live camera and in photos.
 - "Wrong number? Scan again" above whatever a bottle scan brings up, and "Wrong? Scan again" / "Scan its barcode" on the new-item card.
+
+## 0.1.38
+- "Adjust quantities & locations" on an item's page: set how many are at each place as counted. Change a number, change a row's shelf (or scan its label) to move them, add a location, or set one to 0. Bottles already in stock are moved rather than replaced, so opened bottles keep their level; extras are taken off as a correction, not as drunk.

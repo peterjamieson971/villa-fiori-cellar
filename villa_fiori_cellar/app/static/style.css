@@ -229,3 +229,4 @@ body:has(.gm-basket) #app-version { display: none; }
 .crop-h.w { left: 0; top: 50%; cursor: ew-resize; } .crop-h.e { left: 100%; top: 50%; cursor: ew-resize; }
 .rescan-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 12px; border-radius: 14px; background: var(--panel-2, rgba(0,0,0,.05)); font-size: 14px; }
 .rescan-bar .grow { flex: 1; }
+.wide-dialog .dialog { width: min(94vw, 760px); max-width: none; }
