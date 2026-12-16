@@ -177,3 +177,8 @@ body:has(.gm-basket) #app-version { display: none; }
 .print-sheet .tools button { background: #fff; color: #000; border-color: #ccc; }
 .print-sheet .tools button.primary { background: #0071e3; color: #fff; border-color: #0071e3; }
 .print-sheet .grid { padding: 10px; }
+.print-sheet .tools .seg { display: inline-flex; background: #e5e5ea; border-radius: 10px; padding: 2px; }
+.print-sheet .tools .seg button { min-height: 36px; border: none; background: none; border-radius: 8px; padding: 0 12px; font-size: 14px; color: #000; }
+.print-sheet .tools .seg button.on { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.print-sheet .hint { padding: 8px 14px; font-size: 13px; color: #555; }
+@media print { .print-sheet .hint { display: none !important; } }

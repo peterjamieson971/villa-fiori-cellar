@@ -71,3 +71,8 @@
 
 ## 0.1.18
 - Printing labels no longer gives "401 Unauthorized" on the iPad or the kitchen tablet. Labels open in a print preview on the same screen (Close · A4 sheet or 50 × 30 mm · Print) instead of a new tab, which Home Assistant wasn't letting in.
+
+## 0.1.19
+- Label printing: a clear "A4 sheet | Label printer" choice that shows which one you're on, with a line explaining each. A4 is now the default everywhere, the PerfectDraft label included.
+- The A4 layout is three across, built so iPad Safari prints it reliably (no CSS grid).
+- Label-printer mode no longer adds blank pages.

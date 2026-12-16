@@ -797,9 +797,14 @@ def labels(request: Request, depot: Optional[int] = None, shelves: str = "", siz
             f'{(" · " + html.escape(it["room"])) if it["room"] else ""}</div></div>'
         )
     if size == "50x30":
-        page_css = "@page{size:50mm 30mm;margin:0}.grid{display:block}.lab{width:50mm;height:30mm;border:none;page-break-after:always;padding:1.5mm 2mm}"
+        page_css = ("@page{size:50mm 30mm;margin:0}.grid{display:block;padding:0!important}"
+                    ".lab{width:50mm;height:30mm;border:none;page-break-after:always;break-after:page;padding:1.5mm 2mm}"
+                    ".lab:last-child{page-break-after:auto;break-after:auto}")
     else:
-        page_css = "@page{size:A4;margin:10mm}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm}.lab{border:1px dashed #bbb;height:32mm;padding:2mm 3mm}"
+        # Three across on A4. Inline blocks rather than CSS grid: iPad Safari prints grids unreliably.
+        page_css = ("@page{size:A4;margin:10mm}.grid{display:block;font-size:0;padding:0}"
+                    ".lab{display:inline-flex;vertical-align:top;width:60mm;height:32mm;margin:0 3mm 4mm 0;"
+                    "border:1px dashed #bbb;padding:2mm 3mm;break-inside:avoid;page-break-inside:avoid}")
     return HTMLResponse(f"""<!doctype html><html><head><meta charset="utf-8"><title>Shelf labels</title>
 <style>
 body{{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;color:#000}}

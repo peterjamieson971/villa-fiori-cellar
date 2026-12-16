@@ -99,15 +99,21 @@ async function printLabels(query) {
   const grid = doc.querySelector(".grid");
   const css = [...doc.querySelectorAll("style")].map(x => x.textContent).join("\n");
   const small = /size=50x30/.test(query);
-  const other = small ? query.replace(/&?size=50x30/, "") : query + "&size=50x30";
+  const base = query.replace(/&?size=50x30/, "");
+  const n = grid ? grid.children.length : 0;
   document.querySelectorAll(".print-sheet").forEach(e => e.remove());
   const sheet = h("div", { class: "print-sheet" },
     h("style", {}, css + "\n@media print { body > *:not(.print-sheet) { display: none !important; } .print-sheet { position: static !important; overflow: visible !important; } .print-sheet .tools { display: none !important; } }"),
     h("div", { class: "tools" },
       h("button", { onclick: () => sheet.remove() }, "Close"),
-      h("span", { class: "grow" }, `${grid ? grid.children.length : 0} label${grid && grid.children.length === 1 ? "" : "s"}`),
-      h("button", { onclick: () => printLabels(other) }, small ? "A4 sheet" : "50 × 30 mm labels"),
-      h("button", { class: "primary", onclick: () => window.print() }, "🖨️ Print")));
+      h("span", { class: "grow" }, `${n} label${n === 1 ? "" : "s"}`),
+      h("div", { class: "seg" },
+        h("button", { class: small ? "" : "on", onclick: () => small && printLabels(base) }, "A4 sheet"),
+        h("button", { class: small ? "on" : "", onclick: () => !small && printLabels(base + "&size=50x30") }, "Label printer")),
+      h("button", { class: "primary", onclick: () => window.print() }, "🖨️ Print")),
+    h("div", { class: "hint" }, small
+      ? "Label printer: one 50 × 30 mm label per page. On ordinary paper, choose A4 sheet."
+      : "A4 sheet: three labels across, cut along the dashed lines."));
   if (grid) sheet.append(grid);
   document.body.append(sheet);
 }
@@ -1081,7 +1087,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.18";
+const APP_VERSION = "0.1.19";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
