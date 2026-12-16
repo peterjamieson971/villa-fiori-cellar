@@ -391,7 +391,7 @@ def display_out(d: dict) -> dict:
         "home_role": d["home_role"], "effective_role": effective_role(d),
         "fully_device": d["fully_device"], "claimed": bool(d["claimed"]),
         "pair_code": d["pair_code"], "online": online, "last_seen": d["last_seen"],
-        "user_agent": d["user_agent"],
+        "user_agent": d["user_agent"], "offline_alert": bool(d.get("offline_alert")),
     }
 
 
@@ -501,6 +501,7 @@ class DisplayPatch(BaseModel):
     home_role: Optional[str] = None
     fully_device: Optional[str] = None
     claimed: Optional[bool] = None
+    offline_alert: Optional[bool] = None
 
 
 @app.patch("/api/displays/{display_id}", dependencies=[Depends(require_admin)])
@@ -525,6 +526,9 @@ async def display_patch(display_id: int, body: DisplayPatch):
     if body.claimed is not None:
         fields.append("claimed=?")
         args.append(1 if body.claimed else 0)
+    if body.offline_alert is not None:
+        fields.append("offline_alert=?")
+        args.append(1 if body.offline_alert else 0)
     if fields:
         with db.tx() as c:
             c.execute(f"UPDATE displays SET {', '.join(fields)} WHERE id=?", (*args, display_id))
@@ -1761,25 +1765,23 @@ def label_image(name: str):
 # --------------------------------------------------------------------------- background
 
 async def _offline_watch() -> None:
-    """DSP-07: tell Peter when a bar display has been gone 10 minutes while the bar is open."""
+    """Tell Peter when a screen he asked to hear about (Displays → "Alert me if it goes offline") has been
+    gone 10 minutes. Nothing in the first 10 minutes after the add-on starts: every screen looks gone then."""
     alerted: set[int] = set()
+    started = time.time()
     while True:
         await asyncio.sleep(60)
         try:
-            if not bar_open():
-                alerted.clear()
+            if time.time() - started < OFFLINE_ALERT_SECONDS + 60:
                 continue
-            bar_roles = {k for k, r in roles_map().items() if r["is_bar"]}
-            for d in db.rows("SELECT * FROM displays WHERE claimed=1 AND phone=0"):
-                if d["role"] not in bar_roles:
-                    continue
+            for d in db.rows("SELECT * FROM displays WHERE claimed=1 AND phone=0 AND offline_alert=1"):
                 gone = time.time() - (d["last_seen"] or 0)
                 if gone > OFFLINE_ALERT_SECONDS and not hub.connected(d["key"]):
                     if d["id"] not in alerted:
                         alerted.add(d["id"])
                         await ha.notify(OPTS["notify_service"],
                                         f"{d['name']} has been offline for {int(gone // 60)} minutes.",
-                                        "Bar display offline")
+                                        "Screen offline")
                 else:
                     alerted.discard(d["id"])
         except Exception as e:  # noqa: BLE001

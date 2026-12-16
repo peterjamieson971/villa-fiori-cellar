@@ -203,6 +203,7 @@ MIGRATIONS = [
     ("displays", "ip", "TEXT NOT NULL DEFAULT ''"),          # a guest phone's address on the Stagger Inn Wi-Fi
     ("bottles", "opened_at", "REAL"),                        # when the first pour came out of it
     ("bottles", "last_poured_at", "REAL"),
+    ("displays", "offline_alert", "INTEGER NOT NULL DEFAULT 0"),   # phone alert if it's gone 10 minutes
     ("cocktails", "image", "TEXT NOT NULL DEFAULT ''"),      # a picture of the drink, found online or uploaded
     ("taps", "image", "TEXT NOT NULL DEFAULT ''"),           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
 ]
@@ -276,6 +277,9 @@ def init() -> None:
             have = {r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
             if col not in have:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+                if (table, col) == ("displays", "offline_alert"):
+                    # Offline alerts only for the kitchen tablet to start with; turn others on in Displays.
+                    c.execute("UPDATE displays SET offline_alert=1 WHERE home_role='kitchen' OR role='kitchen'")
         if not c.execute("SELECT 1 FROM taps").fetchone():
             c.execute("INSERT INTO taps(name, keg_ml) VALUES ('PerfectDraft', 6000)")
         # The bar's draught machine is a PerfectDraft: 6-litre kegs only.

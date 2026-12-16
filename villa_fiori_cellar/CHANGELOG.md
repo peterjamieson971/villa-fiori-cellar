@@ -176,3 +176,6 @@
 
 ## 0.1.44
 - Opening or closing the bar no longer reloads the kitchen tablet (which blanked it until tapped). Only screens whose role actually changes with the bar (the bar iPad going to standby and back) are moved; the kitchen tablet and the handheld are left alone.
+
+## 0.1.45
+- Offline alerts are now per screen: Displays → edit → "Alert my phone if it's offline for 10 minutes". On for the kitchen tablet, off for everything else (the bar iPad included). No alerts in the first 10 minutes after the add-on starts, when every screen looks gone, which is what was sending a burst after each update.

@@ -1687,6 +1687,7 @@ function setupDisplay(d, roles, fully) {
     fully.map(f => h("option", { value: f.device_id, selected: f.device_id === d.fully_device }, f.name)));
   const devRow = h("div", {}, h("label", {}, "Which Fully Kiosk tablet is it?"), dev);
   const home = h("select", {}, roles.map(r => h("option", { value: r.key, selected: r.key === (d.home_role || "standby") }, r.name)));
+  const alertBox = h("input", { type: "checkbox", checked: !!d.offline_alert, style: "width:22px;height:22px" });
   const sync = () => { devRow.style.display = kind.value === "fully" ? "" : "none"; };
   kind.addEventListener("change", sync); sync();
   const dl = dialog(d.claimed ? "Edit display" : `Set up screen ${d.pair_code}`,
@@ -1694,7 +1695,9 @@ function setupDisplay(d, roles, fully) {
       h("div", {}, h("label", {}, "Name"), name),
       h("div", {}, h("label", {}, "Type"), kind),
       devRow,
-      h("div", {}, h("label", {}, "Usual role"), home)),
+      h("div", {}, h("label", {}, "Usual role"), home),
+      h("label", { class: "row", style: "gap:10px;align-items:center;text-transform:none;letter-spacing:0" }, alertBox,
+        h("span", {}, "Alert my phone if it's offline for 10 minutes"))),
     h("div", { class: "row", style: "justify-content:space-between;margin-top:16px" },
       d.claimed ? h("button", { class: "danger", onclick: async () => {
         if (!(await confirmBox(`Remove ${d.name}? It will show a new pairing code.`, "Remove"))) return;
@@ -1704,7 +1707,7 @@ function setupDisplay(d, roles, fully) {
         h("button", { onclick: () => dl.close() }, "Cancel"),
         h("button", { class: "primary", onclick: async () => {
           if (!name.value.trim()) { toast("Give it a name", true); return; }
-          const body = { name: name.value, kind: kind.value, fully_device: kind.value === "fully" ? dev.value : "", home_role: home.value, claimed: true };
+          const body = { name: name.value, kind: kind.value, fully_device: kind.value === "fully" ? dev.value : "", home_role: home.value, claimed: true, offline_alert: alertBox.checked };
           if (!d.claimed) body.role = home.value;
           try { await api("api/displays/" + d.id, { method: "PATCH", body }); dl.close(); toast("Saved"); viewDisplays(); }
           catch (e) { toast(e.message, true); }
@@ -1770,7 +1773,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.44";
+const APP_VERSION = "0.1.45";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

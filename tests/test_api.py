@@ -597,3 +597,8 @@ _n0 = open("/tmp/cellar.log").read().count("load_url")
 c.patch("api/settings", headers=A, json={"bar_open": False}); c.patch("api/settings", headers=A, json={"bar_open": True})
 _t.sleep(0.3)
 check(open("/tmp/cellar.log").read().count("load_url") == _n0, "bar open/close leaves the handheld and kitchen screens alone")
+
+# ---- offline alerts are per screen
+_dd = c.patch(f"api/displays/{did}", headers=A, json={"offline_alert": True}).json()
+check(_dd["offline_alert"] is True, "offline alert can be turned on for a screen")
+check(c.patch(f"api/displays/{did}", headers=A, json={"offline_alert": False}).json()["offline_alert"] is False, "and off again")
