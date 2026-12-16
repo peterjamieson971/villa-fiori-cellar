@@ -1,0 +1,1005 @@
+"""Villa Fiori Cellar: the web server.
+
+Serves two kinds of client on the same port (8099 inside the add-on):
+  * the admin and stock screens, through Home Assistant ingress or on the LAN;
+  * displays (tablets, iPads, the bar handheld) that open the launcher at /d
+    and follow whatever role the admin screen gives them.
+"""
+from __future__ import annotations
+
+import asyncio
+import html
+import json
+import logging
+import os
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import barcode, db, ha
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("cellar")
+
+APP_DIR = Path(__file__).parent
+STATIC = APP_DIR / "static"
+MEDIA_DIR = Path(os.environ.get("CELLAR_MEDIA_DIR", "/media"))
+LABEL_DIR = MEDIA_DIR / "cellar" / "labels"
+
+ONLINE_SECONDS = 45          # a display not heard from for this long shows as offline
+OFFLINE_ALERT_SECONDS = 600  # DSP-07: alert when a bar display is gone this long
+ADMIN_SESSION_HOURS = 12
+TIERS = ["house", "good", "special", "private"]
+
+
+# --------------------------------------------------------------------------- options
+
+def load_options() -> dict[str, Any]:
+    path = Path(db.DATA_DIR) / "options.json"
+    opts: dict[str, Any] = {}
+    if path.exists():
+        try:
+            opts = json.loads(path.read_text())
+        except Exception as e:  # noqa: BLE001
+            log.warning("Could not read options.json: %s", e)
+    return {
+        "admin_pin": str(opts.get("admin_pin") or ""),
+        "ha_url": str(opts.get("ha_url") or "http://homeassistant.local:8123").rstrip("/"),
+        "app_url": str(opts.get("app_url") or "http://homeassistant.local:8765").rstrip("/"),
+        "ai_task_entity": str(opts.get("ai_task_entity") or "ai_task.claude_ai_task"),
+        "notify_service": str(opts.get("notify_service") or ""),
+    }
+
+
+OPTS = load_options()
+
+app = FastAPI(title="Villa Fiori Cellar", docs_url=None, redoc_url=None)
+# The role watcher runs on Home Assistant's own pages (another origin) and polls /api/watch.
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"],
+                   allow_headers=["*"])
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.on_event("startup")
+async def startup() -> None:
+    db.init()
+    LABEL_DIR.mkdir(parents=True, exist_ok=True)
+    asyncio.create_task(_offline_watch())
+    log.info("Cellar started. HA %s, app %s, mock=%s", OPTS["ha_url"], OPTS["app_url"], ha.MOCK)
+
+
+# --------------------------------------------------------------------------- auth
+
+def _admin_token(request: Request) -> str:
+    return request.headers.get("x-admin-token") or request.query_params.get("t") or ""
+
+
+def is_admin(request: Request) -> bool:
+    if not OPTS["admin_pin"]:
+        return True  # no PIN set yet: setup mode
+    tok = _admin_token(request)
+    if not tok:
+        return False
+    s = db.row("SELECT expires_at FROM admin_sessions WHERE token=?", (tok,))
+    return bool(s and s["expires_at"] > time.time())
+
+
+def require_admin(request: Request) -> None:
+    if not is_admin(request):
+        raise HTTPException(401, "Admin PIN needed")
+
+
+def current_display(request: Request) -> Optional[dict]:
+    key = request.headers.get("x-display-key") or request.query_params.get("k") or ""
+    if not key:
+        return None
+    return db.row("SELECT * FROM displays WHERE key=?", (key,))
+
+
+def require_display_or_admin(request: Request) -> Optional[dict]:
+    d = current_display(request)
+    if d and d["claimed"]:
+        _touch(d["id"])
+        return d
+    if is_admin(request):
+        return None
+    raise HTTPException(401, "Not a known display")
+
+
+class PinIn(BaseModel):
+    pin: str
+
+
+@app.post("/api/admin/login")
+def admin_login(body: PinIn):
+    if OPTS["admin_pin"] and body.pin != OPTS["admin_pin"]:
+        time.sleep(1)  # slow down guessing
+        raise HTTPException(401, "Wrong PIN")
+    tok = db.new_token()
+    with db.tx() as c:
+        c.execute("DELETE FROM admin_sessions WHERE expires_at < ?", (time.time(),))
+        c.execute("INSERT INTO admin_sessions(token, expires_at) VALUES (?,?)",
+                  (tok, time.time() + ADMIN_SESSION_HOURS * 3600))
+    return {"token": tok}
+
+
+@app.get("/api/admin/status")
+def admin_status(request: Request):
+    return {"pin_set": bool(OPTS["admin_pin"]), "admin": is_admin(request)}
+
+
+# --------------------------------------------------------------------------- pages
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/d", response_class=HTMLResponse)
+def launcher():
+    return FileResponse(STATIC / "launcher.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/role-watcher.js")
+def role_watcher():
+    return FileResponse(STATIC / "role-watcher.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"})
+
+
+# --------------------------------------------------------------------------- live events
+
+class Hub:
+    """Server-sent events to open launchers, one queue per connection."""
+
+    def __init__(self) -> None:
+        self.subs: dict[str, set[asyncio.Queue]] = {}
+
+    def add(self, key: str) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=20)
+        self.subs.setdefault(key, set()).add(q)
+        return q
+
+    def remove(self, key: str, q: asyncio.Queue) -> None:
+        self.subs.get(key, set()).discard(q)
+
+    def push(self, key: str, event: dict) -> None:
+        for q in list(self.subs.get(key, ())):
+            try:
+                q.put_nowait(event)
+            except asyncio.QueueFull:
+                pass
+
+    def push_all(self, event: dict) -> None:
+        for key in list(self.subs):
+            self.push(key, event)
+
+    def connected(self, key: str) -> bool:
+        return bool(self.subs.get(key))
+
+
+hub = Hub()
+
+
+def _touch(display_id: int) -> None:
+    with db.tx() as c:
+        c.execute("UPDATE displays SET last_seen=? WHERE id=?", (time.time(), display_id))
+
+
+# --------------------------------------------------------------------------- roles & displays
+
+def roles_map() -> dict[str, dict]:
+    return {r["key"]: r for r in db.rows("SELECT * FROM roles ORDER BY sort")}
+
+
+def bar_open() -> bool:
+    return db.get_setting("bar_open", "1") == "1"
+
+
+def effective_role(d: dict) -> str:
+    roles = roles_map()
+    r = roles.get(d["role"]) or roles["standby"]
+    if r["is_bar"] and not bar_open():
+        return "standby"
+    return r["key"]
+
+
+def role_target(d: dict) -> dict:
+    """Where a display in its current role should be: a page of this app or an HA dashboard."""
+    roles = roles_map()
+    eff = effective_role(d)
+    r = roles[eff]
+    launcher_url = f"{OPTS['app_url']}/d?k={d['key']}"
+    if r["kind"] == "dashboard":
+        url = r["url"]
+        if url.startswith("/"):
+            url = OPTS["ha_url"] + url
+        sep = "&" if "?" in url else "?"
+        return {"role": eff, "name": r["name"], "kind": "dashboard",
+                "url": f"{url}{sep}cellar_display={d['key']}", "launcher": launcher_url}
+    return {"role": eff, "name": r["name"], "kind": r["kind"], "url": launcher_url,
+            "launcher": launcher_url}
+
+
+async def _fully_apply(d: dict, target: dict) -> None:
+    """Fully Kiosk displays are driven by Home Assistant directly, wherever they are."""
+    if d["kind"] != "fully" or not d["fully_device"]:
+        return
+    try:
+        screen = await ha.fully_entity(d["fully_device"], "screen", "switch")
+        if target["kind"] == "off":
+            if screen:
+                await ha.call_service("switch", "turn_off", {"entity_id": screen})
+            return
+        if screen:
+            await ha.call_service("switch", "turn_on", {"entity_id": screen})
+        await ha.call_service("fully_kiosk", "load_url",
+                              {"device_id": d["fully_device"], "url": target["url"]})
+    except Exception as e:  # noqa: BLE001
+        log.warning("Fully Kiosk control failed for %s: %s", d["name"], e)
+
+
+async def apply_role(d: dict) -> None:
+    target = role_target(d)
+    hub.push(d["key"], {"type": "role", **target})
+    await _fully_apply(d, target)
+
+
+async def apply_all() -> None:
+    for d in db.rows("SELECT * FROM displays WHERE claimed=1"):
+        await apply_role(d)
+
+
+def display_out(d: dict) -> dict:
+    seen = d["last_seen"] or 0
+    online = hub.connected(d["key"]) or (time.time() - seen) < ONLINE_SECONDS
+    return {
+        "id": d["id"], "name": d["name"], "kind": d["kind"], "role": d["role"],
+        "home_role": d["home_role"], "effective_role": effective_role(d),
+        "fully_device": d["fully_device"], "claimed": bool(d["claimed"]),
+        "pair_code": d["pair_code"], "online": online, "last_seen": d["last_seen"],
+        "user_agent": d["user_agent"],
+    }
+
+
+class RegisterIn(BaseModel):
+    key: str = ""
+    user_agent: str = ""
+
+
+@app.post("/api/displays/register")
+def display_register(body: RegisterIn):
+    """Called by the launcher on load. Unknown screens get a pairing code to show."""
+    d = db.row("SELECT * FROM displays WHERE key=?", (body.key,)) if body.key else None
+    if not d:
+        key = db.new_token(18)
+        with db.tx() as c:
+            c.execute(
+                "INSERT INTO displays(key, pair_code, user_agent, created_at, last_seen) "
+                "VALUES (?,?,?,?,?)",
+                (key, db.new_pair_code(), body.user_agent[:300], time.time(), time.time()),
+            )
+        d = db.row("SELECT * FROM displays WHERE key=?", (key,))
+    else:
+        with db.tx() as c:
+            c.execute("UPDATE displays SET last_seen=?, user_agent=? WHERE id=?",
+                      (time.time(), body.user_agent[:300] or d["user_agent"], d["id"]))
+    return {"key": d["key"], "pair_code": d["pair_code"], "claimed": bool(d["claimed"]),
+            "name": d["name"]}
+
+
+@app.get("/api/displays/me")
+def display_me(request: Request):
+    d = current_display(request)
+    if not d:
+        raise HTTPException(404, "Unknown display")
+    _touch(d["id"])
+    out = display_out(d)
+    out.update({"target": role_target(d) if d["claimed"] else None,
+                "bar_open": bar_open(), "guest_level": db.get_setting("guest_level", "good")})
+    return out
+
+
+@app.get("/api/displays/me/events")
+async def display_events(request: Request):
+    d = current_display(request)
+    if not d:
+        raise HTTPException(404, "Unknown display")
+    key = d["key"]
+    q = hub.add(key)
+
+    async def stream():
+        try:
+            first = db.row("SELECT * FROM displays WHERE key=?", (key,))
+            if first and first["claimed"]:
+                yield f"data: {json.dumps({'type': 'role', **role_target(first)})}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    ev = await asyncio.wait_for(q.get(), timeout=15)
+                    yield f"data: {json.dumps(ev)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+                cur = db.row("SELECT id FROM displays WHERE key=?", (key,))
+                if not cur:
+                    yield f"data: {json.dumps({'type': 'removed'})}\n\n"
+                    break
+                _touch(cur["id"])
+        finally:
+            hub.remove(key, q)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/watch")
+def watch(k: str):
+    """Polled by role-watcher.js on Home Assistant dashboards (iPad and other browsers)."""
+    d = db.row("SELECT * FROM displays WHERE key=?", (k,))
+    if not d or not d["claimed"]:
+        return JSONResponse({"role": None}, headers={"Access-Control-Allow-Origin": "*"})
+    _touch(d["id"])
+    return JSONResponse(role_target(d), headers={"Access-Control-Allow-Origin": "*"})
+
+
+@app.get("/api/displays", dependencies=[Depends(require_admin)])
+async def displays_list():
+    out = []
+    for d in db.rows("SELECT * FROM displays ORDER BY claimed DESC, name, id"):
+        item = display_out(d)
+        item["battery"] = None
+        if d["kind"] == "fully" and d["fully_device"]:
+            try:
+                ent = await ha.fully_entity(d["fully_device"], "battery", "sensor")
+                st = await ha.state(ent) if ent else None
+                if st and st.get("state") not in (None, "unknown", "unavailable"):
+                    item["battery"] = round(float(st["state"]))
+            except Exception:  # noqa: BLE001
+                pass
+        out.append(item)
+    return {"displays": out, "roles": list(roles_map().values()), "bar_open": bar_open()}
+
+
+class DisplayPatch(BaseModel):
+    name: Optional[str] = None
+    kind: Optional[str] = None
+    role: Optional[str] = None
+    home_role: Optional[str] = None
+    fully_device: Optional[str] = None
+    claimed: Optional[bool] = None
+
+
+@app.patch("/api/displays/{display_id}", dependencies=[Depends(require_admin)])
+async def display_patch(display_id: int, body: DisplayPatch):
+    d = db.row("SELECT * FROM displays WHERE id=?", (display_id,))
+    if not d:
+        raise HTTPException(404, "No such display")
+    roles = roles_map()
+    fields, args = [], []
+    for name in ("name", "kind", "role", "home_role", "fully_device"):
+        val = getattr(body, name)
+        if val is None:
+            continue
+        if name in ("role", "home_role") and val not in roles:
+            raise HTTPException(400, f"Unknown role {val}")
+        if name == "kind" and val not in ("fully", "browser"):
+            raise HTTPException(400, "kind must be fully or browser")
+        fields.append(f"{name}=?")
+        args.append(val.strip() if name == "name" else val)
+    if body.claimed is not None:
+        fields.append("claimed=?")
+        args.append(1 if body.claimed else 0)
+    if fields:
+        with db.tx() as c:
+            c.execute(f"UPDATE displays SET {', '.join(fields)} WHERE id=?", (*args, display_id))
+    d = db.row("SELECT * FROM displays WHERE id=?", (display_id,))
+    if d["claimed"]:
+        await apply_role(d)
+    return display_out(d)
+
+
+class ActionIn(BaseModel):
+    action: str
+    value: Optional[float] = None
+
+
+@app.post("/api/displays/{display_id}/action", dependencies=[Depends(require_admin)])
+async def display_action(display_id: int, body: ActionIn):
+    d = db.row("SELECT * FROM displays WHERE id=?", (display_id,))
+    if not d:
+        raise HTTPException(404, "No such display")
+    if body.action == "reload":
+        hub.push(d["key"], {"type": "reload"})
+        await _fully_apply(d, role_target(d))
+        return {"ok": True}
+    if body.action == "home":
+        with db.tx() as c:
+            c.execute("UPDATE displays SET role=home_role WHERE id=?", (display_id,))
+        await apply_role(db.row("SELECT * FROM displays WHERE id=?", (display_id,)))
+        return {"ok": True}
+    if d["kind"] != "fully" or not d["fully_device"]:
+        raise HTTPException(400, "Only Fully Kiosk displays can be woken, slept or dimmed")
+    if body.action in ("wake", "sleep"):
+        screen = await ha.fully_entity(d["fully_device"], "screen", "switch")
+        if not screen:
+            raise HTTPException(400, "Screen switch not found for this tablet")
+        await ha.call_service("switch", "turn_on" if body.action == "wake" else "turn_off",
+                              {"entity_id": screen})
+        return {"ok": True}
+    if body.action == "brightness" and body.value is not None:
+        ent = await ha.fully_entity(d["fully_device"], "brightness", "number")
+        if not ent:
+            raise HTTPException(400, "Brightness control not found for this tablet")
+        await ha.call_service("number", "set_value",
+                              {"entity_id": ent, "value": max(0, min(255, body.value))})
+        return {"ok": True}
+    raise HTTPException(400, "Unknown action")
+
+
+@app.delete("/api/displays/{display_id}", dependencies=[Depends(require_admin)])
+def display_delete(display_id: int):
+    with db.tx() as c:
+        c.execute("DELETE FROM displays WHERE id=?", (display_id,))
+    return {"ok": True}
+
+
+@app.get("/api/fully-devices", dependencies=[Depends(require_admin)])
+async def fully_devices():
+    return {"devices": await ha.fully_devices()}
+
+
+class RolePatch(BaseModel):
+    name: Optional[str] = None
+    url: Optional[str] = None
+
+
+@app.patch("/api/roles/{key}", dependencies=[Depends(require_admin)])
+async def role_patch(key: str, body: RolePatch):
+    if key not in roles_map():
+        raise HTTPException(404, "No such role")
+    with db.tx() as c:
+        if body.name is not None:
+            c.execute("UPDATE roles SET name=? WHERE key=?", (body.name.strip(), key))
+        if body.url is not None:
+            c.execute("UPDATE roles SET url=? WHERE key=?", (body.url.strip(), key))
+    for d in db.rows("SELECT * FROM displays WHERE claimed=1 AND role=?", (key,)):
+        await apply_role(d)
+    return roles_map()[key]
+
+
+# --------------------------------------------------------------------------- settings
+
+class SettingsPatch(BaseModel):
+    bar_open: Optional[bool] = None
+    guest_level: Optional[str] = None
+
+
+def settings_out() -> dict:
+    return {"bar_open": bar_open(), "guest_level": db.get_setting("guest_level", "good"),
+            "ha_url": OPTS["ha_url"], "app_url": OPTS["app_url"],
+            "pin_set": bool(OPTS["admin_pin"]), "ai_task_entity": OPTS["ai_task_entity"]}
+
+
+@app.get("/api/settings")
+def settings_get(request: Request):
+    require_display_or_admin(request)
+    return settings_out()
+
+
+@app.patch("/api/settings", dependencies=[Depends(require_admin)])
+async def settings_patch(body: SettingsPatch):
+    if body.guest_level is not None:
+        if body.guest_level not in ("house", "good", "special"):
+            raise HTTPException(400, "Guest level must be house, good or special")
+        db.set_setting("guest_level", body.guest_level)
+        hub.push_all({"type": "menu"})
+    if body.bar_open is not None and body.bar_open != bar_open():
+        db.set_setting("bar_open", "1" if body.bar_open else "0")
+        await apply_all()
+    return settings_out()
+
+
+# --------------------------------------------------------------------------- depots & shelves
+
+class DepotIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    kind: str = "dry"
+    room: str = ""
+    notes: str = ""
+    shelves: int = Field(default=0, ge=0, le=60)
+
+
+class DepotPatch(BaseModel):
+    name: Optional[str] = None
+    kind: Optional[str] = None
+    room: Optional[str] = None
+    notes: Optional[str] = None
+    sort: Optional[int] = None
+
+
+def _depot_out(dep: dict) -> dict:
+    shelves = db.rows(
+        "SELECT s.*, (SELECT COUNT(*) FROM bottles b WHERE b.shelf_id=s.id AND b.status='in') AS bottles "
+        "FROM shelves s WHERE depot_id=? ORDER BY position, id", (dep["id"],))
+    dep = dict(dep)
+    dep["shelves"] = shelves
+    dep["bottles"] = sum(s["bottles"] for s in shelves)
+    return dep
+
+
+@app.get("/api/depots")
+def depots_list(request: Request):
+    require_display_or_admin(request)
+    return {"depots": [_depot_out(d) for d in db.rows("SELECT * FROM depots ORDER BY sort, name")]}
+
+
+def _add_shelves(c, depot_id: int, count: int, start: int) -> None:
+    for i in range(count):
+        n = start + i
+        code = db.next_shelf_code()
+        c.execute("INSERT INTO shelves(depot_id, name, position, code, created_at) VALUES (?,?,?,?,?)",
+                  (depot_id, f"Shelf {n}", n, code, time.time()))
+
+
+@app.post("/api/depots", dependencies=[Depends(require_admin)])
+def depot_create(body: DepotIn):
+    if body.kind not in ("fridge", "dry"):
+        raise HTTPException(400, "A depot is fridge or dry storage")
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO depots(name, kind, room, notes, sort, created_at) VALUES (?,?,?,?,?,?)",
+                        (body.name.strip(), body.kind, body.room.strip(), body.notes.strip(), 0, time.time()))
+        dep_id = cur.lastrowid
+        _add_shelves(c, dep_id, body.shelves, 1)
+    return _depot_out(db.row("SELECT * FROM depots WHERE id=?", (dep_id,)))
+
+
+@app.patch("/api/depots/{depot_id}", dependencies=[Depends(require_admin)])
+def depot_patch(depot_id: int, body: DepotPatch):
+    if not db.row("SELECT 1 FROM depots WHERE id=?", (depot_id,)):
+        raise HTTPException(404, "No such depot")
+    if body.kind is not None and body.kind not in ("fridge", "dry"):
+        raise HTTPException(400, "A depot is fridge or dry storage")
+    with db.tx() as c:
+        for name in ("name", "kind", "room", "notes", "sort"):
+            val = getattr(body, name)
+            if val is not None:
+                c.execute(f"UPDATE depots SET {name}=? WHERE id=?",
+                          (val.strip() if isinstance(val, str) else val, depot_id))
+    return _depot_out(db.row("SELECT * FROM depots WHERE id=?", (depot_id,)))
+
+
+@app.delete("/api/depots/{depot_id}", dependencies=[Depends(require_admin)])
+def depot_delete(depot_id: int):
+    n = db.row("SELECT COUNT(*) AS n FROM bottles b JOIN shelves s ON s.id=b.shelf_id "
+               "WHERE s.depot_id=? AND b.status='in'", (depot_id,))["n"]
+    if n:
+        raise HTTPException(409, f"This depot still holds {n} bottles. Move them first.")
+    with db.tx() as c:
+        c.execute("DELETE FROM depots WHERE id=?", (depot_id,))
+    return {"ok": True}
+
+
+class ShelvesIn(BaseModel):
+    count: int = Field(default=1, ge=1, le=30)
+
+
+@app.post("/api/depots/{depot_id}/shelves", dependencies=[Depends(require_admin)])
+def shelves_add(depot_id: int, body: ShelvesIn):
+    if not db.row("SELECT 1 FROM depots WHERE id=?", (depot_id,)):
+        raise HTTPException(404, "No such depot")
+    top = db.row("SELECT COALESCE(MAX(position), 0) AS p FROM shelves WHERE depot_id=?", (depot_id,))["p"]
+    with db.tx() as c:
+        _add_shelves(c, depot_id, body.count, top + 1)
+    return _depot_out(db.row("SELECT * FROM depots WHERE id=?", (depot_id,)))
+
+
+class ShelfPatch(BaseModel):
+    name: Optional[str] = None
+    capacity: Optional[int] = None
+    position: Optional[int] = None
+
+
+@app.patch("/api/shelves/{shelf_id}", dependencies=[Depends(require_admin)])
+def shelf_patch(shelf_id: int, body: ShelfPatch):
+    if not db.row("SELECT 1 FROM shelves WHERE id=?", (shelf_id,)):
+        raise HTTPException(404, "No such shelf")
+    with db.tx() as c:
+        if body.name is not None:
+            c.execute("UPDATE shelves SET name=? WHERE id=?", (body.name.strip(), shelf_id))
+        if body.capacity is not None:
+            c.execute("UPDATE shelves SET capacity=? WHERE id=?", (body.capacity or None, shelf_id))
+        if body.position is not None:
+            c.execute("UPDATE shelves SET position=? WHERE id=?", (body.position, shelf_id))
+    return db.row("SELECT * FROM shelves WHERE id=?", (shelf_id,))
+
+
+@app.delete("/api/shelves/{shelf_id}", dependencies=[Depends(require_admin)])
+def shelf_delete(shelf_id: int):
+    n = db.row("SELECT COUNT(*) AS n FROM bottles WHERE shelf_id=? AND status='in'", (shelf_id,))["n"]
+    if n:
+        raise HTTPException(409, f"This shelf still holds {n} bottles. Move them first.")
+    with db.tx() as c:
+        c.execute("DELETE FROM shelves WHERE id=?", (shelf_id,))
+    return {"ok": True}
+
+
+@app.get("/api/barcode.svg")
+def barcode_svg(code: str, module: float = 2.0, height: float = 60):
+    try:
+        return Response(barcode.svg(code, module=module, height=height), media_type="image/svg+xml",
+                        headers={"Cache-Control": "max-age=86400"})
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/labels", response_class=HTMLResponse)
+def labels(request: Request, depot: Optional[int] = None, shelves: str = "", size: str = "sheet"):
+    """A printable page of shelf labels. size=sheet (A4 grid) or size=50x30 (one label per page)."""
+    require_admin(request)
+    if shelves:
+        ids = [int(x) for x in shelves.split(",") if x.strip().isdigit()]
+        marks = ",".join("?" * len(ids)) or "NULL"
+        items = db.rows(f"SELECT s.*, d.name AS depot, d.kind, d.room FROM shelves s JOIN depots d ON d.id=s.depot_id "
+                        f"WHERE s.id IN ({marks}) ORDER BY d.name, s.position", tuple(ids))
+    elif depot:
+        items = db.rows("SELECT s.*, d.name AS depot, d.kind, d.room FROM shelves s JOIN depots d ON d.id=s.depot_id "
+                        "WHERE d.id=? ORDER BY s.position", (depot,))
+    else:
+        items = db.rows("SELECT s.*, d.name AS depot, d.kind, d.room FROM shelves s JOIN depots d ON d.id=s.depot_id "
+                        "ORDER BY d.name, s.position")
+    cards = []
+    for it in items:
+        kind = "Fridge" if it["kind"] == "fridge" else "Dry storage"
+        cards.append(
+            f'<div class="lab"><div class="t">{html.escape(it["depot"])}</div>'
+            f'<div class="s">{html.escape(it["name"])}</div>'
+            f'<div class="b">{barcode.svg(it["code"], module=1.6, height=46)}</div>'
+            f'<div class="c">{html.escape(it["code"])} · {kind}'
+            f'{(" · " + html.escape(it["room"])) if it["room"] else ""}</div></div>'
+        )
+    if size == "50x30":
+        page_css = "@page{size:50mm 30mm;margin:0}.grid{display:block}.lab{width:50mm;height:30mm;border:none;page-break-after:always;padding:1.5mm 2mm}"
+    else:
+        page_css = "@page{size:A4;margin:10mm}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm}.lab{border:1px dashed #bbb;height:32mm;padding:2mm 3mm}"
+    return HTMLResponse(f"""<!doctype html><html><head><meta charset="utf-8"><title>Shelf labels</title>
+<style>
+body{{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;color:#000}}
+.bar{{padding:10px 14px;background:#f2f2f2;border-bottom:1px solid #ddd;font-size:14px}}
+.bar button{{font-size:14px;padding:6px 12px}}
+.lab{{box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center}}
+.t{{font-weight:700;font-size:11pt;line-height:1.1}} .s{{font-size:10pt}}
+.b svg{{width:100%;max-width:46mm;height:auto;display:block;margin:1mm auto}}
+.c{{font-size:7pt;color:#333}}
+{page_css}
+@media print{{.bar{{display:none}}}}
+</style></head><body>
+<div class="bar">{len(items)} labels · <button onclick="print()">Print</button>
+ · <a href="?{'depot=' + str(depot) if depot else 'shelves=' + html.escape(shelves)}&size={'sheet' if size == '50x30' else '50x30'}">
+ {'A4 sheet' if size == '50x30' else 'One per 50×30 mm label'}</a></div>
+<div class="grid">{''.join(cards) or '<p style="padding:20px">No shelves yet.</p>'}</div></body></html>""")
+
+
+# --------------------------------------------------------------------------- scanning
+
+def _wine_summary(w: dict) -> dict:
+    locs = db.rows(
+        "SELECT s.id AS shelf_id, s.name AS shelf, d.id AS depot_id, d.name AS depot, d.kind, COUNT(*) AS n "
+        "FROM bottles b JOIN shelves s ON s.id=b.shelf_id JOIN depots d ON d.id=s.depot_id "
+        "WHERE b.wine_id=? AND b.status='in' GROUP BY s.id ORDER BY d.name, s.position", (w["id"],))
+    unplaced = db.row("SELECT COUNT(*) AS n FROM bottles WHERE wine_id=? AND status='in' AND shelf_id IS NULL",
+                      (w["id"],))["n"]
+    out = dict(w)
+    out["in_stock"] = sum(l["n"] for l in locs) + unplaced
+    out["locations"] = locs
+    out["unplaced"] = unplaced
+    return out
+
+
+@app.get("/api/scan")
+def scan(request: Request, code: str):
+    """Work out what a scanned code is: one of our shelves, a known wine, or something new."""
+    require_display_or_admin(request)
+    code = code.strip()
+    sh = db.row("SELECT s.*, d.name AS depot, d.kind, d.room FROM shelves s JOIN depots d ON d.id=s.depot_id "
+                "WHERE s.code=?", (code.upper(),))
+    if sh:
+        bottles = db.rows(
+            "SELECT w.id, w.producer, w.name, w.vintage, w.colour, COUNT(*) AS n FROM bottles b "
+            "JOIN wines w ON w.id=b.wine_id WHERE b.shelf_id=? AND b.status='in' "
+            "GROUP BY w.id ORDER BY w.producer, w.name", (sh["id"],))
+        return {"type": "shelf", "shelf": sh, "wines": bottles,
+                "where": f"{sh['depot']} · {sh['name']}"}
+    w = db.row("SELECT * FROM wines WHERE barcode=?", (code,))
+    if w:
+        return {"type": "wine", "wine": _wine_summary(w)}
+    return {"type": "unknown", "code": code}
+
+
+# --------------------------------------------------------------------------- wines & bottles
+
+class WineIn(BaseModel):
+    barcode: Optional[str] = None
+    producer: str = ""
+    name: str = ""
+    vintage: str = ""
+    colour: str = ""
+    country: str = ""
+    region: str = ""
+    grapes: str = ""
+    abv: str = ""
+    tasting_notes: str = ""
+    food_pairing: str = ""
+    drink_from: str = ""
+    drink_to: str = ""
+    price: Optional[float] = None
+    tier: Optional[str] = None
+    label_image: str = ""
+
+
+WINE_FIELDS = ["barcode", "producer", "name", "vintage", "colour", "country", "region", "grapes", "abv",
+               "tasting_notes", "food_pairing", "drink_from", "drink_to", "price", "tier", "label_image"]
+
+
+def tier_for_price(price: Optional[float]) -> str:
+    if price is None:
+        return "house"
+    if price < 15:
+        return "house"
+    if price <= 40:
+        return "good"
+    return "special"
+
+
+@app.get("/api/wines")
+def wines_list(request: Request, q: str = "", stock: str = "any"):
+    _require_stock_role(require_display_or_admin(request))
+    sql = "SELECT * FROM wines"
+    args: tuple = ()
+    if q.strip():
+        like = f"%{q.strip()}%"
+        sql += " WHERE producer LIKE ? OR name LIKE ? OR region LIKE ? OR grapes LIKE ? OR vintage LIKE ? OR barcode=?"
+        args = (like, like, like, like, like, q.strip())
+    sql += " ORDER BY producer, name, vintage"
+    out = [_wine_summary(w) for w in db.rows(sql, args)]
+    if stock == "in":
+        out = [w for w in out if w["in_stock"] > 0]
+    return {"wines": out}
+
+
+@app.get("/api/wines/{wine_id}")
+def wine_get(request: Request, wine_id: int):
+    require_display_or_admin(request)
+    w = db.row("SELECT * FROM wines WHERE id=?", (wine_id,))
+    if not w:
+        raise HTTPException(404, "No such wine")
+    return _wine_summary(w)
+
+
+def _check_wine(body: WineIn) -> dict:
+    data = body.model_dump()
+    if data.get("barcode"):
+        data["barcode"] = data["barcode"].strip() or None
+    if data.get("tier") is None:
+        data["tier"] = tier_for_price(data.get("price"))
+    if data["tier"] not in TIERS:
+        raise HTTPException(400, "Tier must be house, good, special or private")
+    return data
+
+
+@app.post("/api/wines")
+def wine_create(request: Request, body: WineIn):
+    _require_stock_role(require_display_or_admin(request))
+    data = _check_wine(body)
+    if data.get("barcode") and db.row("SELECT 1 FROM wines WHERE barcode=?", (data["barcode"],)):
+        raise HTTPException(409, "A wine with this barcode already exists")
+    t = time.time()
+    cols = WINE_FIELDS + ["created_at", "updated_at"]
+    vals = [data.get(f) for f in WINE_FIELDS] + [t, t]
+    with db.tx() as c:
+        cur = c.execute(f"INSERT INTO wines({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", vals)
+        wid = cur.lastrowid
+    hub.push_all({"type": "menu"})
+    return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (wid,)))
+
+
+@app.patch("/api/wines/{wine_id}", dependencies=[Depends(require_admin)])
+def wine_patch(wine_id: int, body: dict):
+    if not db.row("SELECT 1 FROM wines WHERE id=?", (wine_id,)):
+        raise HTTPException(404, "No such wine")
+    sets, args = [], []
+    for f in WINE_FIELDS:
+        if f in body:
+            v = body[f]
+            if f == "tier" and v not in TIERS:
+                raise HTTPException(400, "Tier must be house, good, special or private")
+            if f == "price":
+                v = None if v in ("", None) else float(v)
+            if f == "barcode":
+                v = (v or "").strip() or None
+            sets.append(f"{f}=?")
+            args.append(v)
+    if sets:
+        sets.append("updated_at=?")
+        args.append(time.time())
+        with db.tx() as c:
+            c.execute(f"UPDATE wines SET {', '.join(sets)} WHERE id=?", (*args, wine_id))
+    hub.push_all({"type": "menu"})
+    return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (wine_id,)))
+
+
+@app.delete("/api/wines/{wine_id}", dependencies=[Depends(require_admin)])
+def wine_delete(wine_id: int):
+    with db.tx() as c:
+        c.execute("DELETE FROM wines WHERE id=?", (wine_id,))
+    hub.push_all({"type": "menu"})
+    return {"ok": True}
+
+
+class BottlesIn(BaseModel):
+    wine_id: int
+    shelf_id: Optional[int] = None
+    count: int = Field(default=1, ge=1, le=120)
+
+
+@app.post("/api/bottles")
+def bottles_add(request: Request, body: BottlesIn):
+    d = require_display_or_admin(request)
+    _require_stock_role(d)
+    if not db.row("SELECT 1 FROM wines WHERE id=?", (body.wine_id,)):
+        raise HTTPException(404, "No such wine")
+    if body.shelf_id and not db.row("SELECT 1 FROM shelves WHERE id=?", (body.shelf_id,)):
+        raise HTTPException(404, "No such shelf")
+    t = time.time()
+    with db.tx() as c:
+        for _ in range(body.count):
+            c.execute("INSERT INTO bottles(wine_id, shelf_id, status, added_at) VALUES (?,?,?,?)",
+                      (body.wine_id, body.shelf_id, "in", t))
+    hub.push_all({"type": "menu"})
+    return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (body.wine_id,)))
+
+
+class MoveIn(BaseModel):
+    wine_id: int
+    from_shelf: Optional[int] = None
+    to_shelf: int
+    count: int = Field(default=1, ge=1, le=120)
+
+
+@app.post("/api/bottles/move")
+def bottles_move(request: Request, body: MoveIn):
+    d = require_display_or_admin(request)
+    _require_stock_role(d)
+    if not db.row("SELECT 1 FROM shelves WHERE id=?", (body.to_shelf,)):
+        raise HTTPException(404, "No such shelf")
+    cond = "shelf_id IS NULL" if body.from_shelf is None else "shelf_id=?"
+    args = (body.wine_id,) if body.from_shelf is None else (body.wine_id, body.from_shelf)
+    ids = [r["id"] for r in db.rows(
+        f"SELECT id FROM bottles WHERE wine_id=? AND status='in' AND {cond} ORDER BY added_at LIMIT ?",
+        (*args, body.count))]
+    if len(ids) < body.count:
+        raise HTTPException(409, f"Only {len(ids)} bottles there to move")
+    with db.tx() as c:
+        c.executemany("UPDATE bottles SET shelf_id=? WHERE id=?", [(body.to_shelf, i) for i in ids])
+    return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (body.wine_id,)))
+
+
+class RemoveIn(BaseModel):
+    wine_id: int
+    shelf_id: Optional[int] = None
+    count: int = Field(default=1, ge=1, le=120)
+    status: str = "consumed"
+
+
+@app.post("/api/bottles/remove")
+def bottles_remove(request: Request, body: RemoveIn):
+    d = require_display_or_admin(request)
+    _require_stock_role(d)
+    if body.status not in ("consumed", "removed"):
+        raise HTTPException(400, "status must be consumed or removed")
+    cond, args = "", (body.wine_id,)
+    if body.shelf_id is not None:
+        cond, args = " AND shelf_id=?", (body.wine_id, body.shelf_id)
+    ids = [r["id"] for r in db.rows(
+        f"SELECT id FROM bottles WHERE wine_id=? AND status='in'{cond} ORDER BY added_at LIMIT ?",
+        (*args, body.count))]
+    if len(ids) < body.count:
+        raise HTTPException(409, f"Only {len(ids)} bottles to take out")
+    with db.tx() as c:
+        c.executemany("UPDATE bottles SET status=?, removed_at=? WHERE id=?",
+                      [(body.status, time.time(), i) for i in ids])
+    hub.push_all({"type": "menu"})
+    return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (body.wine_id,)))
+
+
+def _require_stock_role(d: Optional[dict]) -> None:
+    """Displays may change stock only while in the bar service role; admins always may."""
+    if d is None:
+        return
+    if effective_role(d) != "bar_service":
+        raise HTTPException(403, "This screen can't change stock in its current role")
+
+
+# --------------------------------------------------------------------------- label reading
+
+@app.post("/api/label")
+async def label_read(request: Request, image: UploadFile = File(...), barcode_value: str = Form("")):
+    d = require_display_or_admin(request)
+    _require_stock_role(d)
+    data = await image.read()
+    if len(data) > 12 * 1024 * 1024:
+        raise HTTPException(413, "Photo too large")
+    name = f"{uuid.uuid4().hex}.jpg"
+    LABEL_DIR.mkdir(parents=True, exist_ok=True)
+    (LABEL_DIR / name).write_bytes(data)
+    media_id = f"media-source://media_source/local/cellar/labels/{name}"
+    try:
+        fields = await ha.identify_wine(media_id, OPTS["ai_task_entity"], barcode_value.strip())
+    except Exception as e:  # noqa: BLE001
+        log.warning("Label reading failed: %s", e)
+        return {"label_image": name, "fields": {}, "error": "Claude couldn't read this label. Fill it in by hand."}
+    return {"label_image": name, "fields": fields}
+
+
+@app.get("/api/labels/{name}")
+def label_image(name: str):
+    p = LABEL_DIR / Path(name).name
+    if not p.exists():
+        raise HTTPException(404, "No such image")
+    return FileResponse(p, media_type="image/jpeg")
+
+
+# --------------------------------------------------------------------------- guest menu
+
+@app.get("/api/menu")
+def menu(request: Request):
+    require_display_or_admin(request)
+    level = db.get_setting("guest_level", "good")
+    allowed = TIERS[: TIERS.index(level) + 1] if level in TIERS else ["house"]
+    marks = ",".join("?" * len(allowed))
+    wines = [_wine_summary(w) for w in db.rows(
+        f"SELECT * FROM wines WHERE tier IN ({marks}) ORDER BY colour, producer, name", tuple(allowed))]
+    wines = [w for w in wines if w["in_stock"] > 0]
+    year = time.localtime().tm_year
+    for w in wines:
+        for k in ("price", "barcode", "tier"):
+            w.pop(k, None)  # guests never see prices, barcodes or tiers
+        try:
+            w["ready"] = int(w["drink_from"] or 0) <= year <= int(w["drink_to"] or 9999)
+        except ValueError:
+            w["ready"] = None
+    return {"wines": wines, "bar_open": bar_open()}
+
+
+# --------------------------------------------------------------------------- background
+
+async def _offline_watch() -> None:
+    """DSP-07: tell Peter when a bar display has been gone 10 minutes while the bar is open."""
+    alerted: set[int] = set()
+    while True:
+        await asyncio.sleep(60)
+        try:
+            if not bar_open():
+                alerted.clear()
+                continue
+            bar_roles = {k for k, r in roles_map().items() if r["is_bar"]}
+            for d in db.rows("SELECT * FROM displays WHERE claimed=1"):
+                if d["role"] not in bar_roles:
+                    continue
+                gone = time.time() - (d["last_seen"] or 0)
+                if gone > OFFLINE_ALERT_SECONDS and not hub.connected(d["key"]):
+                    if d["id"] not in alerted:
+                        alerted.add(d["id"])
+                        await ha.notify(OPTS["notify_service"],
+                                        f"{d['name']} has been offline for {int(gone // 60)} minutes.",
+                                        "Bar display offline")
+                else:
+                    alerted.discard(d["id"])
+        except Exception as e:  # noqa: BLE001
+            log.warning("Offline watch: %s", e)

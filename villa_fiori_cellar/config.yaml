@@ -1,0 +1,36 @@
+name: Villa Fiori Cellar
+version: "0.1.0"
+slug: villa_fiori_cellar
+description: Wine cellar stock, depots and shelf labels, a bar menu, and tablets that switch roles.
+url: https://github.com/peterjamieson971/villa-fiori-cellar
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:bottle-wine
+panel_title: Cellar
+panel_admin: true
+homeassistant_api: true
+ports:
+  8099/tcp: 8765
+ports_description:
+  8099/tcp: Cellar for tablets and the bar handheld on the home network
+map:
+  - type: media
+    read_only: false
+options:
+  admin_pin: ""
+  ha_url: "http://homeassistant.local:8123"
+  app_url: "http://homeassistant.local:8765"
+  ai_task_entity: "ai_task.claude_ai_task"
+  notify_service: ""
+schema:
+  admin_pin: password?
+  ha_url: url
+  app_url: url
+  ai_task_entity: str
+  notify_service: str?

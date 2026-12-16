@@ -1,0 +1,781 @@
+/* Villa Fiori Cellar — screens shared by the admin app (index.html) and displays (launcher.html). */
+"use strict";
+
+const C = {
+  mode: window.CELLAR_MODE || "admin",          // "admin" or "display"
+  key: localStorage.getItem("cellar_display_key") || "",
+  token: sessionStorage.getItem("cellar_admin_token") || "",
+  settings: null,
+};
+
+/* ------------------------------------------------------------------ helpers */
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "html") el.innerHTML = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {});
+  if (C.token) headers["X-Admin-Token"] = C.token;
+  if (C.mode === "display" && C.key) headers["X-Display-Key"] = C.key;
+  let body = opts.body;
+  if (body && !(body instanceof FormData) && typeof body !== "string") {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(body);
+  }
+  const r = await fetch(path.replace(/^\//, ""), { method: opts.method || "GET", headers, body });
+  if (r.status === 401 && C.mode === "admin") { await login(); return api(path, opts); }
+  let data = null;
+  try { data = await r.json(); } catch (_) { /* empty body */ }
+  if (!r.ok) throw new Error((data && data.detail) || `Request failed (${r.status})`);
+  return data;
+}
+
+let toastTimer;
+function toast(msg, err = false) {
+  document.querySelectorAll(".toast").forEach(t => t.remove());
+  const t = h("div", { class: "toast" + (err ? " err" : "") }, msg);
+  document.body.append(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.remove(), err ? 5000 : 2600);
+}
+
+function wineTitle(w) {
+  return [w.producer, w.name && w.name !== w.producer ? w.name : "", w.vintage].filter(Boolean).join(" · ") || "Unnamed wine";
+}
+
+function colourPill(c) {
+  if (!c) return null;
+  const cls = c.toLowerCase().startsWith("ros") ? "rose" : c.toLowerCase();
+  return h("span", { class: "pill " + cls }, c);
+}
+
+function stepper(value = 1, min = 1, max = 120) {
+  const input = h("input", { type: "number", value, min, max, inputmode: "numeric" });
+  const set = v => { input.value = Math.max(min, Math.min(max, v)); };
+  const el = h("span", { class: "stepper" },
+    h("button", { type: "button", onclick: () => set(+input.value - 1) }, "−"),
+    input,
+    h("button", { type: "button", onclick: () => set(+input.value + 1) }, "+"));
+  el.value = () => Math.max(min, Math.min(max, parseInt(input.value || "1", 10)));
+  return el;
+}
+
+function dialog(title, ...content) {
+  const close = () => ov.remove();
+  const ov = h("div", { class: "overlay", onclick: e => { if (e.target === ov) close(); } },
+    h("div", { class: "dialog" }, h("h2", {}, title), ...content));
+  document.body.append(ov);
+  ov.close = close;
+  return ov;
+}
+
+function confirmBox(msg, yes = "Yes") {
+  return new Promise(res => {
+    const d = dialog(msg,
+      h("div", { class: "row", style: "justify-content:flex-end;margin-top:16px" },
+        h("button", { onclick: () => { d.close(); res(false); } }, "Cancel"),
+        h("button", { class: "primary", onclick: () => { d.close(); res(true); } }, yes)));
+  });
+}
+
+/* ------------------------------------------------------------------ scanner
+   The handheld's scanner types the barcode followed by Enter, like a fast keyboard.
+   We watch every key; a burst of 4+ characters at scanner speed ending in Enter is a scan.
+   If the burst landed in a text box, it is taken back out so the field isn't polluted. */
+
+let scanHandler = null;
+function onScan(fn) { scanHandler = fn; }
+(function installScanner() {
+  let buf = "", times = [];
+  document.addEventListener("keydown", e => {
+    const t = performance.now();
+    if (e.key === "Enter") {
+      const fast = buf.length >= 4 && times.length > 1 && (times[times.length - 1] - times[0]) / (times.length - 1) < 45;
+      if (fast && scanHandler) {
+        e.preventDefault();
+        const code = buf;
+        const el = document.activeElement;
+        if (el && "value" in el && typeof el.value === "string" && el.value.endsWith(code)) {
+          el.value = el.value.slice(0, -code.length);
+        }
+        buf = ""; times = [];
+        scanHandler(code.trim());
+        return;
+      }
+      buf = ""; times = [];
+      return;
+    }
+    if (e.key.length !== 1) return;
+    if (times.length && t - times[times.length - 1] > 120) { buf = ""; times = []; }
+    buf += e.key; times.push(t);
+  }, true);
+})();
+
+/* ------------------------------------------------------------------ admin login */
+
+let loginPromise = null;
+function login() {
+  if (loginPromise) return loginPromise;
+  loginPromise = new Promise(resolve => {
+    const pin = h("input", { type: "password", inputmode: "numeric", autocomplete: "off", placeholder: "PIN" });
+    const err = h("div", { class: "muted small" });
+    const go = async () => {
+      try {
+        const r = await fetch("api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: pin.value }) });
+        if (!r.ok) throw new Error("Wrong PIN");
+        C.token = (await r.json()).token;
+        sessionStorage.setItem("cellar_admin_token", C.token);
+        d.close(); loginPromise = null; resolve();
+      } catch (e) { err.textContent = e.message; pin.value = ""; pin.focus(); }
+    };
+    pin.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+    const d = dialog("Admin PIN", pin, err,
+      h("div", { class: "row", style: "justify-content:flex-end;margin-top:14px" }, h("button", { class: "primary", onclick: go }, "Unlock")));
+    setTimeout(() => pin.focus(), 50);
+  });
+  return loginPromise;
+}
+
+/* ------------------------------------------------------------------ layout */
+
+const root = () => document.getElementById("app");
+
+function page(title, ...content) {
+  const r = root();
+  r.innerHTML = "";
+  if (C.mode === "admin") {
+    r.append(h("header", { class: "top" },
+      h("a", { class: "brand", href: "#/" }, "Cellar"),
+      title ? h("span", { class: "muted" }, "· " + title) : null,
+      h("span", { class: "spacer" }),
+      barSwitch()));
+  } else {
+    r.append(h("header", { class: "top" },
+      h("span", { class: "brand" }, "Bar service"),
+      h("span", { class: "spacer" }),
+      title ? h("span", { class: "muted" }, title) : null));
+  }
+  r.append(h("main", {}, ...content));
+  window.scrollTo(0, 0);
+}
+
+function barSwitch() {
+  const input = h("input", { type: "checkbox" });
+  const label = h("span", { class: "small muted" }, "Bar");
+  const sw = h("label", { class: "switch", title: "Bar open" }, input, h("span"));
+  api("api/settings").then(s => {
+    C.settings = s; input.checked = s.bar_open; label.textContent = s.bar_open ? "Bar open" : "Bar closed";
+  }).catch(() => {});
+  input.addEventListener("change", async () => {
+    try {
+      const s = await api("api/settings", { method: "PATCH", body: { bar_open: input.checked } });
+      label.textContent = s.bar_open ? "Bar open" : "Bar closed";
+      toast(s.bar_open ? "Bar open: bar screens are back on their roles" : "Bar closed: bar screens on standby");
+    } catch (e) { toast(e.message, true); input.checked = !input.checked; }
+  });
+  return h("span", { class: "row" }, label, sw);
+}
+
+/* ------------------------------------------------------------------ home */
+
+function viewHome() {
+  page("",
+    h("div", { class: "tiles" },
+      tile("#/stock", "📦", "Stock in & out", "Scan bottles and shelves"),
+      tile("#/wines", "🍷", "Wines", "Everything in the cellar"),
+      tile("#/depots", "🗄️", "Depots & shelves", "Fridges, racks, labels"),
+      tile("#/displays", "📱", "Displays", "Tablets and their roles"),
+      tile("#/settings", "⚙️", "Settings", "Guest level and roles")));
+}
+function tile(href, icon, title, sub) {
+  return h("a", { class: "tile", href }, h("span", { class: "icon" }, icon),
+    h("span", {}, h("div", { class: "big" }, title), h("div", { class: "muted small" }, sub)));
+}
+
+/* ------------------------------------------------------------------ stock in & out */
+
+const stock = { mode: "add", shelf: null };
+
+function viewStock() {
+  const modeBtns = [["add", "Add bottles"], ["out", "Take out"], ["move", "Move"]].map(([m, l]) =>
+    h("button", { class: stock.mode === m ? "primary small" : "small", onclick: () => { stock.mode = m; viewStock(); } }, l));
+  const manual = h("input", { placeholder: "Or type a barcode", inputmode: "text", autocomplete: "off" });
+  manual.addEventListener("keydown", e => { if (e.key === "Enter" && manual.value.trim()) { handleScan(manual.value.trim()); manual.value = ""; } });
+  const photoBtn = h("button", { onclick: () => newWineFlow("") }, "📷 No barcode? Photograph the label");
+  const context = stock.shelf
+    ? h("div", { class: "context" },
+        h("span", { class: "grow" }, "Shelf: ", h("b", {}, stock.shelf.where),
+          h("div", { class: "small muted" }, stock.mode === "add" ? "Each bottle you scan now goes on this shelf." : "")),
+        h("button", { class: "small ghost", onclick: () => { stock.shelf = null; viewStock(); } }, "Clear"))
+    : null;
+  const prompt = {
+    add: stock.shelf ? "Scan a bottle to put it on this shelf" : "Scan a bottle, or a shelf first",
+    out: "Scan the bottle you're taking out",
+    move: "Scan the bottle you're moving",
+  }[stock.mode];
+  page("Stock",
+    h("div", { class: "row", style: "margin-bottom:14px" }, ...modeBtns),
+    context,
+    h("div", { class: "scanbox live" }, h("div", { class: "big" }, prompt),
+      h("div", { class: "muted small", style: "margin-top:6px" }, "Press the scan button on the side of the handheld")),
+    h("div", { class: "stack", style: "margin-top:14px" }, manual, photoBtn),
+    h("div", { id: "stock-result", style: "margin-top:16px" }));
+  onScan(handleScan);
+}
+
+function stockResult(...kids) {
+  const el = document.getElementById("stock-result");
+  if (!el) return;
+  el.innerHTML = "";
+  el.append(...kids);
+}
+
+async function handleScan(code) {
+  let r;
+  try { r = await api("api/scan?code=" + encodeURIComponent(code)); }
+  catch (e) { toast(e.message, true); return; }
+  if (r.type === "shelf") {
+    stock.shelf = { id: r.shelf.id, where: r.where };
+    viewStock();
+    stockResult(shelfCard(r));
+    return;
+  }
+  if (r.type === "wine") return wineScanned(r.wine);
+  if (stock.mode !== "add") { toast("That barcode isn't in the cellar yet", true); return; }
+  newWineFlow(code);
+}
+
+function shelfCard(r) {
+  return h("div", { class: "card" },
+    h("h2", {}, r.where),
+    r.wines.length
+      ? h("div", { class: "list" }, r.wines.map(w => h("div", { class: "item" },
+          h("div", { class: "grow" }, h("div", { class: "title" }, wineTitle(w))), colourPill(w.colour), h("span", { class: "count" }, w.n))))
+      : h("div", { class: "muted" }, "Empty shelf."));
+}
+
+async function wineScanned(w) {
+  if (stock.mode === "add" && stock.shelf) {
+    try {
+      const out = await api("api/bottles", { method: "POST", body: { wine_id: w.id, shelf_id: stock.shelf.id, count: 1 } });
+      toast(`Added 1 × ${wineTitle(w)} → ${stock.shelf.where}`);
+      stockResult(wineCard(out));
+    } catch (e) { toast(e.message, true); }
+    return;
+  }
+  if (stock.mode === "out") return takeOutFlow(w);
+  if (stock.mode === "move") return moveFlow(w);
+  addBottlesFlow(w);
+}
+
+function wineCard(w, extra) {
+  return h("div", { class: "card" },
+    h("div", { class: "row between" }, h("h2", { style: "margin:0" }, wineTitle(w)), colourPill(w.colour)),
+    h("div", { class: "muted small", style: "margin:4px 0 10px" }, [w.region, w.country].filter(Boolean).join(", ")),
+    h("div", {}, h("b", {}, w.in_stock), " in the cellar"),
+    w.locations && w.locations.length
+      ? h("div", { class: "list", style: "margin-top:10px" }, w.locations.map(l =>
+          h("div", { class: "item" }, h("span", { class: "pill " + l.kind }, l.kind === "fridge" ? "Fridge" : "Dry"),
+            h("div", { class: "grow" }, `${l.depot} · ${l.shelf}`), h("span", { class: "count" }, l.n))))
+      : null,
+    w.unplaced ? h("div", { class: "muted small", style: "margin-top:8px" }, `${w.unplaced} not on a shelf yet`) : null,
+    extra || null);
+}
+
+function pickShelfThen(title, done) {
+  // Wait for a shelf scan, or let them choose from the list.
+  const list = h("div", { class: "list", style: "margin-top:12px" }, h("div", { class: "spinner" }));
+  const d = dialog(title, h("div", { class: "scanbox live" }, h("div", { class: "big" }, "Scan the shelf label")),
+    h("div", { class: "muted small", style: "margin-top:10px" }, "or choose:"), list,
+    h("div", { class: "row", style: "justify-content:flex-end;margin-top:12px" },
+      h("button", { onclick: () => { d.close(); onScan(handleScan); done(null, true); } }, "Cancel")));
+  const prev = scanHandler;
+  onScan(async code => {
+    const r = await api("api/scan?code=" + encodeURIComponent(code)).catch(e => ({ type: "error", e }));
+    if (r.type !== "shelf") { toast("That's not a shelf label", true); return; }
+    d.close(); onScan(prev); done({ id: r.shelf.id, where: r.where });
+  });
+  api("api/depots").then(({ depots }) => {
+    list.innerHTML = "";
+    if (!depots.length) list.append(h("div", { class: "muted" }, "No depots yet. Add them under Depots & shelves."));
+    depots.forEach(dep => dep.shelves.forEach(s => list.append(
+      h("button", { class: "item", style: "width:100%", onclick: () => { d.close(); onScan(prev); done({ id: s.id, where: `${dep.name} · ${s.name}` }); } },
+        h("span", { class: "pill " + dep.kind }, dep.kind === "fridge" ? "Fridge" : "Dry"),
+        h("span", { class: "grow", style: "text-align:left" }, `${dep.name} · ${s.name}`),
+        h("span", { class: "muted small" }, `${s.bottles} in`)))));
+  });
+}
+
+function addBottlesFlow(w) {
+  const qty = stepper(1);
+  stockResult(wineCard(w, h("div", { class: "stack", style: "margin-top:14px" },
+    h("label", {}, "How many bottles are you adding?"), qty,
+    h("button", { class: "primary wide", onclick: () => pickShelfThen("Where are they going?", async (shelf, cancelled) => {
+      if (cancelled) return;
+      try {
+        const out = await api("api/bottles", { method: "POST", body: { wine_id: w.id, shelf_id: shelf ? shelf.id : null, count: qty.value() } });
+        toast(`Added ${qty.value()} × ${wineTitle(w)} → ${shelf.where}`);
+        stock.shelf = shelf; viewStock(); stockResult(wineCard(out));
+      } catch (e) { toast(e.message, true); }
+    }) }, "Choose the shelf"))));
+}
+
+function takeOutFlow(w) {
+  if (!w.in_stock) { stockResult(wineCard(w)); toast("None of these left in the cellar", true); return; }
+  const qty = stepper(1, 1, w.in_stock);
+  const locs = w.locations.length > 1
+    ? h("select", {}, w.locations.map(l => h("option", { value: l.shelf_id }, `${l.depot} · ${l.shelf} (${l.n})`)))
+    : null;
+  stockResult(wineCard(w, h("div", { class: "stack", style: "margin-top:14px" },
+    locs ? h("label", {}, "From which shelf?") : null, locs,
+    h("label", {}, "How many?"), qty,
+    h("button", { class: "primary wide", onclick: async () => {
+      const shelf_id = locs ? +locs.value : (w.locations[0] ? w.locations[0].shelf_id : null);
+      try {
+        const out = await api("api/bottles/remove", { method: "POST", body: { wine_id: w.id, shelf_id, count: qty.value(), status: "consumed" } });
+        toast(`Taken out: ${qty.value()} × ${wineTitle(w)}`); stockResult(wineCard(out));
+      } catch (e) { toast(e.message, true); }
+    } }, "Take out"))));
+}
+
+function moveFlow(w) {
+  if (!w.in_stock) { toast("None of these in the cellar to move", true); return; }
+  const from = h("select", {},
+    w.locations.map(l => h("option", { value: l.shelf_id }, `${l.depot} · ${l.shelf} (${l.n})`)),
+    w.unplaced ? h("option", { value: "" }, `Not on a shelf (${w.unplaced})`) : null);
+  const qty = stepper(1, 1, w.in_stock);
+  stockResult(wineCard(w, h("div", { class: "stack", style: "margin-top:14px" },
+    h("label", {}, "Moving from"), from, h("label", {}, "How many?"), qty,
+    h("button", { class: "primary wide", onclick: () => pickShelfThen("Moving to which shelf?", async (shelf, cancelled) => {
+      if (cancelled) return;
+      try {
+        const out = await api("api/bottles/move", { method: "POST", body: { wine_id: w.id, from_shelf: from.value ? +from.value : null, to_shelf: shelf.id, count: qty.value() } });
+        toast(`Moved ${qty.value()} → ${shelf.where}`); stockResult(wineCard(out));
+      } catch (e) { toast(e.message, true); }
+    }) }, "Choose the new shelf"))));
+}
+
+/* New wine: photo of the label → Claude fills the form → save → bottles onto a shelf. */
+function newWineFlow(barcodeValue) {
+  const file = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
+  const status = h("div", { class: "stack" });
+  const card = h("div", { class: "card" },
+    h("h2", {}, "New wine"),
+    barcodeValue ? h("div", { class: "muted small" }, "Barcode ", h("b", {}, barcodeValue), " isn't in the cellar yet.") : null,
+    h("div", { class: "stack", style: "margin-top:12px" },
+      h("button", { class: "gold wide", onclick: () => file.click() }, "📷 Photograph the front label"),
+      h("button", { class: "wide ghost", onclick: () => wineForm({ barcode: barcodeValue }, "") }, "Type it in instead")),
+    status, file);
+  stockResult(card);
+  file.addEventListener("change", async () => {
+    const f = file.files[0];
+    if (!f) return;
+    status.innerHTML = "";
+    status.append(h("div", { class: "spinner" }), h("div", { class: "muted", style: "text-align:center" }, "Claude is reading the label…"));
+    try {
+      const fd = new FormData();
+      fd.append("image", await shrink(f), "label.jpg");
+      fd.append("barcode_value", barcodeValue || "");
+      const r = await api("api/label", { method: "POST", body: fd });
+      if (r.error) toast(r.error, true);
+      wineForm(Object.assign({ barcode: barcodeValue }, r.fields || {}), r.label_image);
+    } catch (e) { status.innerHTML = ""; toast(e.message, true); }
+  });
+}
+
+async function shrink(file, max = 1600) {
+  // Phone cameras make 4–12 MB photos; 1600 px is plenty to read a label.
+  try {
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(res => c.toBlob(res, "image/jpeg", 0.85));
+  } catch (_) { return file; }
+}
+
+const WINE_FORM = [
+  ["producer", "Producer"], ["name", "Wine"], ["vintage", "Vintage"], ["colour", "Colour"],
+  ["region", "Region"], ["country", "Country"], ["grapes", "Grapes"], ["abv", "ABV"],
+  ["drink_from", "Drink from"], ["drink_to", "Drink until"],
+];
+
+function wineFields(w) {
+  const inputs = {};
+  const grid = h("div", { class: "grid2" }, WINE_FORM.map(([k, l]) => {
+    inputs[k] = k === "colour"
+      ? h("select", {}, ["", "red", "white", "rosé", "sparkling", "sweet", "fortified"].map(c => h("option", { value: c, selected: (w[k] || "").toLowerCase() === c }, c || "—")))
+      : h("input", { value: w[k] || "" });
+    return h("div", {}, h("label", {}, l), inputs[k]);
+  }));
+  inputs.tasting_notes = h("textarea", {}, w.tasting_notes || "");
+  inputs.food_pairing = h("input", { value: w.food_pairing || "" });
+  inputs.price = h("input", { type: "number", step: "0.01", inputmode: "decimal", value: w.price ?? "" });
+  inputs.tier = h("select", {}, h("option", { value: "" }, "Set from price"),
+    ["house", "good", "special", "private"].map(t => h("option", { value: t, selected: w.tier === t }, t[0].toUpperCase() + t.slice(1))));
+  inputs.barcode = h("input", { value: w.barcode || "" });
+  const el = h("div", { class: "stack" }, grid,
+    h("div", {}, h("label", {}, "Tasting notes"), inputs.tasting_notes),
+    h("div", {}, h("label", {}, "Food"), inputs.food_pairing),
+    h("div", { class: "grid2" },
+      h("div", {}, h("label", {}, "Price paid (£)"), inputs.price),
+      h("div", {}, h("label", {}, "Tier (who can see it)"), inputs.tier)),
+    h("div", {}, h("label", {}, "Barcode"), inputs.barcode));
+  el.read = () => {
+    const out = {};
+    for (const [k, inp] of Object.entries(inputs)) out[k] = inp.value.trim();
+    out.price = out.price === "" ? null : parseFloat(out.price);
+    if (!out.tier) delete out.tier;
+    return out;
+  };
+  return el;
+}
+
+function wineForm(w, labelImage) {
+  const fields = wineFields(w);
+  const conf = w.confidence && w.confidence !== "high"
+    ? h("div", { class: "pill", style: "margin-bottom:10px" }, `Claude's confidence: ${w.confidence}. Please check the details.`) : null;
+  const qty = stepper(1);
+  stockResult(h("div", { class: "card stack" },
+    h("h2", {}, "Check the details"), conf,
+    labelImage ? h("img", { class: "label-thumb", src: "api/labels/" + labelImage }) : null,
+    fields,
+    h("label", {}, "Bottles you're adding now"), qty,
+    h("button", { class: "primary wide", onclick: async () => {
+      const data = Object.assign(fields.read(), { label_image: labelImage || "" });
+      if (!data.producer && !data.name) { toast("Add at least a producer or a wine name", true); return; }
+      let wine;
+      try { wine = await api("api/wines", { method: "POST", body: data }); }
+      catch (e) { toast(e.message, true); return; }
+      const place = async shelf => {
+        try {
+          const out = await api("api/bottles", { method: "POST", body: { wine_id: wine.id, shelf_id: shelf ? shelf.id : null, count: qty.value() } });
+          toast(`Saved ${wineTitle(wine)}: ${qty.value()} bottle${qty.value() > 1 ? "s" : ""}${shelf ? " → " + shelf.where : ""}`);
+          viewStock();
+          stockResult(wineCard(out));
+        } catch (e) { toast(e.message, true); }
+      };
+      if (stock.shelf) place(stock.shelf);
+      else pickShelfThen("Where are they going?", (shelf, cancelled) => place(cancelled ? null : shelf));
+    } }, "Save wine and choose the shelf")));
+}
+
+/* ------------------------------------------------------------------ wines */
+
+async function viewWines() {
+  const q = h("input", { placeholder: "Search producer, wine, region, grape…", value: sessionStorage.getItem("cellar_q") || "" });
+  const onlyIn = h("input", { type: "checkbox", checked: sessionStorage.getItem("cellar_in") !== "0" });
+  const list = h("div", { class: "list" }, h("div", { class: "spinner" }));
+  page("Wines",
+    h("div", { class: "row", style: "margin-bottom:12px" }, h("div", { style: "flex:1;min-width:220px" }, q),
+      h("label", { class: "row", style: "margin:0;color:var(--text)" }, h("span", { class: "switch" }, onlyIn, h("span")), "In stock only")),
+    list);
+  const load = async () => {
+    sessionStorage.setItem("cellar_q", q.value);
+    sessionStorage.setItem("cellar_in", onlyIn.checked ? "1" : "0");
+    const { wines } = await api(`api/wines?q=${encodeURIComponent(q.value)}&stock=${onlyIn.checked ? "in" : "any"}`);
+    list.innerHTML = "";
+    if (!wines.length) list.append(h("div", { class: "muted" }, "No wines yet. Use Stock in & out to add the first bottle."));
+    wines.forEach(w => list.append(h("a", { class: "item", href: "#/wine/" + w.id },
+      h("div", { class: "grow" }, h("div", { class: "title" }, wineTitle(w)),
+        h("div", { class: "sub" }, [w.region, w.tier !== "house" ? w.tier : ""].filter(Boolean).join(" · "))),
+      colourPill(w.colour), h("span", { class: "count" }, w.in_stock))));
+  };
+  let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 250); });
+  onlyIn.addEventListener("change", load);
+  onScan(code => { q.value = code; load(); });
+  load();
+}
+
+async function viewWine(id) {
+  const w = await api("api/wines/" + id);
+  const fields = wineFields(w);
+  page(wineTitle(w),
+    wineCard(w),
+    h("div", { class: "card stack" },
+      w.label_image ? h("img", { class: "label-thumb", src: "api/labels/" + w.label_image }) : null,
+      fields,
+      h("div", { class: "row between" },
+        h("button", { class: "danger", onclick: async () => {
+          if (!(await confirmBox(`Delete ${wineTitle(w)} and its ${w.in_stock} bottles from the cellar?`, "Delete"))) return;
+          await api("api/wines/" + id, { method: "DELETE" }); toast("Deleted"); location.hash = "#/wines";
+        } }, "Delete wine"),
+        h("button", { class: "primary", onclick: async () => {
+          try { await api("api/wines/" + id, { method: "PATCH", body: fields.read() }); toast("Saved"); viewWine(id); }
+          catch (e) { toast(e.message, true); }
+        } }, "Save changes"))));
+  onScan(handleScanFromAnywhere);
+}
+
+function handleScanFromAnywhere(code) { location.hash = "#/stock"; setTimeout(() => handleScan(code), 50); }
+
+/* ------------------------------------------------------------------ depots & shelves */
+
+async function viewDepots() {
+  const { depots } = await api("api/depots");
+  page("Depots",
+    h("div", { class: "row between", style: "margin-bottom:14px" },
+      h("div", { class: "muted" }, "A depot is a fridge or dry storage (a rack or stand). Each shelf in it gets a barcode label."),
+      h("button", { class: "primary", onclick: newDepot }, "+ New depot")),
+    depots.length ? h("div", { class: "list" }, depots.map(d => h("a", { class: "item", href: "#/depot/" + d.id },
+      h("span", { class: "pill " + d.kind }, d.kind === "fridge" ? "Fridge" : "Dry storage"),
+      h("div", { class: "grow" }, h("div", { class: "title" }, d.name),
+        h("div", { class: "sub" }, [d.room, `${d.shelves.length} shelves`].filter(Boolean).join(" · "))),
+      h("span", { class: "count" }, d.bottles))))
+      : h("div", { class: "card muted" }, "No depots yet. Add your first fridge or rack."),
+    depots.length ? h("div", { style: "margin-top:14px" }, h("a", { class: "btn", href: "labels", target: "_blank" }, "🖨️ Print every shelf label")) : null);
+  onScan(handleScanFromAnywhere);
+}
+
+function newDepot() {
+  const name = h("input", { placeholder: "e.g. Bar wine fridge" });
+  const kind = h("select", {}, h("option", { value: "fridge" }, "Fridge storage"), h("option", { value: "dry" }, "Dry storage (rack or stand)"));
+  const room = h("input", { placeholder: "e.g. Bar" });
+  const shelves = stepper(4, 0, 60);
+  const d = dialog("New depot",
+    h("div", { class: "stack" },
+      h("div", {}, h("label", {}, "Name"), name),
+      h("div", {}, h("label", {}, "Type"), kind),
+      h("div", {}, h("label", {}, "Room"), room),
+      h("div", {}, h("label", {}, "Number of shelves"), shelves)),
+    h("div", { class: "row", style: "justify-content:flex-end;margin-top:16px" },
+      h("button", { onclick: () => d.close() }, "Cancel"),
+      h("button", { class: "primary", onclick: async () => {
+        if (!name.value.trim()) { toast("Give the depot a name", true); return; }
+        try {
+          const dep = await api("api/depots", { method: "POST", body: { name: name.value, kind: kind.value, room: room.value, shelves: shelves.value() } });
+          d.close(); location.hash = "#/depot/" + dep.id;
+        } catch (e) { toast(e.message, true); }
+      } }, "Create")));
+  setTimeout(() => name.focus(), 50);
+}
+
+async function viewDepot(id) {
+  const { depots } = await api("api/depots");
+  const d = depots.find(x => x.id === +id);
+  if (!d) { location.hash = "#/depots"; return; }
+  const name = h("input", { value: d.name });
+  const kind = h("select", {}, h("option", { value: "fridge", selected: d.kind === "fridge" }, "Fridge storage"), h("option", { value: "dry", selected: d.kind === "dry" }, "Dry storage (rack or stand)"));
+  const room = h("input", { value: d.room });
+  const addN = stepper(1, 1, 30);
+  page(d.name,
+    h("div", { class: "card stack" },
+      h("div", { class: "grid2" }, h("div", {}, h("label", {}, "Name"), name), h("div", {}, h("label", {}, "Type"), kind)),
+      h("div", {}, h("label", {}, "Room"), room),
+      h("div", { class: "row between" },
+        h("button", { class: "danger", onclick: async () => {
+          if (!(await confirmBox(`Delete ${d.name} and its ${d.shelves.length} shelves?`, "Delete"))) return;
+          try { await api("api/depots/" + id, { method: "DELETE" }); location.hash = "#/depots"; } catch (e) { toast(e.message, true); }
+        } }, "Delete depot"),
+        h("button", { class: "primary", onclick: async () => {
+          try { await api("api/depots/" + id, { method: "PATCH", body: { name: name.value, kind: kind.value, room: room.value } }); toast("Saved"); viewDepot(id); }
+          catch (e) { toast(e.message, true); }
+        } }, "Save"))),
+    h("div", { class: "row between", style: "margin:18px 0 10px" },
+      h("h3", { style: "margin:0" }, `Shelves (${d.shelves.length})`),
+      h("a", { class: "btn", href: "labels?depot=" + d.id, target: "_blank" }, "🖨️ Print labels")),
+    h("div", { class: "list" }, d.shelves.map(s => shelfRow(s, id))),
+    h("div", { class: "row", style: "margin-top:12px" }, addN,
+      h("button", { onclick: async () => {
+        await api(`api/depots/${id}/shelves`, { method: "POST", body: { count: addN.value() } }); viewDepot(id);
+      } }, "+ Add shelves")));
+  onScan(handleScanFromAnywhere);
+}
+
+function shelfRow(s, depotId) {
+  const nm = h("input", { value: s.name, style: "max-width:200px" });
+  nm.addEventListener("change", async () => {
+    try { await api("api/shelves/" + s.id, { method: "PATCH", body: { name: nm.value } }); toast("Renamed"); }
+    catch (e) { toast(e.message, true); }
+  });
+  return h("div", { class: "item" },
+    nm,
+    h("img", { class: "barcode-img", src: `api/barcode.svg?code=${encodeURIComponent(s.code)}&module=1.4&height=40`, alt: s.code }),
+    h("div", { class: "grow small muted" }, s.code),
+    h("span", { class: "count" }, s.bottles),
+    h("a", { class: "btn small", href: "labels?shelves=" + s.id, target: "_blank", title: "Print this label" }, "🖨️"),
+    h("button", { class: "small danger", title: "Delete shelf", onclick: async () => {
+      if (!(await confirmBox(`Delete ${s.name}?`, "Delete"))) return;
+      try { await api("api/shelves/" + s.id, { method: "DELETE" }); viewDepot(depotId); } catch (e) { toast(e.message, true); }
+    } }, "✕"));
+}
+
+/* ------------------------------------------------------------------ displays */
+
+async function viewDisplays() {
+  const data = await api("api/displays");
+  let fully = [];
+  try { fully = (await api("api/fully-devices")).devices; } catch (_) { /* HA not reachable */ }
+  const roleOpts = sel => data.roles.map(r => h("option", { value: r.key, selected: r.key === sel }, r.name));
+  const pending = data.displays.filter(d => !d.claimed);
+  const claimed = data.displays.filter(d => d.claimed);
+  const appUrl = (await api("api/settings").catch(() => ({}))).app_url || "";
+
+  page("Displays",
+    pending.length ? h("div", { class: "card" }, h("h3", {}, "New screens waiting"),
+      h("div", { class: "list" }, pending.map(d => h("div", { class: "item" },
+        h("span", { class: "pill", style: "font-size:20px;letter-spacing:.1em" }, d.pair_code),
+        h("div", { class: "grow" }, h("div", { class: "title" }, "Unnamed screen"), h("div", { class: "sub" }, shortAgent(d.user_agent))),
+        h("button", { class: "primary small", onclick: () => setupDisplay(d, data.roles, fully) }, "Set up"),
+        h("button", { class: "small danger", onclick: async () => { await api("api/displays/" + d.id, { method: "DELETE" }); viewDisplays(); } }, "✕"))))) : null,
+    claimed.length ? h("div", { class: "list" }, claimed.map(d => {
+      const role = h("select", { style: "max-width:240px" }, roleOpts(d.role));
+      role.addEventListener("change", async () => {
+        try { await api("api/displays/" + d.id, { method: "PATCH", body: { role: role.value } }); toast(`${d.name} → ${role.selectedOptions[0].textContent}`); viewDisplays(); }
+        catch (e) { toast(e.message, true); }
+      });
+      const act = (a, v) => api(`api/displays/${d.id}/action`, { method: "POST", body: { action: a, value: v } })
+        .then(() => toast("Done")).catch(e => toast(e.message, true));
+      const isFully = d.kind === "fully" && d.fully_device;
+      const showing = d.effective_role !== d.role ? h("div", { class: "sub" }, "Showing Standby while the bar is closed") : null;
+      return h("div", { class: "card" },
+        h("div", { class: "row between" },
+          h("div", { class: "row" }, h("span", { class: "dot" + (d.online ? " on" : "") }),
+            h("b", { style: "font-size:19px" }, d.name),
+            h("span", { class: "muted small" }, d.kind === "fully" ? "Fully Kiosk" : "Browser"),
+            d.battery !== null && d.battery !== undefined ? h("span", { class: "muted small" }, `🔋 ${d.battery}%`) : null),
+          role),
+        showing,
+        h("div", { class: "row", style: "margin-top:12px" },
+          isFully ? h("button", { class: "small", onclick: () => act("wake") }, "Wake") : null,
+          isFully ? h("button", { class: "small", onclick: () => act("sleep") }, "Sleep") : null,
+          h("button", { class: "small", onclick: () => act("reload") }, "Reload"),
+          d.role !== d.home_role ? h("button", { class: "small", onclick: () => act("home").then(viewDisplays) }, "Back to usual role") : null,
+          h("span", { class: "spacer", style: "flex:1" }),
+          h("button", { class: "small ghost", onclick: () => setupDisplay(d, data.roles, fully) }, "Edit")));
+    })) : h("div", { class: "card muted" }, "No displays yet."),
+    h("div", { class: "card small muted", style: "margin-top:16px" },
+      h("b", { style: "color:var(--text)" }, "Adding a screen. "),
+      "On the tablet or iPad, open ", h("b", { style: "color:var(--gold)" }, (appUrl || "this app's address") + "/d"),
+      ". It shows a four-letter code; it then appears above as a new screen. On an iPad, add it to the Home Screen and lock it with Guided Access. On Android, set it as Fully Kiosk's start URL."));
+  onScan(handleScanFromAnywhere);
+}
+
+function shortAgent(ua) {
+  if (!ua) return "";
+  if (/iPad|Macintosh.*Mobile/.test(ua)) return "iPad";
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/Android/.test(ua)) return (ua.match(/Android [\d.]+; ([^;)]+)/) || [, "Android"])[1];
+  return ua.slice(0, 40);
+}
+
+function setupDisplay(d, roles, fully) {
+  const name = h("input", { value: d.name || "", placeholder: "e.g. Bar iPad" });
+  const kind = h("select", {}, h("option", { value: "browser", selected: d.kind !== "fully" }, "Browser (iPad, Safari)"), h("option", { value: "fully", selected: d.kind === "fully" }, "Fully Kiosk (Android)"));
+  const dev = h("select", {}, h("option", { value: "" }, fully.length ? "Choose the tablet" : "No Fully Kiosk tablets in Home Assistant"),
+    fully.map(f => h("option", { value: f.device_id, selected: f.device_id === d.fully_device }, f.name)));
+  const devRow = h("div", {}, h("label", {}, "Which Fully Kiosk tablet is it?"), dev);
+  const home = h("select", {}, roles.map(r => h("option", { value: r.key, selected: r.key === (d.home_role || "standby") }, r.name)));
+  const sync = () => { devRow.style.display = kind.value === "fully" ? "" : "none"; };
+  kind.addEventListener("change", sync); sync();
+  const dl = dialog(d.claimed ? "Edit display" : `Set up screen ${d.pair_code}`,
+    h("div", { class: "stack" },
+      h("div", {}, h("label", {}, "Name"), name),
+      h("div", {}, h("label", {}, "Type"), kind),
+      devRow,
+      h("div", {}, h("label", {}, "Usual role"), home)),
+    h("div", { class: "row", style: "justify-content:space-between;margin-top:16px" },
+      d.claimed ? h("button", { class: "danger", onclick: async () => {
+        if (!(await confirmBox(`Remove ${d.name}? It will show a new pairing code.`, "Remove"))) return;
+        await api("api/displays/" + d.id, { method: "DELETE" }); dl.close(); viewDisplays();
+      } }, "Remove") : h("span"),
+      h("span", { class: "row" },
+        h("button", { onclick: () => dl.close() }, "Cancel"),
+        h("button", { class: "primary", onclick: async () => {
+          if (!name.value.trim()) { toast("Give it a name", true); return; }
+          const body = { name: name.value, kind: kind.value, fully_device: kind.value === "fully" ? dev.value : "", home_role: home.value, claimed: true };
+          if (!d.claimed) body.role = home.value;
+          try { await api("api/displays/" + d.id, { method: "PATCH", body }); dl.close(); toast("Saved"); viewDisplays(); }
+          catch (e) { toast(e.message, true); }
+        } }, "Save"))));
+}
+
+/* ------------------------------------------------------------------ settings */
+
+async function viewSettings() {
+  const s = await api("api/settings");
+  const { roles } = await api("api/displays");
+  const level = h("select", {},
+    [["house", "House wines only"], ["good", "House and Good"], ["special", "Everything except Private"]]
+      .map(([v, l]) => h("option", { value: v, selected: s.guest_level === v }, l)));
+  level.addEventListener("change", async () => {
+    await api("api/settings", { method: "PATCH", body: { guest_level: level.value } }); toast("Guest level saved");
+  });
+  page("Settings",
+    h("div", { class: "card stack" }, h("h3", {}, "Guests"),
+      h("div", {}, h("label", {}, "What guests can see on the bar menu"), level),
+      h("div", { class: "muted small" }, "Private wines never appear on the guest menu.")),
+    h("div", { class: "card stack" }, h("h3", {}, "Roles"),
+      h("div", { class: "muted small" }, "Roles that open a Home Assistant dashboard use the address below (the part after your Home Assistant address)."),
+      roles.map(r => {
+        if (r.kind !== "dashboard") return h("div", { class: "row between" }, h("span", {}, r.name), h("span", { class: "muted small" }, r.kind === "off" ? "Screen off" : "Cellar page"));
+        const url = h("input", { value: r.url, style: "max-width:320px" });
+        url.addEventListener("change", async () => { await api("api/roles/" + r.key, { method: "PATCH", body: { url: url.value } }); toast("Saved"); });
+        return h("div", { class: "row between" }, h("span", {}, r.name), url);
+      })),
+    h("div", { class: "card small muted stack" }, h("h3", {}, "About"),
+      h("div", {}, "Home Assistant: ", s.ha_url),
+      h("div", {}, "Displays open: ", s.app_url + "/d"),
+      h("div", {}, "Label reading: ", s.ai_task_entity),
+      h("div", {}, s.pin_set ? "Admin PIN is set." : "No admin PIN set. Set one in the add-on's Configuration tab.")));
+  onScan(handleScanFromAnywhere);
+}
+
+/* ------------------------------------------------------------------ guest menu (display role) */
+
+async function renderMenu() {
+  const r = root();
+  let data;
+  try { data = await api("api/menu"); } catch (e) { r.innerHTML = ""; r.append(h("div", { class: "closed" }, "The wine list is resting.")); return; }
+  r.innerHTML = "";
+  const groups = {};
+  data.wines.forEach(w => { (groups[w.colour || "other"] = groups[w.colour || "other"] || []).push(w); });
+  const order = ["sparkling", "white", "rosé", "red", "sweet", "fortified", "other"];
+  r.append(h("main", {},
+    h("div", { class: "menu-head" }, h("h1", {}, "The Villa Fiori Cellar"), h("div", { class: "muted" }, "Ask and we'll bring it over")),
+    data.wines.length ? order.filter(k => groups[k]).map(k => [
+      h("div", { class: "menu-sec" }, k === "other" ? "More" : k),
+      groups[k].map(w => h("div", { class: "wine-card" },
+        h("div", { class: "t" }, wineTitle(w)),
+        h("div", { class: "r" }, [w.region, w.country, w.grapes].filter(Boolean).join(" · ")),
+        w.tasting_notes ? h("div", { class: "n" }, w.tasting_notes) : null,
+        w.food_pairing ? h("div", { class: "muted small", style: "margin-top:6px" }, "With: " + w.food_pairing) : null,
+        w.ready === false ? h("div", { class: "muted small", style: "margin-top:6px" }, `Best from ${w.drink_from}`) : null)),
+    ]) : h("div", { class: "closed" }, "The wine list is being prepared.")));
+}
+
+/* ------------------------------------------------------------------ router (admin) */
+
+async function route() {
+  const hsh = location.hash || "#/";
+  const [, view, arg] = hsh.match(/^#\/([^/]*)\/?(.*)$/) || [];
+  onScan(handleScanFromAnywhere);
+  try {
+    if (C.mode === "display") { viewStock(); return; }
+    if (!view) return viewHome();
+    if (view === "stock") return viewStock();
+    if (view === "wines") return await viewWines();
+    if (view === "wine") return await viewWine(arg);
+    if (view === "depots") return await viewDepots();
+    if (view === "depot") return await viewDepot(arg);
+    if (view === "displays") return await viewDisplays();
+    if (view === "settings") return await viewSettings();
+    viewHome();
+  } catch (e) { toast(e.message, true); }
+}
+
+window.Cellar = { C, api, h, toast, route, viewStock, renderMenu, onScan };

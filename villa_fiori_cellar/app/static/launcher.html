@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Cellar">
+  <title>Cellar display</title>
+  <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+  <div id="app"></div>
+  <script>window.CELLAR_MODE = "display";</script>
+  <script src="static/app.js"></script>
+  <script>
+  (function () {
+    const { C, api, h, renderMenu, viewStock } = window.Cellar;
+    const app = document.getElementById("app");
+    const params = new URLSearchParams(location.search);
+    if (params.get("k")) localStorage.setItem("cellar_display_key", params.get("k"));
+    C.key = localStorage.getItem("cellar_display_key") || "";
+
+    let current = null;       // role key currently shown
+    let clockTimer = null;
+    let wakeLock = null;
+
+    async function keepAwake(on) {
+      try {
+        if (on && "wakeLock" in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request("screen");
+        if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+      } catch (_) { /* not supported or not allowed */ }
+    }
+
+    function standby(note, dark) {
+      clearInterval(clockTimer);
+      app.innerHTML = "";
+      const clock = h("div", { class: "clock" });
+      const date = h("div", { class: "date" });
+      const box = h("div", { class: "standby" }, dark ? null : clock, dark ? null : date,
+        note ? h("div", { class: "note" }, note) : null);
+      app.append(box);
+      const tick = () => {
+        const d = new Date();
+        clock.textContent = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+        date.textContent = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+      };
+      tick(); clockTimer = setInterval(tick, 10000);
+    }
+
+    function apply(t) {
+      if (!t) return;
+      if (t.kind === "dashboard") {
+        // Hand over to the Home Assistant dashboard; role-watcher.js there brings us back.
+        if (location.href !== t.url) location.href = t.url;
+        return;
+      }
+      if (t.role === current) return;
+      current = t.role;
+      clearInterval(clockTimer);
+      if (t.role === "bar_guest") { keepAwake(true); renderMenu(); return; }
+      if (t.role === "bar_service") { keepAwake(true); viewStock(); return; }
+      if (t.role === "off") { keepAwake(false); standby("", true); return; }
+      keepAwake(false);
+      standby("Villa Fiori");
+    }
+
+    function showPairing(code) {
+      app.innerHTML = "";
+      app.append(h("div", { class: "pair" },
+        h("div", { class: "muted" }, "New screen"),
+        h("div", { class: "code" }, code),
+        h("div", { style: "font-size:20px;max-width:560px" },
+          "On the kitchen tablet, open Cellar → Displays and set up the screen showing this code.")));
+    }
+
+    let es = null;
+    function listen() {
+      if (es) es.close();
+      es = new EventSource("api/displays/me/events?k=" + encodeURIComponent(C.key));
+      es.onmessage = ev => {
+        let msg; try { msg = JSON.parse(ev.data); } catch (_) { return; }
+        if (msg.type === "role") apply(msg);
+        else if (msg.type === "reload") location.reload();
+        else if (msg.type === "menu" && current === "bar_guest") renderMenu();
+        else if (msg.type === "removed") { localStorage.removeItem("cellar_display_key"); location.reload(); }
+      };
+    }
+
+    async function start() {
+      const reg = await api("api/displays/register", { method: "POST", body: { key: C.key, user_agent: navigator.userAgent } });
+      C.key = reg.key;
+      localStorage.setItem("cellar_display_key", reg.key);
+      if (!reg.claimed) {
+        showPairing(reg.pair_code);
+        const wait = setInterval(async () => {
+          try {
+            const me = await api("api/displays/me");
+            if (me.claimed) { clearInterval(wait); listen(); apply(me.target); }
+          } catch (_) { /* server restarting */ }
+        }, 3000);
+        return;
+      }
+      listen();
+      const me = await api("api/displays/me");
+      apply(me.target);
+      // Belt and braces: if the event stream silently dies, a slow poll still catches role changes.
+      setInterval(async () => {
+        try { const m = await api("api/displays/me"); if (m.target && m.target.role !== current) apply(m.target); } catch (_) {}
+      }, 30000);
+    }
+
+    start().catch(() => { standby("Can't reach the cellar. Retrying…"); setTimeout(() => location.reload(), 15000); });
+  })();
+  </script>
+</body>
+</html>

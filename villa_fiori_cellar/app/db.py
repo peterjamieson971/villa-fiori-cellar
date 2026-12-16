@@ -1,0 +1,229 @@
+"""SQLite storage for the Villa Fiori Cellar add-on.
+
+One file at DATA_DIR/cellar.db. Everything the app knows lives here:
+depots and their shelves, wines and bottles, displays and their roles,
+admin sessions and simple key/value settings.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from typing import Any, Iterator
+
+DATA_DIR = os.environ.get("CELLAR_DATA_DIR", "/data")
+DB_PATH = os.path.join(DATA_DIR, "cellar.db")
+
+_lock = threading.RLock()
+
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+PRAGMA foreign_keys=ON;
+
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- A depot is a place bottles are kept: a fridge, or dry storage such as a rack.
+CREATE TABLE IF NOT EXISTS depots (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('fridge', 'dry')),
+    room       TEXT NOT NULL DEFAULT '',
+    notes      TEXT NOT NULL DEFAULT '',
+    sort       INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL
+);
+
+-- A shelf is the location a bottle sits on. Each shelf has its own barcode.
+CREATE TABLE IF NOT EXISTS shelves (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    depot_id   INTEGER NOT NULL REFERENCES depots(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    position   INTEGER NOT NULL DEFAULT 0,
+    capacity   INTEGER,
+    code       TEXT NOT NULL UNIQUE,
+    created_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wines (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    barcode        TEXT UNIQUE,
+    producer       TEXT NOT NULL DEFAULT '',
+    name           TEXT NOT NULL DEFAULT '',
+    vintage        TEXT NOT NULL DEFAULT '',
+    colour         TEXT NOT NULL DEFAULT '',
+    country        TEXT NOT NULL DEFAULT '',
+    region         TEXT NOT NULL DEFAULT '',
+    grapes         TEXT NOT NULL DEFAULT '',
+    abv            TEXT NOT NULL DEFAULT '',
+    tasting_notes  TEXT NOT NULL DEFAULT '',
+    food_pairing   TEXT NOT NULL DEFAULT '',
+    drink_from     TEXT NOT NULL DEFAULT '',
+    drink_to       TEXT NOT NULL DEFAULT '',
+    price          REAL,
+    tier           TEXT NOT NULL DEFAULT 'house'
+                   CHECK (tier IN ('house', 'good', 'special', 'private')),
+    label_image    TEXT NOT NULL DEFAULT '',
+    created_at     REAL NOT NULL,
+    updated_at     REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bottles (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    wine_id     INTEGER NOT NULL REFERENCES wines(id) ON DELETE CASCADE,
+    shelf_id    INTEGER REFERENCES shelves(id) ON DELETE SET NULL,
+    status      TEXT NOT NULL DEFAULT 'in' CHECK (status IN ('in', 'consumed', 'removed')),
+    added_at    REAL NOT NULL,
+    removed_at  REAL
+);
+CREATE INDEX IF NOT EXISTS bottles_wine ON bottles(wine_id, status);
+CREATE INDEX IF NOT EXISTS bottles_shelf ON bottles(shelf_id, status);
+
+-- A display is a screen (tablet, iPad, handheld) that follows a role.
+CREATE TABLE IF NOT EXISTS displays (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    key            TEXT NOT NULL UNIQUE,
+    pair_code      TEXT NOT NULL,
+    name           TEXT NOT NULL DEFAULT '',
+    kind           TEXT NOT NULL DEFAULT 'browser' CHECK (kind IN ('fully', 'browser')),
+    role           TEXT NOT NULL DEFAULT 'standby',
+    home_role      TEXT NOT NULL DEFAULT 'standby',
+    fully_device   TEXT NOT NULL DEFAULT '',
+    claimed        INTEGER NOT NULL DEFAULT 0,
+    last_seen      REAL,
+    user_agent     TEXT NOT NULL DEFAULT '',
+    created_at     REAL NOT NULL
+);
+
+-- Roles a display can take. Internal roles are pages of this app;
+-- dashboard roles open a Home Assistant dashboard at `url`.
+CREATE TABLE IF NOT EXISTS roles (
+    key     TEXT PRIMARY KEY,
+    name    TEXT NOT NULL,
+    kind    TEXT NOT NULL CHECK (kind IN ('internal', 'dashboard', 'off')),
+    url     TEXT NOT NULL DEFAULT '',
+    is_bar  INTEGER NOT NULL DEFAULT 0,
+    sort    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+    token      TEXT PRIMARY KEY,
+    expires_at REAL NOT NULL
+);
+"""
+
+DEFAULT_ROLES = [
+    # key, name, kind, url, is_bar, sort
+    ("kitchen", "Kitchen", "dashboard", "/kitchen-tablet/home", 0, 10),
+    ("bar_guest", "Bar – guest menu", "internal", "", 1, 20),
+    ("bar_service", "Bar – service", "internal", "", 1, 30),
+    ("guest_room", "Guest room", "dashboard", "/guest-room/home", 0, 40),
+    ("standby", "Standby", "internal", "", 0, 50),
+    ("off", "Off", "off", "", 0, 60),
+]
+
+DEFAULT_SETTINGS = {
+    "bar_open": "1",
+    "guest_level": "good",
+}
+
+
+def now() -> float:
+    return time.time()
+
+
+def _connect() -> sqlite3.Connection:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+_conn: sqlite3.Connection | None = None
+
+
+def conn() -> sqlite3.Connection:
+    global _conn
+    if _conn is None:
+        _conn = _connect()
+    return _conn
+
+
+@contextmanager
+def tx() -> Iterator[sqlite3.Connection]:
+    with _lock:
+        c = conn()
+        try:
+            yield c
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+
+
+def init() -> None:
+    with tx() as c:
+        c.executescript(SCHEMA)
+        for key, name, kind, url, is_bar, sort in DEFAULT_ROLES:
+            c.execute(
+                "INSERT OR IGNORE INTO roles(key, name, kind, url, is_bar, sort) VALUES (?,?,?,?,?,?)",
+                (key, name, kind, url, is_bar, sort),
+            )
+        for k, v in DEFAULT_SETTINGS.items():
+            c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?,?)", (k, v))
+
+
+def rows(sql: str, args: tuple = ()) -> list[dict[str, Any]]:
+    with _lock:
+        return [dict(r) for r in conn().execute(sql, args).fetchall()]
+
+
+def row(sql: str, args: tuple = ()) -> dict[str, Any] | None:
+    with _lock:
+        r = conn().execute(sql, args).fetchone()
+        return dict(r) if r else None
+
+
+def get_setting(key: str, default: str = "") -> str:
+    r = row("SELECT value FROM settings WHERE key=?", (key,))
+    return r["value"] if r else default
+
+
+def set_setting(key: str, value: str) -> None:
+    with tx() as c:
+        c.execute(
+            "INSERT INTO settings(key, value) VALUES (?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+
+
+def new_token(nbytes: int = 24) -> str:
+    return secrets.token_urlsafe(nbytes)
+
+
+def new_pair_code() -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ"  # no I or O, easy to read aloud
+    return "".join(secrets.choice(alphabet) for _ in range(4))
+
+
+def next_shelf_code() -> str:
+    """Shelf barcodes look like VFC-S0001: short, Code 128 friendly, never reused."""
+    r = row("SELECT MAX(id) AS m FROM shelves")
+    n = (r["m"] or 0) + 1
+    while True:
+        code = f"VFC-S{n:04d}"
+        if not row("SELECT 1 FROM shelves WHERE code=?", (code,)):
+            return code
+        n += 1
+
+
+def dumps(obj: Any) -> str:
+    return json.dumps(obj, ensure_ascii=False)
