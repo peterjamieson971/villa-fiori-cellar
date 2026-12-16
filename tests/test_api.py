@@ -120,7 +120,7 @@ check(c.patch("api/roles/guest_room", headers=A, json={"url": "/guest-room/nope"
 c.patch("api/roles/guest_room", headers=A, json={"url": "/kitchen-tablet/av-guest-room"})
 c.patch(f"api/displays/{did}", headers=A, json={"role": "guest_room"})
 wt = c.get("api/watch", params={"k": reg["key"]}).json()
-check(wt["kind"] == "dashboard" and wt["url"].startswith("http://192.168.1.95:8123/kitchen-tablet/av-guest-room?cellar_display="), f"guest room role → {wt['url'][:60]}")
+check(wt["kind"] == "dashboard" and wt["url"].startswith("https://home.apj.me/kitchen-tablet/av-guest-room?cellar_display="), f"guest room role → {wt['url'][:60]}")
 
 # Fully Kiosk display: role change drives HA
 reg2 = c.post("api/displays/register", json={"user_agent": "Android 14; F20U"}).json()
