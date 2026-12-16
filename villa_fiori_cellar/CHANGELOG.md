@@ -134,3 +134,8 @@
 - Labels print straight to the office printer (the Canon) from the A4 sheet: "Office printer" sends a small vector PDF over the network (IPP), no print dialog. JPEG pages if a printer won't take PDF. Printer address is the `printer_url` option (defaults to the Canon at 192.168.1.225).
 - Printing from the admin screen no longer drags the blurred bar photo and glass effects into the print job, which made sheets of barcodes huge and slow.
 - "Print every shelf label" opens the in-app print sheet rather than a new tab.
+
+## 0.1.34
+- Live label camera for new bottles: hold the bottle up and it takes the picture itself once the label is steady and in focus (a ring fills, then a beep), then Claude reads it. Shutter button for a quick manual shot, light button where the camera has one, "too dark" hint.
+- It reads the bottle's own barcode from the same picture, so something added "without a barcode" still gets one if it's on the label.
+- Admin: "Photograph the label" and the picture editor's "Take one". Handheld: the camera runs inside the label frame. Falls back to the camera app where the page isn't https.

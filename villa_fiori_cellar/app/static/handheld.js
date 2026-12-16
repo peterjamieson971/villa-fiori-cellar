@@ -674,6 +674,14 @@
       } catch (e) { clearInterval(tick); feedback(false, e.message); show("add"); }
     };
     cam.addEventListener("change", () => read(cam.files[0]));
+    // Live camera in the frame: hold the bottle up and it takes the picture itself. The camera app otherwise.
+    const takeLive = async () => {
+      const got = Cel.liveLabel ? await Cel.liveLabel({ mount: frame, title: "Hold the label in the frame" }) : undefined;
+      if (got === undefined) { cam.value = ""; cam.click(); return; }
+      if (!got) return;
+      if (got.barcode && !z.barcode) { z.barcode = got.barcode; z.fields.barcode = got.barcode; }
+      read(got.blob);
+    };
     pick.addEventListener("change", () => read(pick.files[0]));
     return [h("h1", { style: "font-size:28px" }, "Photograph the label"),
       h("div", { class: "hh-sub" }, "Claude reads it and fills in the details."),
@@ -681,7 +689,7 @@
       h("div", { class: "hh-grid2" },
         h("button", { class: "hh-btn", onclick: () => pick.click() }, "Choose a photo"),
         h("button", { class: "hh-btn", onclick: () => { z.step = 3; show("add"); } }, "Type it in")),
-      h("div", { class: "hh-cta" }, h("button", { class: "hh-btn primary big wide", onclick: () => cam.click() }, "Take photo")), cam, pick];
+      h("div", { class: "hh-cta" }, h("button", { class: "hh-btn primary big wide", onclick: () => takeLive() }, "Take photo")), cam, pick];
   }
   function enrich(z) {
     const f = z.fields;

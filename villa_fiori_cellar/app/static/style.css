@@ -192,3 +192,23 @@ body:has(.gm-basket) #app-version { display: none; }
 .live-guide { position: absolute; left: 12%; right: 12%; top: 30%; bottom: 30%; border: 3px solid rgba(255,179,64,.95); border-radius: 18px; box-shadow: 0 0 0 9999px rgba(0,0,0,.35); }
 .live-overlay.hit .live-guide { border-color: #30d158; }
 .live-status { color: #fff; font-size: 19px; font-weight: 600; }
+
+/* Live label camera: a taller frame for a bottle label, a ring that fills while it's held steady, a shutter. */
+.live-guide.label { left: 22%; right: 22%; top: 8%; bottom: 8%; display: flex; align-items: center; justify-content: center; }
+.live-hold { --p: 0; width: 64px; height: 64px; border-radius: 50%; opacity: calc(var(--p) * 1.2);
+  background: conic-gradient(rgba(255,179,64,.95) calc(var(--p) * 360deg), rgba(255,255,255,.18) 0);
+  -webkit-mask: radial-gradient(circle, transparent 24px, #000 25px); mask: radial-gradient(circle, transparent 24px, #000 25px); transition: opacity .2s; }
+.hit .live-hold { background: #30d158; opacity: 1; }
+.hit .live-guide { border-color: #30d158; }
+.live-shutter { width: 72px; height: 72px; min-height: 72px; border-radius: 50%; padding: 0; background: #fff !important; border: 5px solid rgba(255,255,255,.45) !important; background-clip: padding-box !important; box-shadow: 0 0 0 2px #fff; }
+.live-shutter:active { transform: scale(.94); }
+.live-inline { position: absolute; inset: 0; z-index: 2; background: #000; }
+.live-inline .live-video { position: absolute; inset: 0; }
+.live-inline .live-guide.label { left: 16%; right: 16%; top: 7%; bottom: 25%; }
+.live-inline-bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 12px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: linear-gradient(transparent, rgba(0,0,0,.85) 40%); }
+.live-inline-bar .live-status { font-size: 14px; flex: 1; text-align: left; line-height: 1.25; }
+.live-inline-bar .row { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
+.live-inline-bar button.small { min-height: 38px; padding: 0 14px; border-radius: 19px; background: rgba(255,255,255,.18); color: #fff; border: none; font-size: 14px; font-weight: 600; }
+.hh-frame.live-on { height: 440px; transition: height .2s; }
+.live-inline-bar .live-shutter { width: 54px; height: 54px; min-height: 54px; border-width: 4px !important; }
+.hh-frame.live-on::after { display: none; }

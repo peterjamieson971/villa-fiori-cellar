@@ -468,6 +468,128 @@ async function liveScan(title = "Point the camera at a barcode") {
   });
 }
 
+/* Live label camera: hold the bottle up and it takes the picture by itself once the label is steady and in
+   focus, with a beep, the way the barcode scanner does. A shutter button is there for anyone in a hurry.
+   While it waits it also looks for the bottle's barcode, so a bottle added without scanning still gets one.
+   mount: an element to show the camera in (the handheld's frame); without it, a full-screen viewfinder.
+   Resolves { blob, barcode }, null if cancelled, or undefined if the live camera isn't allowed here. */
+async function liveLabel({ mount = null, title = "Hold the front label inside the frame" } = {}) {
+  if (!liveCameraOK()) return undefined;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 1440 } } });
+  } catch (e) {
+    toast(e.name === "NotAllowedError" ? "Live camera not allowed here, so take a photo instead (Fully: turn on Enable Webcam Access)." : "Couldn't start the live camera, so take a photo instead.", true);
+    return undefined;
+  }
+  const video = h("video", { playsinline: true, muted: true, autoplay: true, class: "live-video" });
+  video.srcObject = stream;
+  const track = stream.getVideoTracks()[0];
+  try { await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (_) { /* not supported */ }
+  const status = h("div", { class: "live-status" }, title);
+  const ring = h("div", { class: "live-hold" });
+  const guide = h("div", { class: "live-guide label" }, ring);
+  let torchOn = false;
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  const torch = caps.torch ? h("button", { class: "small", onclick: async () => {
+    torchOn = !torchOn; try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (_) {} torch.textContent = torchOn ? "Light off" : "Light on";
+  } }, "Light on") : null;
+  let done = false, timer = null, barcode = "";
+  return new Promise(resolve => {
+    const stop = () => { done = true; clearTimeout(timer); stream.getTracks().forEach(t => t.stop()); };
+    let settled = false;
+    const finish = res => {
+      if (settled) return;
+      settled = true; stop();
+      if (ov) ov.remove();
+      if (mount) { mount.classList.remove("live-on", "hit"); inline.remove(); }
+      resolve(res);
+    };
+    const snap = () => {
+      if (done || !video.videoWidth) return;
+      const c = document.createElement("canvas");
+      c.width = video.videoWidth; c.height = video.videoHeight;
+      c.getContext("2d").drawImage(video, 0, 0);
+      beep();
+      status.textContent = "Got it";
+      (ov || mount).classList.add("hit");
+      stop();
+      c.toBlob(async blob => {
+        // No barcode seen live (no built-in detector)? Look for one in the photo itself, but don't hold things up.
+        if (!barcode) {
+          status.textContent = "Got it · checking for a barcode…";
+          try { barcode = (await Promise.race([readBarcode(blob), new Promise(r => setTimeout(() => r(null), 2500))]) || "").trim(); }
+          catch (_) { barcode = ""; }
+          if (barcode && !/^\d{8,14}$/.test(barcode)) barcode = "";     // only a product barcode (EAN/UPC)
+        }
+        setTimeout(() => finish({ blob, barcode }), 150);
+      }, "image/jpeg", 0.9);
+    };
+    const shutter = h("button", { class: "primary live-shutter", onclick: snap, "aria-label": "Take the picture" });
+    const cancel = h("button", { class: "small", onclick: () => finish(null) }, "Cancel");
+    let ov = null, inline = null;
+    if (mount) {
+      inline = h("div", { class: "live-inline" }, video, guide, h("div", { class: "live-inline-bar" }, status, h("div", { class: "row" }, torch, cancel, shutter)));
+      mount.classList.add("live-on");
+      mount.append(inline);
+    } else {
+      ov = h("div", { class: "live-overlay" },
+        h("div", { class: "live-frame" }, video, guide),
+        status,
+        h("div", { class: "row", style: "justify-content:center;gap:14px;align-items:center" }, torch, cancel, shutter));
+      document.body.append(ov);
+    }
+    let detector = null;
+    if ("BarcodeDetector" in window) {
+      try { detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e"] }); } catch (_) { detector = null; }
+    }
+    // Steady and sharp: compare each small frame with the last (movement) and measure edge contrast (focus).
+    const W = 240;
+    const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+    let prev = null, steady = 0, best = 0, n = 0;
+    const t0 = Date.now();
+    const NEED = 6;                  // frames in a row, about 0.8 s
+    const tick = async () => {
+      if (done) return;
+      if (video.readyState >= 2 && video.videoWidth) {
+        n++;
+        const H = Math.round(W * video.videoHeight / video.videoWidth);
+        cv.width = W; cv.height = H;
+        // only the guide area counts: the middle of the picture
+        cx.drawImage(video, video.videoWidth * 0.12, video.videoHeight * 0.18, video.videoWidth * 0.76, video.videoHeight * 0.64, 0, 0, W, H);
+        const px = cx.getImageData(0, 0, W, H).data;
+        const g = new Uint8Array(W * H);
+        for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
+        let move = 0, sharp = 0, mean = 0;
+        for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+          const k = y * W + x;
+          sharp += Math.abs(g[k + 1] - g[k - 1]) + Math.abs(g[k + W] - g[k - W]);
+          mean += g[k];
+          if (prev) move += Math.abs(g[k] - prev[k]);
+        }
+        const area = (W - 2) * (H - 2);
+        sharp /= area; move /= area; mean /= area;
+        best = Math.max(best * 0.995, sharp);
+        prev = g;
+        const still = move < 4.5, focused = sharp > 9 && sharp >= best * 0.82, lit = mean > 35;
+        steady = (still && focused && lit && Date.now() - t0 > 1200) ? steady + 1 : 0;
+        ring.style.setProperty("--p", Math.min(1, steady / NEED));
+        if (!lit) status.textContent = torch ? "Too dark: turn the light on" : "Too dark: find more light";
+        else if (!still) status.textContent = title;
+        else if (!focused) status.textContent = "Hold still while it focuses…";
+        else status.textContent = steady ? "Hold it there…" : title;
+        if (steady >= NEED) { snap(); return; }
+        if (detector && !barcode && n % 3 === 0) {
+          try { const f = await detector.detect(video); if (f.length) { barcode = f[0].rawValue.trim(); beep(); toast("Barcode " + barcode + " read too"); } } catch (_) { /* keep going */ }
+        }
+      }
+      timer = setTimeout(tick, 130);
+    };
+    video.addEventListener("loadeddata", tick, { once: true });
+  });
+}
+
 // A big "Scan with the camera" button that hands what it reads to whoever is listening for scans:
 // a live viewfinder that beeps when it sees a barcode where the page allows it, a photo otherwise.
 function cameraButton(label = "Scan with the camera") {
@@ -777,6 +899,7 @@ function kindPicker(title, note, pick) {
 
 /* New item: what is it → photo of the label → Claude fills the form → save → onto a shelf. */
 function newItemFlow(barcodeValue, kind) {
+  barcodeValue = barcodeValue || "";
   if (!kind) {
     stockResult(kindPicker("What are you adding?",
       barcodeValue ? `Barcode ${barcodeValue} isn't in stock yet.` : "",
@@ -787,21 +910,27 @@ function newItemFlow(barcodeValue, kind) {
   const camera = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
   const gallery = h("input", { type: "file", accept: "image/*", style: "display:none" });
   const status = h("div", { class: "stack" });
+  const bcLine = h("div", { class: "muted small", style: "margin-top:4px" }, ...(barcodeValue ? ["Barcode ", h("b", {}, barcodeValue)] : []));
   const blank = () => ({ barcode: barcodeValue, category: kind, size_ml: K.fixedSize || (K.sizes ? K.sizes[0][0] : "") });
   stockResult(h("div", { class: "card" },
     h("div", { class: "row between" },
       h("h2", { style: "margin:0" }, `${K.icon} New ${K.label.toLowerCase()}`),
       h("button", { class: "small ghost", onclick: () => newItemFlow(barcodeValue) }, "Change type")),
-    barcodeValue ? h("div", { class: "muted small", style: "margin-top:4px" }, "Barcode ", h("b", {}, barcodeValue)) : null,
+    bcLine,
     h("div", { class: "stack", style: "margin-top:12px" },
-      h("button", { class: "gold wide", onclick: () => camera.click() }, "📷 Photograph the label"),
+      h("button", { class: "gold wide", onclick: async () => {
+        const got = await liveLabel();
+        if (got === undefined) { camera.value = ""; camera.click(); return; }   // no live camera here: the camera app
+        if (!got) return;
+        if (got.barcode && !barcodeValue) { barcodeValue = got.barcode; if (bcLine) bcLine.replaceChildren("Barcode ", h("b", {}, barcodeValue)); }
+        onFile(got.blob);
+      } }, liveCameraOK() ? "📷 Photograph the label (hold it up, it takes it)" : "📷 Photograph the label"),
       h("div", { class: "grid2" },
         h("button", { class: "ghost", onclick: () => gallery.click() }, "🖼 Choose a photo"),
         h("button", { class: "ghost", onclick: () => itemForm(blank(), "") }, "⌨️ Type it in"))),
     status, camera, gallery));
 
-  const onFile = async input => {
-    const f = input.files[0];
+  const onFile = async f => {
     if (!f) return;
     status.innerHTML = "";
     const msg = h("div", { class: "muted", style: "text-align:center" }, "Sending the photo…");
@@ -829,8 +958,8 @@ function newItemFlow(barcodeValue, kind) {
       itemForm(got, r.label_image, { photo: r.photo, enrich: !r.error && K.enrich });
     } catch (e) { clearInterval(tick); if (!done) { status.innerHTML = ""; toast(e.message, true); } }
   };
-  camera.addEventListener("change", () => onFile(camera));
-  gallery.addEventListener("change", () => onFile(gallery));
+  camera.addEventListener("change", () => onFile(camera.files[0]));
+  gallery.addEventListener("change", () => onFile(gallery.files[0]));
 }
 const newWineFlow = newItemFlow;   // older name
 
@@ -1060,19 +1189,24 @@ function pictureEditor(w, fields) {
     find.disabled = false; find.textContent = "🔎 Find a picture online";
   } }, "🔎 Find a picture online");
   const file = h("input", { type: "file", accept: "image/*", style: "display:none" });
-  file.addEventListener("change", async () => {
-    const f = file.files[0]; if (!f) return;
+  const upload = async f => {
+    if (!f) return;
     try {
       const fd = new FormData(); fd.append("image", await shrink(f), "photo.jpg");
       const r = await api("api/pictures", { method: "POST", body: fd });
       await set(r.image, "Your photo");
     } catch (e) { toast(e.message, true); }
     file.value = "";
-  });
-  const photo = h("button", { class: "small", onclick: () => file.click() }, "📷 Use a photo");
+  };
+  file.addEventListener("change", () => upload(file.files[0]));
+  const photo = h("button", { class: "small", onclick: () => file.click() }, "🖼 Choose a photo");
+  const snapBtn = liveCameraOK() ? h("button", { class: "small", onclick: async () => {
+    const got = await liveLabel({ title: "Hold the bottle up to the camera" });
+    if (got && got.blob) upload(got.blob);
+  } }, "📷 Take one") : null;
   const rm = h("button", { class: "small ghost", style: w.label_image ? "" : "display:none",
     onclick: async () => { if (await confirmBox("Remove this picture?", "Remove")) set("", ""); } }, "Remove");
-  return h("div", { class: "stack" }, h("label", {}, "Picture"), img, none, h("div", { class: "row" }, find, photo, rm), note, file);
+  return h("div", { class: "stack" }, h("label", {}, "Picture"), img, none, h("div", { class: "row" }, find, snapBtn, photo, rm), note, file);
 }
 
 async function viewWine(id) {
@@ -1341,7 +1475,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.33";
+const APP_VERSION = "0.1.34";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
@@ -1362,4 +1496,4 @@ document.addEventListener("DOMContentLoaded", checkVersion);
 setInterval(checkVersion, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
 
-window.Cellar = { C, api, h, toast, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, printLabels, shrink, mode: C.mode };
+window.Cellar = { C, api, h, toast, liveLabel, liveCameraOK, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, printLabels, shrink, mode: C.mode };
