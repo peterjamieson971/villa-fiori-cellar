@@ -218,21 +218,21 @@ function tile(href, icon, title, sub) {
 const stock = { mode: "add", shelf: null };
 
 function viewStock() {
-  const modeBtns = [["add", "Add bottles"], ["out", "Take out"], ["move", "Move"]].map(([m, l]) =>
+  const modeBtns = [["add", "Add stock"], ["out", "Take out"], ["move", "Move"]].map(([m, l]) =>
     h("button", { class: stock.mode === m ? "primary small" : "small", onclick: () => { stock.mode = m; viewStock(); } }, l));
   const manual = h("input", { placeholder: "Or type a barcode", inputmode: "text", autocomplete: "off" });
   manual.addEventListener("keydown", e => { if (e.key === "Enter" && manual.value.trim()) { handleScan(manual.value.trim()); manual.value = ""; } });
-  const photoBtn = h("button", { onclick: () => newWineFlow("") }, "📷 No barcode? Photograph the label");
+  const photoBtn = h("button", { onclick: () => newItemFlow("") }, "＋ Add something without a barcode");
   const context = stock.shelf
     ? h("div", { class: "context" },
         h("span", { class: "grow" }, "Shelf: ", h("b", {}, stock.shelf.where),
-          h("div", { class: "small muted" }, stock.mode === "add" ? "Each bottle you scan now goes on this shelf." : "")),
+          h("div", { class: "small muted" }, stock.mode === "add" ? "Everything you scan now goes on this shelf." : "")),
         h("button", { class: "small ghost", onclick: () => { stock.shelf = null; viewStock(); } }, "Clear"))
     : null;
   const prompt = {
-    add: stock.shelf ? "Scan a bottle to put it on this shelf" : "Scan a bottle, or a shelf first",
-    out: "Scan the bottle you're taking out",
-    move: "Scan the bottle you're moving",
+    add: stock.shelf ? "Scan an item to put it on this shelf" : "Scan an item, or a shelf first",
+    out: "Scan what you're taking out",
+    move: "Scan what you're moving",
   }[stock.mode];
   page("Stock",
     h("div", { class: "row", style: "margin-bottom:14px" }, ...modeBtns),
@@ -262,8 +262,8 @@ async function handleScan(code) {
     return;
   }
   if (r.type === "wine") return wineScanned(r.wine);
-  if (stock.mode !== "add") { toast("That barcode isn't in the cellar yet", true); return; }
-  newWineFlow(code);
+  if (stock.mode !== "add") { toast("That barcode isn't in stock yet", true); return; }
+  newItemFlow(code);
 }
 
 function shelfCard(r) {
@@ -279,7 +279,7 @@ async function wineScanned(w) {
   if (stock.mode === "add" && stock.shelf) {
     try {
       const out = await api("api/bottles", { method: "POST", body: { wine_id: w.id, shelf_id: stock.shelf.id, count: 1 } });
-      toast(`Added 1 × ${wineTitle(w)} → ${stock.shelf.where}`);
+      toast(`Added 1 ${units(w, 1)} of ${wineTitle(w)} → ${stock.shelf.where}`);
       stockResult(wineCard(out));
     } catch (e) { toast(e.message, true); }
     return;
@@ -293,7 +293,8 @@ function wineCard(w, extra) {
   return h("div", { class: "card" },
     h("div", { class: "row between" }, h("h2", { style: "margin:0" }, wineTitle(w)), colourPill(w.colour)),
     h("div", { class: "muted small", style: "margin:4px 0 10px" }, [w.region, w.country].filter(Boolean).join(", ")),
-    h("div", {}, h("b", {}, w.in_stock), " in the cellar"),
+    h("div", { class: "muted small", style: "margin:-6px 0 8px" }, kindOf(w).icon + " " + kindOf(w).label + (w.style ? " · " + w.style : "")),
+    h("div", {}, h("b", {}, w.in_stock), ` ${units(w, w.in_stock)} in stock`),
     w.locations && w.locations.length
       ? h("div", { class: "list", style: "margin-top:10px" }, w.locations.map(l =>
           h("div", { class: "item" }, h("span", { class: "pill " + l.kind }, l.kind === "fridge" ? "Fridge" : "Dry"),
@@ -342,7 +343,7 @@ function pickShelfThen(title, done) {
 function addBottlesFlow(w) {
   const qty = stepper(1);
   stockResult(wineCard(w, h("div", { class: "stack", style: "margin-top:14px" },
-    h("label", {}, "How many bottles are you adding?"), qty,
+    h("label", {}, `How many ${units(w, 2)} are you adding?`), qty,
     h("button", { class: "primary wide", onclick: () => pickShelfThen("Where are they going?", async (shelf, cancelled) => {
       if (cancelled) return;
       try {
@@ -354,7 +355,7 @@ function addBottlesFlow(w) {
 }
 
 function takeOutFlow(w) {
-  if (!w.in_stock) { stockResult(wineCard(w)); toast("None of these left in the cellar", true); return; }
+  if (!w.in_stock) { stockResult(wineCard(w)); toast("None of these left in stock", true); return; }
   const qty = stepper(1, 1, w.in_stock);
   const locs = w.locations.length > 1
     ? h("select", {}, w.locations.map(l => h("option", { value: l.shelf_id }, `${l.depot} · ${l.shelf} (${l.n})`)))
@@ -372,7 +373,7 @@ function takeOutFlow(w) {
 }
 
 function moveFlow(w) {
-  if (!w.in_stock) { toast("None of these in the cellar to move", true); return; }
+  if (!w.in_stock) { toast("None of these in stock to move", true); return; }
   const from = h("select", {},
     w.locations.map(l => h("option", { value: l.shelf_id }, `${l.depot} · ${l.shelf} (${l.n})`)),
     w.unplaced ? h("option", { value: "" }, `Not on a shelf (${w.unplaced})`) : null);
@@ -388,27 +389,84 @@ function moveFlow(w) {
     }) }, "Choose the new shelf"))));
 }
 
-/* New wine: photo of the label → Claude fills the form → save → bottles onto a shelf. */
-function newWineFlow(barcodeValue) {
-  const file = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
+/* ------------------------------------------------------------------ what kind of thing */
+
+const KINDS = {
+  wine:   { label: "Wine", sub: "Red, white, rosé, sparkling, sweet", icon: "🍷", one: "bottle", many: "bottles",
+            producer: "Producer", name: "Wine", vintage: "Vintage",
+            fields: ["producer", "name", "vintage", "colour", "region", "country", "grapes", "abv", "size_ml", "drink_from", "drink_to"],
+            sizes: [[750, "75 cl"], [1500, "Magnum"], [375, "Half"]], notes: true, food: true, enrich: true },
+  beer:   { label: "Beer & cider", sub: "Bottles and cans", icon: "🍺", one: "bottle or can", many: "bottles or cans",
+            producer: "Brewery", name: "Beer", stylePh: "IPA, lager, stout, cider",
+            fields: ["producer", "name", "style", "country", "abv", "size_ml"],
+            sizes: [[330, "330 ml"], [440, "440 ml"], [500, "500 ml"], [568, "Pint"]], notes: true, enrich: true },
+  keg:    { label: "PerfectDraft keg", sub: "6 litre draught keg", icon: "🛢️", one: "keg", many: "kegs",
+            producer: "Brewery", name: "Beer", stylePh: "Lager, pale ale, stout",
+            fields: ["producer", "name", "style", "country", "abv"], fixedSize: 6000, notes: true, enrich: true },
+  spirit: { label: "Spirit or liqueur", sub: "Gin, whisky, rum, vermouth…", icon: "🥃", one: "bottle", many: "bottles",
+            producer: "Brand", name: "Name", vintage: "Age or edition",
+            stylePh: "London dry gin, Islay single malt whisky, sweet vermouth",
+            styleHelp: "Claude's cocktails use this, so call it what a bartender would.",
+            fields: ["producer", "name", "style", "vintage", "region", "country", "abv", "size_ml"],
+            sizes: [[700, "70 cl"], [1000, "1 L"], [500, "50 cl"], [350, "35 cl"]], notes: true, enrich: true },
+  mixer:  { label: "Mixer, juice or syrup", sub: "Tonic, soda, lime juice…", icon: "🧃", one: "bottle", many: "bottles",
+            producer: "Brand", name: "Name", stylePh: "tonic water, soda water, lime juice, sugar syrup",
+            styleHelp: "Cocktails and spirit-with-a-mixer orders use this name.",
+            fields: ["producer", "name", "style", "size_ml"],
+            sizes: [[200, "200 ml"], [500, "500 ml"], [1000, "1 L"]], noMenu: true },
+  soft:   { label: "Soft drink", sub: "Lemonade, cola, pressé…", icon: "🥤", one: "bottle or can", many: "bottles or cans",
+            producer: "Brand", name: "Name", stylePh: "lemonade, cola, elderflower pressé",
+            fields: ["producer", "name", "style", "size_ml"],
+            sizes: [[330, "330 ml"], [275, "275 ml"], [750, "75 cl"]] },
+};
+const CATEGORY_NAMES = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.label]));
+const kindOf = w => KINDS[(w && w.category) || "wine"] || KINDS.wine;
+const units = (w, n) => { const k = kindOf(w); return n === 1 ? k.one : k.many; };
+
+function kindPicker(title, note, pick) {
+  return h("div", { class: "card" },
+    h("h2", {}, title),
+    note ? h("div", { class: "muted small", style: "margin-bottom:12px" }, note) : null,
+    h("div", { class: "kinds" }, Object.entries(KINDS).map(([k, v]) =>
+      h("button", { class: "kind", onclick: () => pick(k) },
+        h("span", { class: "ic" }, v.icon),
+        h("span", { class: "tx" }, h("b", {}, v.label), h("span", {}, v.sub))))));
+}
+
+/* New item: what is it → photo of the label → Claude fills the form → save → onto a shelf. */
+function newItemFlow(barcodeValue, kind) {
+  if (!kind) {
+    stockResult(kindPicker("What are you adding?",
+      barcodeValue ? `Barcode ${barcodeValue} isn't in stock yet.` : "",
+      k => newItemFlow(barcodeValue, k)));
+    return;
+  }
+  const K = KINDS[kind];
+  const camera = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
+  const gallery = h("input", { type: "file", accept: "image/*", style: "display:none" });
   const status = h("div", { class: "stack" });
-  const card = h("div", { class: "card" },
-    h("h2", {}, "New wine"),
-    barcodeValue ? h("div", { class: "muted small" }, "Barcode ", h("b", {}, barcodeValue), " isn't in the cellar yet.") : null,
+  const blank = () => ({ barcode: barcodeValue, category: kind, size_ml: K.fixedSize || (K.sizes ? K.sizes[0][0] : "") });
+  stockResult(h("div", { class: "card" },
+    h("div", { class: "row between" },
+      h("h2", { style: "margin:0" }, `${K.icon} New ${K.label.toLowerCase()}`),
+      h("button", { class: "small ghost", onclick: () => newItemFlow(barcodeValue) }, "Change type")),
+    barcodeValue ? h("div", { class: "muted small", style: "margin-top:4px" }, "Barcode ", h("b", {}, barcodeValue)) : null,
     h("div", { class: "stack", style: "margin-top:12px" },
-      h("button", { class: "gold wide", onclick: () => file.click() }, "📷 Photograph the front label"),
-      h("button", { class: "wide ghost", onclick: () => wineForm({ barcode: barcodeValue }, "") }, "Type it in instead")),
-    status, file);
-  stockResult(card);
-  file.addEventListener("change", async () => {
-    const f = file.files[0];
+      h("button", { class: "gold wide", onclick: () => camera.click() }, "📷 Photograph the label"),
+      h("div", { class: "grid2" },
+        h("button", { class: "ghost", onclick: () => gallery.click() }, "🖼 Choose a photo"),
+        h("button", { class: "ghost", onclick: () => itemForm(blank(), "") }, "⌨️ Type it in"))),
+    status, camera, gallery));
+
+  const onFile = async input => {
+    const f = input.files[0];
     if (!f) return;
     status.innerHTML = "";
     const msg = h("div", { class: "muted", style: "text-align:center" }, "Sending the photo…");
-    const giveUp = h("button", { class: "wide ghost", style: "margin-top:8px",
-      onclick: () => { done = true; clearInterval(tick); wineForm({ barcode: barcodeValue }, ""); } }, "Fill it in by hand instead");
-    status.append(h("div", { class: "spinner" }), msg, giveUp);
     let done = false;
+    const giveUp = h("button", { class: "wide ghost", style: "margin-top:8px",
+      onclick: () => { done = true; clearInterval(tick); itemForm(blank(), ""); } }, "Fill it in by hand instead");
+    status.append(h("div", { class: "spinner" }), msg, giveUp);
     const t0 = Date.now();
     const tick = setInterval(() => {
       const s = Math.round((Date.now() - t0) / 1000);
@@ -419,15 +477,20 @@ function newWineFlow(barcodeValue) {
       const fd = new FormData();
       fd.append("image", await shrink(f), "label.jpg");
       fd.append("barcode_value", barcodeValue || "");
+      fd.append("category", kind);
       const r = await api("api/label", { method: "POST", body: fd });
       clearInterval(tick);
-      if (done) return;            // they chose to type it in meanwhile
+      if (done) return;
       if (r.error) toast(r.error, true);
-      wineForm(Object.assign({ barcode: barcodeValue }, r.fields || {}), r.label_image,
-        { photo: r.photo, enrich: !r.error });
+      const got = Object.assign(blank(), Object.fromEntries(Object.entries(r.fields || {}).filter(([, v]) => v)), { category: kind });
+      if (K.fixedSize) got.size_ml = K.fixedSize;
+      itemForm(got, r.label_image, { photo: r.photo, enrich: !r.error && K.enrich });
     } catch (e) { clearInterval(tick); if (!done) { status.innerHTML = ""; toast(e.message, true); } }
-  });
+  };
+  camera.addEventListener("change", () => onFile(camera));
+  gallery.addEventListener("change", () => onFile(gallery));
 }
+const newWineFlow = newItemFlow;   // older name
 
 async function shrink(file, max = 1600) {
   // Phone cameras make 4–12 MB photos; 1600 px is plenty to read a label.
@@ -441,44 +504,62 @@ async function shrink(file, max = 1600) {
   } catch (_) { return file; }
 }
 
-const WINE_FORM = [
-  ["category", "Category"], ["style", "Style (e.g. London dry gin, IPA, tonic water)"],
-  ["producer", "Producer / brand"], ["name", "Name"], ["vintage", "Vintage or age"], ["colour", "Colour (wine)"],
-  ["region", "Region"], ["country", "Country"], ["grapes", "Grapes (wine)"], ["abv", "ABV"],
-  ["size_ml", "Bottle size (ml)"], ["drink_from", "Drink from (wine)"], ["drink_to", "Drink until (wine)"],
-];
-const CATEGORY_NAMES = { wine: "Wine", beer: "Beer", spirit: "Spirit or liqueur", mixer: "Mixer, juice or syrup", soft: "Soft drink" };
+/* The form adapts to the kind: a keg doesn't need a vintage, a mixer doesn't go on the menu. */
+const FIELD_LABELS = { colour: "Colour", region: "Region", country: "Country", grapes: "Grapes", abv: "ABV",
+  size_ml: "Size (ml)", drink_from: "Drink from", drink_to: "Drink until", style: "Style" };
 
 function wineFields(w) {
-  const inputs = {};
-  const grid = h("div", { class: "grid2" }, WINE_FORM.map(([k, l]) => {
-    inputs[k] = k === "colour"
-      ? h("select", {}, ["", "red", "white", "rosé", "sparkling", "sweet", "fortified"].map(c => h("option", { value: c, selected: (w[k] || "").toLowerCase() === c }, c || "—")))
-      : k === "category"
-      ? h("select", {}, Object.entries(CATEGORY_NAMES).map(([v, l]) => h("option", { value: v, selected: (w.category || "wine") === v }, l)))
-      : h("input", { value: w[k] ?? "", inputmode: k === "size_ml" ? "numeric" : null });
-    return h("div", {}, h("label", {}, l), inputs[k]);
-  }));
-  inputs.tasting_notes = h("textarea", {}, w.tasting_notes || "");
-  inputs.food_pairing = h("input", { value: w.food_pairing || "" });
-  inputs.description = h("input", { value: w.description || "", placeholder: "One line for the guest menu" });
-  inputs.price = h("input", { type: "number", step: "0.01", inputmode: "decimal", value: w.price ?? "" });
-  inputs.tier = h("select", {}, h("option", { value: "" }, "Set from price"),
-    ["house", "good", "special", "private"].map(t => h("option", { value: t, selected: w.tier === t }, t[0].toUpperCase() + t.slice(1))));
-  inputs.barcode = h("input", { value: w.barcode || "" });
-  const el = h("div", { class: "stack" }, grid,
-    h("div", {}, h("label", {}, "Menu line"), inputs.description),
-    h("div", {}, h("label", {}, "Tasting notes"), inputs.tasting_notes),
-    h("div", {}, h("label", {}, "Food"), inputs.food_pairing),
-    h("div", { class: "grid2" },
-      h("div", {}, h("label", {}, "Price paid (£)"), inputs.price),
-      h("div", {}, h("label", {}, "Tier (who can see it)"), inputs.tier)),
-    h("div", {}, h("label", {}, "Barcode"), inputs.barcode));
-  el.fill = (data) => {
+  const el = h("div", { class: "stack" });
+  let inputs = {};
+  let kind = w.category || "wine";
+  const draw = values => {
+    const K = KINDS[kind] || KINDS.wine;
+    inputs = {};
+    el.innerHTML = "";
+    inputs.category = h("select", {}, Object.entries(KINDS).map(([v, k]) => h("option", { value: v, selected: kind === v }, `${k.icon}  ${k.label}`)));
+    inputs.category.addEventListener("change", () => { const v = el.read(); kind = inputs.category.value; draw(v); });
+    const box = (k, label, input, help) => h("div", { class: k === "style" ? "span2" : "" }, h("label", {}, label), input,
+      help ? h("div", { class: "muted small", style: "margin-top:4px" }, help) : null);
+    const cells = K.fields.map(k => {
+      const v = values[k] ?? "";
+      if (k === "colour") {
+        inputs[k] = h("select", {}, ["", "red", "white", "rosé", "sparkling", "sweet", "fortified"].map(c => h("option", { value: c, selected: String(v).toLowerCase() === c }, c ? c[0].toUpperCase() + c.slice(1) : "—")));
+        return box(k, "Colour", inputs[k]);
+      }
+      if (k === "size_ml") {
+        inputs[k] = h("input", { value: v, inputmode: "numeric" });
+        const chips = h("div", { class: "row", style: "margin-top:6px;gap:6px" }, (K.sizes || []).map(([ml, l]) =>
+          h("button", { class: "small ghost", type: "button", onclick: () => { inputs[k].value = ml; } }, l)));
+        return h("div", {}, h("label", {}, "Size (ml)"), inputs[k], chips);
+      }
+      const label = k === "producer" ? K.producer : k === "name" ? K.name : k === "vintage" ? K.vintage : FIELD_LABELS[k];
+      inputs[k] = h("input", { value: v, placeholder: k === "style" ? (K.stylePh || "") : "" });
+      return box(k, label, inputs[k], k === "style" ? K.styleHelp : "");
+    });
+    inputs.description = h("input", { value: values.description || "", placeholder: "One line guests see on the menu" });
+    if (K.notes) inputs.tasting_notes = h("textarea", {}, values.tasting_notes || "");
+    if (K.food) inputs.food_pairing = h("input", { value: values.food_pairing || "" });
+    inputs.price = h("input", { type: "number", step: "0.01", inputmode: "decimal", value: values.price ?? "" });
+    inputs.tier = h("select", {}, h("option", { value: "" }, "Set from price"),
+      ["house", "good", "special", "private"].map(t => h("option", { value: t, selected: values.tier === t }, t[0].toUpperCase() + t.slice(1))));
+    inputs.barcode = h("input", { value: values.barcode || "" });
+    el.append(...[
+      h("div", {}, h("label", {}, "Type"), inputs.category),
+      h("div", { class: "grid2" }, cells),
+      K.fixedSize ? h("div", { class: "muted small" }, "PerfectDraft kegs are always 6 litres (about 10 pints).") : null,
+      K.noMenu ? null : h("div", {}, h("label", {}, "Menu line"), inputs.description),
+      K.notes ? h("div", {}, h("label", {}, "Tasting notes"), inputs.tasting_notes) : null,
+      K.food ? h("div", {}, h("label", {}, "Food"), inputs.food_pairing) : null,
+      h("div", { class: "grid2" },
+        h("div", {}, h("label", {}, `Price paid per ${K.one} (£)`), inputs.price),
+        h("div", {}, h("label", {}, "Who can see it"), inputs.tier)),
+      h("div", {}, h("label", {}, "Barcode"), inputs.barcode)].filter(Boolean));
+  };
+  el.fill = data => {
     // Only fill boxes that are still empty, so nothing typed in the meantime is overwritten.
     const filled = [];
     for (const [k, v] of Object.entries(data || {})) {
-      if (v && inputs[k] && !inputs[k].value.trim()) { inputs[k].value = v; filled.push(k); }
+      if (v && inputs[k] && inputs[k].tagName !== "SELECT" && !inputs[k].value.trim()) { inputs[k].value = v; filled.push(k); }
     }
     return filled;
   };
@@ -486,17 +567,19 @@ function wineFields(w) {
     const out = {};
     for (const [k, inp] of Object.entries(inputs)) out[k] = inp.value.trim();
     out.price = out.price === "" ? null : parseFloat(out.price);
-    out.size_ml = out.size_ml === "" ? null : parseInt(out.size_ml, 10);
+    out.size_ml = KINDS[kind].fixedSize || (out.size_ml ? parseInt(out.size_ml, 10) : null);
     if (!out.tier) delete out.tier;
     return out;
   };
+  el.kind = () => kind;
+  draw(w);
   return el;
 }
 
-function wineForm(w, labelImage, opts = {}) {
+function itemForm(w, labelImage, opts = {}) {
   const fields = wineFields(w);
   let picture = labelImage || "";
-  let saved = null;               // the wine once saved, so step 2 can still add to it
+  let saved = null;               // the item once saved, so step 2 can still add to it
   const conf = w.confidence && w.confidence !== "high"
     ? h("div", { class: "pill", style: "margin-bottom:10px" }, `Claude's confidence: ${w.confidence}. Please check the details.`) : null;
   const img = h("img", { class: "label-thumb", src: picture ? "api/labels/" + picture : "", style: picture ? "" : "display:none" });
@@ -508,8 +591,7 @@ function wineForm(w, labelImage, opts = {}) {
   const findBtn = h("button", { class: "small", onclick: async () => {
     findBtn.disabled = true; findBtn.textContent = "Searching…";
     try {
-      const f = fields.read();
-      const r = await api("api/web-image", { method: "POST", body: f });
+      const r = await api("api/web-image", { method: "POST", body: fields.read() });
       setPicture(r.image, "From " + (r.source || "the web"));
       toast("Found a picture online");
     } catch (e) { toast(e.message, true); }
@@ -523,59 +605,67 @@ function wineForm(w, labelImage, opts = {}) {
 
   const enrichNote = h("div", { class: "small", style: "color:var(--gold)" });
   if (opts.enrich) {
-    enrichNote.textContent = "Claude is adding grapes, tasting notes and the drinking window…";
+    enrichNote.textContent = fields.kind() === "wine" ? "Claude is adding grapes, tasting notes and the drinking window…" : "Claude is adding tasting notes and a menu line…";
     const f = fields.read();
-    api("api/enrich", { method: "POST", body: { producer: f.producer, name: f.name, vintage: f.vintage, region: f.region, country: f.country, style: f.style, category: f.category } })
+    api("api/enrich", { method: "POST", body: { producer: f.producer, name: f.name, vintage: f.vintage || "", region: f.region || "", country: f.country || "", style: f.style || "", category: f.category } })
       .then(r => {
         const added = fields.fill(r.fields);
-        enrichNote.textContent = added.length ? "✓ Tasting notes and details added. Check them before saving." : "";
+        enrichNote.textContent = added.length ? "✓ Details added. Check them before saving." : "";
         if (saved && added.length) {
           const patch = {};
           for (const k of Object.keys(r.fields)) if (r.fields[k] && !saved[k]) patch[k] = r.fields[k];
           if (Object.keys(patch).length) api("api/wines/" + saved.id, { method: "PATCH", body: patch })
-            .then(() => toast("Tasting notes added to " + wineTitle(saved))).catch(() => {});
+            .then(() => toast("Details added to " + wineTitle(saved))).catch(() => {});
         }
       })
-      .catch(() => { enrichNote.textContent = "Claude couldn't add tasting notes this time; you can type them in."; });
+      .catch(() => { enrichNote.textContent = "Claude couldn't add details this time; you can type them in."; });
   }
 
   const qty = stepper(1);
+  const qtyLabel = h("label", {});
+  const setQtyLabel = () => { qtyLabel.textContent = `How many ${KINDS[fields.kind()].many} are you adding?`; };
+  setQtyLabel();
+  fields.addEventListener("change", setQtyLabel);
   stockResult(h("div", { class: "card stack" },
     h("h2", {}, "Check the details"), conf,
     img, picNote, picButtons,
     enrichNote,
     fields,
-    h("label", {}, "Bottles you're adding now"), qty,
+    qtyLabel, qty,
     h("button", { class: "primary wide", onclick: async () => {
       const data = Object.assign(fields.read(), { label_image: picture || "" });
-      if (!data.producer && !data.name) { toast("Add at least a producer or a wine name", true); return; }
-      let wine;
-      try { wine = await api("api/wines", { method: "POST", body: data }); saved = wine; }
+      const K = KINDS[data.category] || KINDS.wine;
+      if (!data.producer && !data.name) { toast(`Add at least the ${K.producer.toLowerCase()} or the ${K.name.toLowerCase()}`, true); return; }
+      if ((data.category === "mixer" || data.category === "spirit") && !data.style) { toast("Add the style. Cocktails need it.", true); return; }
+      let item;
+      try { item = await api("api/wines", { method: "POST", body: data }); saved = item; }
       catch (e) { toast(e.message, true); return; }
+      const n = qty.value();
       const place = async shelf => {
         try {
-          const out = await api("api/bottles", { method: "POST", body: { wine_id: wine.id, shelf_id: shelf ? shelf.id : null, count: qty.value() } });
-          toast(`Saved ${wineTitle(wine)}: ${qty.value()} bottle${qty.value() > 1 ? "s" : ""}${shelf ? " → " + shelf.where : ""}`);
+          const out = await api("api/bottles", { method: "POST", body: { wine_id: item.id, shelf_id: shelf ? shelf.id : null, count: n } });
+          toast(`Saved ${wineTitle(item)}: ${n} ${n === 1 ? K.one : K.many}${shelf ? " → " + shelf.where : ""}`);
           viewStock();
           stockResult(wineCard(out));
         } catch (e) { toast(e.message, true); }
       };
       if (stock.shelf) place(stock.shelf);
       else pickShelfThen("Where are they going?", (shelf, cancelled) => place(cancelled ? null : shelf));
-    } }, "Save wine and choose the shelf")));
+    } }, "Save and choose where it goes")));
 }
+const wineForm = itemForm;
 
 /* ------------------------------------------------------------------ wines */
 
 async function viewWines() {
-  const q = h("input", { placeholder: "Search producer, wine, region, grape…", value: sessionStorage.getItem("cellar_q") || "" });
+  const q = h("input", { placeholder: "Search name, brand, style, region…", value: sessionStorage.getItem("cellar_q") || "" });
   const onlyIn = h("input", { type: "checkbox", checked: sessionStorage.getItem("cellar_in") !== "0" });
   const list = h("div", { class: "list" }, h("div", { class: "spinner" }));
   let cat = sessionStorage.getItem("cellar_cat") || "";
   const catRow = h("div", { class: "row", style: "margin-bottom:12px" });
   const drawCats = () => {
     catRow.innerHTML = "";
-    [["", "All"], ["wine", "Wine"], ["beer", "Beer"], ["spirit", "Spirits"], ["mixer", "Mixers"], ["soft", "Soft"]].forEach(([v, l]) =>
+    [["", "All"], ["wine", "Wine"], ["beer", "Beer"], ["keg", "Kegs"], ["spirit", "Spirits"], ["mixer", "Mixers"], ["soft", "Soft"]].forEach(([v, l]) =>
       catRow.append(h("button", { class: "small " + (cat === v ? "primary" : ""), onclick: () => { cat = v; sessionStorage.setItem("cellar_cat", v); drawCats(); load(); } }, l)));
   };
   drawCats();
@@ -611,9 +701,9 @@ async function viewWine(id) {
       fields,
       h("div", { class: "row between" },
         h("button", { class: "danger", onclick: async () => {
-          if (!(await confirmBox(`Delete ${wineTitle(w)} and its ${w.in_stock} bottles from the cellar?`, "Delete"))) return;
+          if (!(await confirmBox(`Delete ${wineTitle(w)} and the ${w.in_stock} ${units(w, w.in_stock)} in stock?`, "Delete"))) return;
           await api("api/wines/" + id, { method: "DELETE" }); toast("Deleted"); location.hash = "#/wines";
-        } }, "Delete wine"),
+        } }, "Delete"),
         h("button", { class: "primary", onclick: async () => {
           try { await api("api/wines/" + id, { method: "PATCH", body: fields.read() }); toast("Saved"); viewWine(id); }
           catch (e) { toast(e.message, true); }

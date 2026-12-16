@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS taps (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
     item_id    INTEGER REFERENCES wines(id) ON DELETE SET NULL,
-    keg_ml     REAL NOT NULL DEFAULT 30000,
+    keg_ml     REAL NOT NULL DEFAULT 6000,
     poured_ml  REAL NOT NULL DEFAULT 0,
     changed_at REAL
 );
@@ -175,8 +175,9 @@ MIGRATIONS = [
     ("bottles", "level_ml", "REAL"),                          # NULL = unopened; else what's left
 ]
 
-CATEGORIES = ["wine", "beer", "spirit", "mixer", "soft"]
-DEFAULT_SIZE = {"wine": 750, "beer": 330, "spirit": 700, "mixer": 1000, "soft": 330}
+CATEGORIES = ["wine", "beer", "keg", "spirit", "mixer", "soft"]
+DEFAULT_SIZE = {"wine": 750, "beer": 330, "keg": 6000, "spirit": 700, "mixer": 1000, "soft": 330}
+KEG_ML = 6000   # PerfectDraft kegs are 6 litres
 
 DEFAULT_ROLES = [
     # key, name, kind, url, is_bar, sort
@@ -243,7 +244,10 @@ def init() -> None:
             if col not in have:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
         if not c.execute("SELECT 1 FROM taps").fetchone():
-            c.execute("INSERT INTO taps(name) VALUES ('Tap')")
+            c.execute("INSERT INTO taps(name, keg_ml) VALUES ('PerfectDraft', 6000)")
+        # The bar's draught machine is a PerfectDraft: 6-litre kegs only.
+        c.execute("UPDATE taps SET name='PerfectDraft' WHERE name='Tap'")
+        c.execute("UPDATE taps SET keg_ml=6000 WHERE keg_ml=30000 AND item_id IS NULL")
 
 
 def rows(sql: str, args: tuple = ()) -> list[dict[str, Any]]:

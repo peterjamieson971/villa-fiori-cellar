@@ -115,34 +115,53 @@
   async function viewBar() {
     C.page("Bar");
     const main = document.querySelector("main");
-    const [{ taps }, ck, beers] = await Promise.all([
-      api("api/taps"), api("api/cocktails"), api("api/wines?category=beer&stock=any").catch(() => ({ wines: [] }))]);
-    main.append(...taps.map(t => tapCard(t, beers.wines)), cocktailsCard(ck));
+    const [{ taps }, ck, kegs] = await Promise.all([
+      api("api/taps"), api("api/cocktails"), api("api/wines?category=keg&stock=in").catch(() => ({ wines: [] }))]);
+    main.append(...taps.map(t => tapCard(t, kegs.wines)), cocktailsCard(ck));
     C.onScan(code => { location.hash = "#/stock"; setTimeout(() => C.handleScan(code), 50); });
   }
 
-  function tapCard(t, beers) {
-    const pick = h("select", {}, h("option", { value: "" }, "Nothing on tap"),
-      beers.map(b => h("option", { value: b.id, selected: t.item && t.item.id === b.id }, [b.producer, b.name].filter(Boolean).join(" "))));
-    const keg = h("select", {}, [[20000, "20 litre keg"], [30000, "30 litre keg"], [50000, "50 litre keg"], [5000, "5 litre mini keg"]]
-      .map(([v, l]) => h("option", { value: v, selected: Math.round(t.keg_ml) === v }, l)));
+  function tapCard(t, kegs) {
     const pct = t.item ? Math.round(100 * t.left_ml / t.keg_ml) : 0;
+    const litres = (t.left_ml / 1000).toFixed(1);
+    const name = it => [it.producer, it.name && it.name !== it.producer ? it.name : ""].filter(Boolean).join(" ");
+    const spare = kegs.reduce((a, k) => a + k.in_stock, 0);
+
+    // The PerfectDraft shows litres left on its screen: let staff copy that number across.
+    const left = h("input", { type: "number", inputmode: "decimal", step: "0.1", min: "0", max: "6", value: t.item ? litres : "", style: "max-width:110px" });
+    const setLeft = h("button", { onclick: async () => {
+      const v = parseFloat(left.value);
+      if (isNaN(v) || v < 0 || v > 6) { toast("Enter litres between 0 and 6", true); return; }
+      try { await api(`api/taps/${t.id}`, { method: "PATCH", body: { adjust_left_ml: Math.round(v * 1000) } }); toast("Level set"); viewBar(); }
+      catch (e) { toast(e.message, true); } } }, "Set");
+
+    const store = kegs.length
+      ? h("div", { class: "list" }, kegs.map(k => h("div", { class: "item" },
+          h("div", { class: "grow" }, h("div", { class: "title" }, name(k)),
+            h("div", { class: "sub" }, [k.style, `${k.in_stock} in the store`].filter(Boolean).join(" · "))),
+          h("button", { class: "small primary", onclick: async () => {
+            const msg = t.item && t.left_ml > 200
+              ? `Swap to ${name(k)}? The current keg still has about ${litres} L, and it will be taken off the menu.`
+              : `Put ${name(k)} on the PerfectDraft? One keg comes out of the store.`;
+            if (!(await C.confirmBox(msg, "Put on tap"))) return;
+            try { await api(`api/taps/${t.id}`, { method: "PATCH", body: { item_id: k.id, new_keg: true, from_stock: true } }); toast(`${name(k)} on tap`); viewBar(); }
+            catch (e) { toast(e.message, true); } } }, "Put on tap"))))
+      : h("div", { class: "muted small" }, "No kegs in the store. Scan a keg in under Stock in & out and choose \u201cPerfectDraft keg\u201d as its type.");
+
     return h("div", { class: "card stack" },
-      h("h3", {}, "Draught · " + t.name),
+      h("h3", {}, "PerfectDraft"),
       t.item
-        ? h("div", {}, h("div", { style: "font-size:20px;font-weight:700" }, [t.item.producer, t.item.name].filter(Boolean).join(" ")),
-            h("div", { class: "muted small" }, `About ${t.left_pints} pints left (${pct}%)`),
+        ? h("div", {}, h("div", { style: "font-size:20px;font-weight:700" }, name(t.item)),
+            h("div", { class: "muted small" }, `${litres} L left · about ${t.left_pints} pints (${pct}%)`),
             h("div", { style: "height:10px;border-radius:6px;background:#3a302d;margin-top:8px;overflow:hidden" },
-              h("div", { style: `height:100%;width:${pct}%;background:${pct < 15 ? "var(--red)" : "var(--gold)"}` })))
-        : h("div", { class: "muted" }, "Nothing on tap. Add the beer under Stock first (category Beer), then choose it here."),
-      h("div", { class: "grid2" }, h("div", {}, h("label", {}, "On tap"), pick), h("div", {}, h("label", {}, "Keg size"), keg)),
-      h("div", { class: "row" },
-        h("button", { class: "primary", onclick: async () => {
-          try { await api(`api/taps/${t.id}`, { method: "PATCH", body: { item_id: pick.value ? +pick.value : 0, keg_ml: +keg.value, new_keg: true } }); toast("New keg on"); viewBar(); }
-          catch (e) { toast(e.message, true); } } }, "New keg on"),
-        h("button", { onclick: async () => {
-          try { await api(`api/taps/${t.id}`, { method: "PATCH", body: { item_id: pick.value ? +pick.value : 0, keg_ml: +keg.value } }); toast("Saved"); viewBar(); }
-          catch (e) { toast(e.message, true); } } }, "Save without resetting")));
+              h("div", { style: `height:100%;width:${pct}%;background:${pct < 20 ? "var(--red)" : "var(--gold)"}` })))
+        : h("div", { class: "muted" }, "Nothing on tap."),
+      t.item ? h("div", {}, h("label", {}, "Litres left on the machine's screen"), h("div", { class: "row" }, left, setLeft)) : null,
+      h("div", { class: "row between", style: "margin-top:6px" }, h("b", {}, "Keg store"), h("span", { class: "muted small" }, `${spare} spare`)),
+      store,
+      t.item ? h("button", { class: "small ghost", onclick: async () => {
+        if (!(await C.confirmBox("Take the keg off? Draught disappears from the guest menu.", "Take off"))) return;
+        await api(`api/taps/${t.id}`, { method: "PATCH", body: { item_id: 0 } }); viewBar(); } }, "Keg finished, take it off") : null);
   }
 
   function cocktailsCard(ck) {

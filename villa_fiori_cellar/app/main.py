@@ -991,7 +991,8 @@ def _require_stock_role(d: Optional[dict]) -> None:
 # --------------------------------------------------------------------------- label reading
 
 @app.post("/api/label")
-async def label_read(request: Request, image: UploadFile = File(...), barcode_value: str = Form("")):
+async def label_read(request: Request, image: UploadFile = File(...), barcode_value: str = Form(""),
+                     category: str = Form("")):
     d = require_display_or_admin(request)
     _require_stock_role(d)
     data = await image.read()
@@ -1003,7 +1004,9 @@ async def label_read(request: Request, image: UploadFile = File(...), barcode_va
     media_id = f"media-source://media_source/local/cellar/labels/{name}"
     t0 = time.time()
     try:
-        fields = await ha.read_label(media_id, OPTS["ai_task_entity"], barcode_value.strip())
+        fields = await ha.read_label(media_id, OPTS["ai_task_entity"], barcode_value.strip(), category)
+        if category in db.CATEGORIES:
+            fields["category"] = category          # the person said what it is; trust that over the label
         log.info("Label read in %.1f s: %s %s %s", time.time() - t0, fields.get("producer"),
                  fields.get("name"), fields.get("vintage"))
     except Exception as e:  # noqa: BLE001

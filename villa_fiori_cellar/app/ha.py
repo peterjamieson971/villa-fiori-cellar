@@ -135,7 +135,7 @@ def _field(desc: str) -> dict:
 
 # Step 1: read the photo. Only what's on the label, so it comes back in a few seconds.
 QUICK_STRUCTURE = {
-    "category": _field("Exactly one of: wine, beer, spirit, mixer, soft. Liqueurs, vermouths and bitters are "
+    "category": _field("Exactly one of: wine, beer, keg, spirit, mixer, soft. keg means a 6-litre PerfectDraft draught keg. Liqueurs, vermouths and bitters are "
                        "spirit. Tonic, soda, juices, syrups and cordials are mixer. Soft drinks and water are soft."),
     "producer": _field("Producer, brewery, distillery or brand as printed"),
     "name": _field("Product name or cuvée, without producer or vintage"),
@@ -205,8 +205,19 @@ async def _generate(task: str, entity: str, instructions: str, structure: dict,
     return out
 
 
-async def read_label(media_content_id: str, ai_task_entity: str, barcode: str = "") -> dict[str, str]:
-    instructions = QUICK_INSTRUCTIONS + (f" The bottle's barcode is {barcode}." if barcode else "")
+KIND_HINTS = {
+    "wine": "This is a bottle of wine.",
+    "beer": "This is bottled or canned beer or cider. Put the brewery in producer and the beer in name; style is e.g. IPA, lager, stout.",
+    "keg": "This is a 6-litre PerfectDraft draught keg. Put the brewery in producer and the beer in name; style is e.g. lager; size_ml is 6000.",
+    "spirit": "This is a spirit or liqueur. Put the brand in producer; style must be the ingredient type a bartender would name, e.g. London dry gin, Islay single malt whisky, white rum, sweet vermouth, coffee liqueur; vintage is the age statement if any.",
+    "mixer": "This is a mixer, juice or syrup. Style must be the plain ingredient name, e.g. tonic water, soda water, ginger beer, lime juice, sugar syrup.",
+    "soft": "This is a soft drink. Style is e.g. lemonade, cola, elderflower pressé.",
+}
+
+
+async def read_label(media_content_id: str, ai_task_entity: str, barcode: str = "", kind: str = "") -> dict[str, str]:
+    instructions = QUICK_INSTRUCTIONS + (f" {KIND_HINTS[kind]}" if kind in KIND_HINTS else "") \
+        + (f" The barcode is {barcode}." if barcode else "")
     return await _generate("Read wine label", ai_task_entity, instructions, QUICK_STRUCTURE,
                            attachment=media_content_id, timeout=60)
 

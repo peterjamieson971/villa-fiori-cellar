@@ -36,7 +36,7 @@ def in_stock_types() -> set[str]:
     """Ingredient types available right now: styles of items with a full or part bottle in."""
     rows = db.rows(
         "SELECT DISTINCT lower(w.style) AS t FROM wines w JOIN bottles b ON b.wine_id=w.id "
-        "WHERE w.style != '' AND b.status='in' AND (b.level_ml IS NULL OR b.level_ml > 0)")
+        "WHERE w.style != '' AND w.category != 'keg' AND b.status='in' AND (b.level_ml IS NULL OR b.level_ml > 0)")
     return {r["t"] for r in rows}
 
 
@@ -67,6 +67,27 @@ def pour(c, item_ids: list[int], ml: float) -> float:
         else:
             c.execute("UPDATE bottles SET level_ml=? WHERE id=?", (level, b["id"]))
     return ml - left
+
+
+KEG_LOW_ML = 1200          # about two pints left: time to think about the next keg
+_alert_hook = None         # set by register(): sends a message to Peter's phone
+
+
+def spare_kegs() -> list[dict]:
+    return db.rows("SELECT w.id, w.producer, w.name, COUNT(b.id) AS n FROM wines w JOIN bottles b ON b.wine_id=w.id "
+                   "WHERE w.category='keg' AND b.status='in' GROUP BY w.id ORDER BY w.producer, w.name")
+
+
+def keg_alert(t: dict, left_ml: float) -> None:
+    item = db.row("SELECT producer, name FROM wines WHERE id=?", (t["item_id"],)) if t["item_id"] else None
+    beer = " ".join(x for x in ((item or {}).get("producer"), (item or {}).get("name")) if x) or "The keg"
+    spares = spare_kegs()
+    n = sum(s["n"] for s in spares)
+    tail = (f"{n} spare keg{'s' if n != 1 else ''} in the store." if n else "There are no spare kegs in the store.")
+    msg = f"{beer} on the PerfectDraft has about {left_ml / 1000:.1f} L left. {tail}"
+    log.info("Keg low: %s", msg)
+    if _alert_hook:
+        _alert_hook(msg)
 
 
 def take_bottle(c, item_id: int) -> bool:
@@ -124,6 +145,7 @@ class TapIn(BaseModel):
     item_id: Optional[int] = None
     keg_ml: Optional[float] = Field(default=None, ge=1000, le=100000)
     new_keg: bool = False
+    from_stock: bool = False      # with new_keg: take one keg of item_id out of the store
     name: Optional[str] = None
     adjust_left_ml: Optional[float] = None
 
@@ -165,6 +187,20 @@ class StatusIn(BaseModel):
 
 def register(app: FastAPI, *, require_display_or_admin, require_admin, require_stock_role,
              effective_role, hub, opts) -> None:
+    import asyncio
+    global _alert_hook
+    loop_box: dict = {}
+
+    @app.on_event("startup")
+    async def _grab_loop() -> None:
+        loop_box["loop"] = asyncio.get_running_loop()
+
+    def _hook(msg: str) -> None:
+        svc = opts.get("notify_service")
+        loop = loop_box.get("loop")
+        if svc and loop:
+            asyncio.run_coroutine_threadsafe(ha.notify(svc, msg, "The Stagger Inn"), loop)
+    _alert_hook = _hook
 
     def is_guest_or_service(d: Optional[dict]) -> None:
         if d is None:
@@ -237,6 +273,11 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             if body.keg_ml is not None:
                 c.execute("UPDATE taps SET keg_ml=? WHERE id=?", (body.keg_ml, tap_id))
             if body.new_keg:
+                if body.from_stock:
+                    item = body.item_id or t["item_id"]
+                    if not item or not take_bottle(c, item):
+                        raise HTTPException(409, "There are no kegs of that in the store")
+                    c.execute("UPDATE taps SET keg_ml=? WHERE id=?", (db.KEG_ML, tap_id))
                 c.execute("UPDATE taps SET poured_ml=0, changed_at=? WHERE id=?", (time.time(), tap_id))
             if body.adjust_left_ml is not None:
                 keg = body.keg_ml or t["keg_ml"]
@@ -438,7 +479,13 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             return
         if l["kind"] == "tap":
             ml = (HALF_ML if l["serve"] == "half" else PINT_ML) * qty
+            t = db.row("SELECT * FROM taps WHERE id=?", (l["ref_id"],))
             c.execute("UPDATE taps SET poured_ml = poured_ml + ? WHERE id=?", (ml, l["ref_id"]))
+            if t:
+                before = t["keg_ml"] - t["poured_ml"]
+                after = before - ml
+                if before >= KEG_LOW_ML > after:
+                    keg_alert(t, max(0, after))
             return
         w = db.row("SELECT category FROM wines WHERE id=?", (l["ref_id"],))
         cat = w["category"] if w else ""

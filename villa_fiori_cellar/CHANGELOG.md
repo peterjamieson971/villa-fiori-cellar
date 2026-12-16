@@ -10,3 +10,9 @@
 ## 0.1.7
 - The bar is now The Stagger Inn.
 - Guest menu redesigned in Apple's style: large title that folds into a frosted bar, segmented tabs, centred form sheets, checkmark lists, order progress. Follows the iPad's light or dark setting.
+
+## 0.1.8
+- Adding stock starts with "What are you adding?": wine, beer & cider, PerfectDraft keg, spirit or liqueur, mixer/juice/syrup, soft drink. Each gets its own form, sizes and wording.
+- Claude is told what kind of thing the label is on, so it fills in brand, style and age properly.
+- Photograph the label or choose a photo from the gallery.
+- PerfectDraft: 6-litre kegs, a keg store, "Put on tap" takes a keg out of stock, copy the litres from the machine's screen, and a phone alert at about two pints left saying how many spares there are.

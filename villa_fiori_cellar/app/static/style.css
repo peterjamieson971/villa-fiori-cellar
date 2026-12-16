@@ -149,3 +149,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--gold); outl
 .wine-card .r { color: var(--muted); font-size: 15px; margin: 2px 0 8px; }
 .wine-card .n { font-size: 16px; }
 .closed { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; font-family: Georgia, serif; font-size: 30px; color: var(--muted); }
+.kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.kind { display: flex; align-items: center; gap: 14px; text-align: left; padding: 14px 16px; min-height: 72px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-weight: 400; }
+.kind:active { transform: scale(.98); }
+.kind .ic { font-size: 30px; line-height: 1; }
+.kind .tx { display: flex; flex-direction: column; gap: 2px; }
+.kind .tx b { font-size: 17px; }
+.kind .tx span { font-size: 13px; color: var(--muted); }
+.span2 { grid-column: 1 / -1; }
