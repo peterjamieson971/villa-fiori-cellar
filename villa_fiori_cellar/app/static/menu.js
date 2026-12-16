@@ -336,6 +336,7 @@
         localStorage.setItem("cellar_guest_names", JSON.stringify([who, ...recent.filter(r => r !== who)].slice(0, 8)));
         state.basket = []; renderBasket(); bg.remove();
         sent(o);
+        refreshMine();
       } catch (e) { toast(e.message, true); send.disabled = false; send.textContent = "Send to Bar"; }
     } }, "Send to Bar");
     const bg = sheet(h("div", { class: "in" },
@@ -384,12 +385,23 @@
       const o = mine.find(x => x.id === id);
       if (o) { el.innerHTML = ""; el.append(steps(o.status)); }
     });
+    const list = document.getElementById("gm-mine-list");
+    if (list) drawMine(list);
+    // Backup for live updates: while something is on its way, check every few seconds.
+    clearTimeout(state.poll);
+    if (mine.some(o => o.status !== "ready")) state.poll = setTimeout(refreshMine, 6000);
+  }
+  function drawMine(list) {
+    list.innerHTML = "";
+    if (!(state.mine || []).length) { list.append(h("div", { class: "sub", style: "margin-top:12px" }, "Nothing on its way.")); return; }
+    state.mine.forEach(o => list.append(h("div", { class: "gm-order" },
+      h("div", { class: "nm" }, o.guest), h("div", { class: "sub" }, o.lines.map(l => `${l.qty} × ${l.name}`).join(", ")),
+      steps(o.status))));
   }
   function showMine() {
-    sheet(h("div", { class: "in" }, h("h2", {}, "Your Orders"),
-      (state.mine || []).map(o => h("div", { class: "gm-order" },
-        h("div", { class: "nm" }, o.guest), h("div", { class: "sub" }, o.lines.map(l => `${l.qty} × ${l.name}`).join(", ")),
-        steps(o.status)))));
+    const list = h("div", { id: "gm-mine-list" });
+    drawMine(list);
+    sheet(h("div", { class: "in" }, h("h2", {}, "Your Orders"), list));
   }
 
   /* ---------------------------------------------------------------- entry points */

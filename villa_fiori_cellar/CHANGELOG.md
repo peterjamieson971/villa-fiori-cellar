@@ -30,3 +30,7 @@
 
 ## 0.1.11
 - Change an item's picture after it's been added: find one online, use a photo, or remove it, from the item's page in the Stock list.
+
+## 0.1.12
+- The guest's order tracker updates live: Received → Being made → Ready shows on the iPad the moment the bar taps Made or Done. Live messages from the handheld weren't waking the iPad's connection.
+- Backup check every few seconds while an order is on its way. "Your Orders" also updates live.

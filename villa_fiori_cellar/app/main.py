@@ -181,7 +181,21 @@ class Hub:
     def remove(self, key: str, q: asyncio.Queue) -> None:
         self.subs.get(key, set()).discard(q)
 
+    loop: Optional[asyncio.AbstractEventLoop] = None
+
     def push(self, key: str, event: dict) -> None:
+        # Most endpoints run in a worker thread. An asyncio.Queue isn't thread-safe: putting into it from
+        # another thread doesn't wake the connection waiting on it, so hand the put to the event loop.
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if self.loop and running is not self.loop:
+            self.loop.call_soon_threadsafe(self._put, key, event)
+        else:
+            self._put(key, event)
+
+    def _put(self, key: str, event: dict) -> None:
         for q in list(self.subs.get(key, ())):
             try:
                 q.put_nowait(event)
@@ -197,6 +211,11 @@ class Hub:
 
 
 hub = Hub()
+
+
+@app.on_event("startup")
+async def _hub_loop() -> None:
+    hub.loop = asyncio.get_running_loop()
 
 
 def _touch(display_id: int) -> None:
