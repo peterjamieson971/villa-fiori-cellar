@@ -120,3 +120,6 @@
 
 ## 0.1.29
 - Levels, Open now: every open bottle has Adjust (set what is really left) and Finished (take it off stock); the PerfectDraft has Keg finished and the slushy machine Empty. On the kitchen tablet and the handheld. A bottle finished here shows under Recently finished, so it can be put back if it was a mistake.
+
+## 0.1.30
+- Kitchen tablet: Stock in & out (and choosing a shelf) has Scan with the camera. Take a photo of a barcode or shelf label and it is read on the tablet (ZXing, Apache 2.0, loaded only when needed), then works exactly like a scan on the handheld. The handheld keeps its side-button scanner.

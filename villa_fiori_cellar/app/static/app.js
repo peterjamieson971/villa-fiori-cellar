@@ -309,6 +309,76 @@ function tile(href, icon, colour, title, sub) {
 
 const stock = { mode: "add", shelf: null };
 
+/* ------------------------------------------------------------------ camera barcodes
+   The kitchen tablet has no scanner, only a camera. Home Assistant is on plain http, where browsers don't
+   allow live camera video, so it takes a photo and the barcode is read here on the screen (ZXing, loaded
+   only when first needed). Whatever is read goes to the same place a scanner's would. */
+
+let zxingLoading = null;
+function loadZXing() {
+  if (window.ZXing) return Promise.resolve();
+  return zxingLoading || (zxingLoading = new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = "static/zxing.min.js";
+    s.onload = res;
+    s.onerror = () => { zxingLoading = null; rej(new Error("Couldn't load the barcode reader")); };
+    document.head.append(s);
+  }));
+}
+
+async function readBarcode(file) {
+  await loadZXing();
+  const Z = window.ZXing;
+  const hints = new Map();
+  hints.set(Z.DecodeHintType.TRY_HARDER, true);
+  hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A,
+    Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.ITF, Z.BarcodeFormat.QR_CODE]);
+  const reader = new Z.MultiFormatReader();
+  reader.setHints(hints);
+  let img;
+  try { img = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch (_) { img = await createImageBitmap(file); }
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  // Phone photos are big and the barcode small: try a few sizes, and turned on its side.
+  for (const max of [1600, 1100, 2400, 800]) {
+    for (const turn of [0, 90]) {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const w = Math.round(img.width * k), hgt = Math.round(img.height * k);
+      canvas.width = turn ? hgt : w; canvas.height = turn ? w : hgt;
+      ctx.save();
+      if (turn) { ctx.translate(hgt, 0); ctx.rotate(Math.PI / 2); }
+      ctx.drawImage(img, 0, 0, w, hgt);
+      ctx.restore();
+      try {
+        const bits = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)));
+        return reader.decode(bits).getText();
+      } catch (_) { /* not at this size or angle */ }
+    }
+  }
+  return null;
+}
+
+// A big "Scan with the camera" button that hands what it reads to whoever is listening for scans.
+function cameraButton(label = "Scan with the camera") {
+  const file = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
+  const btn = h("button", { class: "primary cam-btn", onclick: () => { file.value = ""; file.click(); } });
+  const setLabel = t => { btn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>'; btn.append(t); };
+  setLabel(label);
+  file.addEventListener("change", async () => {
+    const f = file.files[0];
+    if (!f) return;
+    btn.disabled = true; setLabel("Reading the barcode…");
+    try {
+      const code = await readBarcode(f);
+      if (code) { if (scanHandler) scanHandler(code.trim()); }
+      else toast("Couldn't find a barcode in that photo. Get a little closer, keep it flat and in focus, and try again.", true);
+    } catch (e) { toast(e.message, true); }
+    btn.disabled = false; setLabel(label);
+  });
+  return h("span", { class: "cam-wrap" }, btn, file);
+}
+
 function viewStock() {
   const modeBtns = [["add", "Add stock"], ["out", "Take out"], ["move", "Move"]].map(([m, l]) =>
     h("button", { class: stock.mode === m ? "primary small" : "small", onclick: () => { stock.mode = m; viewStock(); } }, l));
@@ -330,7 +400,9 @@ function viewStock() {
     h("div", { class: "row", style: "margin-bottom:14px" }, ...modeBtns),
     context,
     h("div", { class: "scanbox live" }, h("div", { class: "big" }, prompt),
-      h("div", { class: "muted small", style: "margin-top:6px" }, "Press the scan button on the side of the handheld")),
+      h("div", { class: "muted small", style: "margin:6px 0 16px" },
+        C.mode === "admin" ? "Take a photo of the barcode or shelf label. A plug-in scanner works too." : "Press the scan button on the side of the handheld"),
+      cameraButton()),
     h("div", { class: "stack", style: "margin-top:14px" }, manual, photoBtn),
     h("div", { id: "stock-result", style: "margin-top:16px" }));
   onScan(handleScan);
@@ -411,7 +483,7 @@ function levelControl(w) {
 function pickShelfThen(title, done) {
   // Wait for a shelf scan, or let them choose from the list.
   const list = h("div", { class: "list", style: "margin-top:12px" }, h("div", { class: "spinner" }));
-  const d = dialog(title, h("div", { class: "scanbox live" }, h("div", { class: "big" }, "Scan the shelf label")),
+  const d = dialog(title, h("div", { class: "scanbox live" }, h("div", { class: "big", style: "margin-bottom:14px" }, "Scan the shelf label"), cameraButton("Photo of the shelf label")),
     h("div", { class: "muted small", style: "margin-top:10px" }, "or choose:"), list,
     h("div", { class: "row", style: "justify-content:flex-end;margin-top:12px" },
       h("button", { onclick: () => { d.close(); onScan(handleScan); done(null, true); } }, "Cancel")));
@@ -1150,7 +1222,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.29";
+const APP_VERSION = "0.1.30";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

@@ -182,3 +182,6 @@ body:has(.gm-basket) #app-version { display: none; }
 .print-sheet .tools .seg button.on { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 .print-sheet .hint { padding: 8px 14px; font-size: 13px; color: #555; }
 @media print { .print-sheet .hint { display: none !important; } }
+
+.cam-btn { min-height: 58px; padding: 0 26px; font-size: 18px; gap: 10px; }
+.cam-wrap { display: inline-flex; }
