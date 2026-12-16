@@ -602,3 +602,18 @@ check(open("/tmp/cellar.log").read().count("load_url") == _n0, "bar open/close l
 _dd = c.patch(f"api/displays/{did}", headers=A, json={"offline_alert": True}).json()
 check(_dd["offline_alert"] is True, "offline alert can be turned on for a screen")
 check(c.patch(f"api/displays/{did}", headers=A, json={"offline_alert": False}).json()["offline_alert"] is False, "and off again")
+
+# ---- one item with choices, always available (coffee, tea, water)
+_tea = [w for w in c.get("api/wines?category=soft", headers=A).json()["wines"] if w["name"] == "Tea"]
+check(len(_tea) == 1 and _tea[0]["options"] == "English breakfast, Peppermint" and _tea[0]["untracked"] == 1, f"tea added with choices: {_tea[:1]}")
+_cof = c.post("api/wines", headers=A, json={"name": "Hot chocolate", "category": "soft", "options": "Plain ,With cream", "untracked": True}).json()
+check(_cof["options"] == "Plain, With cream" and _cof["untracked"] in (1, True), f"choices saved: {_cof.get('options')}")
+_m = c.get("api/menu", headers=D).json()
+_soft = {x["name"]: x for x in _m["soft"]}
+check("Hot chocolate" in _soft and "Tea" in _soft, "always-available drinks on the menu with no stock")
+_o = c.post("api/orders", headers=D, json={"guest": "Ann", "lines": [{"kind": "item", "ref_id": _cof["id"], "qty": 1, "serve": "With cream"}]})
+check(_o.status_code == 200, "order a choice")
+_p = c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": _tea[0]["id"]}).json()
+check(_p.get("reason") == "choose" and ["Peppermint", "Peppermint"] in _p["choices"], "handheld pour asks which tea")
+_p = c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": _tea[0]["id"], "serve": "Peppermint"}).json()
+check(_p.get("poured") is True, "handheld pours a peppermint tea without stock")

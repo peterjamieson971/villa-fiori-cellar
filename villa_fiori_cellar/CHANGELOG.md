@@ -179,3 +179,8 @@
 
 ## 0.1.45
 - Offline alerts are now per screen: Displays → edit → "Alert my phone if it's offline for 10 minutes". On for the kitchen tablet, off for everything else (the bar iPad included). No alerts in the first 10 minutes after the add-on starts, when every screen looks gone, which is what was sending a burst after each update.
+
+## 0.1.46
+- Drinks with choices: one menu item, and guests pick (Water: Still or Sparkling; Coffee: Black, With milk or Latte; Tea: English breakfast or Peppermint). Set on a soft drink or mixer as "Choices guests pick from". The choice shows on the order, the handheld and the journal; the handheld's Pour asks which.
+- "Always available: don't count stock" for coffee, tea and tap water: on the menu with no bottles, and serving one takes nothing off stock.
+- Once: the separate sparkling and still waters merge into one Water item (keeping a picture if either had one), Coffee gets its three choices, and Tea is added.

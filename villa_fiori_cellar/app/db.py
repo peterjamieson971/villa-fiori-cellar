@@ -203,7 +203,9 @@ MIGRATIONS = [
     ("displays", "ip", "TEXT NOT NULL DEFAULT ''"),          # a guest phone's address on the Stagger Inn Wi-Fi
     ("bottles", "opened_at", "REAL"),                        # when the first pour came out of it
     ("bottles", "last_poured_at", "REAL"),
-    ("displays", "offline_alert", "INTEGER NOT NULL DEFAULT 0"),   # phone alert if it's gone 10 minutes
+    ("displays", "offline_alert", "INTEGER NOT NULL DEFAULT 0"),
+    ("wines", "options", "TEXT NOT NULL DEFAULT ''"),        # choices guests pick from, e.g. "Still, Sparkling"
+    ("wines", "untracked", "INTEGER NOT NULL DEFAULT 0"),    # always available, not counted (coffee, tea, water)   # phone alert if it's gone 10 minutes
     ("cocktails", "image", "TEXT NOT NULL DEFAULT ''"),      # a picture of the drink, found online or uploaded
     ("taps", "image", "TEXT NOT NULL DEFAULT ''"),           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
 ]
@@ -294,6 +296,40 @@ def init() -> None:
             c.execute("INSERT INTO taps(name, keg_ml, kind) VALUES ('Ninja SLUSHi', ?, 'slushy')", (SLUSHY_ML,))
         c.execute("UPDATE taps SET code = printf('VFC-T%04d', id) WHERE code = ''")   # blank barcodes collided
         c.execute("UPDATE taps SET keg_ml=6000 WHERE keg_ml=30000 AND item_id IS NULL")
+        _tidy_soft_v1(c)
+
+
+def _tidy_soft_v1(c) -> None:
+    """Once: water, coffee and tea become one menu item each with choices, always available.
+    Sparkling and still water (added as two items) merge into "Water: Still or Sparkling";
+    coffee becomes "Black, With milk, Latte"; tea is added as "English breakfast, Peppermint"."""
+    if c.execute("SELECT 1 FROM settings WHERE key='tidy_soft_v1'").fetchone():
+        return
+    t = time.time()
+    rows = [dict(zip([d[0] for d in c.execute("SELECT * FROM wines LIMIT 0").description], r))
+            for r in c.execute("SELECT * FROM wines WHERE category='soft' ORDER BY id").fetchall()]
+    import re as _re
+    text = lambda w: f"{w['producer']} {w['name']} {w['style']}".lower()   # noqa: E731
+
+    def merge(match, name, options, add_if_missing):
+        hits = [w for w in rows if match(w)]
+        if not hits:
+            if add_if_missing:
+                c.execute("INSERT INTO wines(producer, name, category, style, tier, options, untracked, created_at, updated_at) "
+                          "VALUES ('', ?, 'soft', '', 'house', ?, 1, ?, ?)", (name, options, t, t))
+            return
+        keep = hits[0]
+        pic = keep["label_image"] or next((w["label_image"] for w in hits if w["label_image"]), "")
+        c.execute("UPDATE wines SET producer='', name=?, style='', options=?, untracked=1, tier='house', "
+                  "label_image=?, updated_at=? WHERE id=?", (name, options, pic, t, keep["id"]))
+        for w in hits[1:]:
+            c.execute("DELETE FROM wines WHERE id=?", (w["id"],))
+
+    merge(lambda w: (("water" in text(w) and not _re.search(r"tonic|soda", text(w)))
+                     or w["name"].strip().lower() in ("still", "sparkling")), "Water", "Still, Sparkling", False)
+    merge(lambda w: bool(_re.search(r"coffee|latte|espresso|americano", text(w))), "Coffee", "Black, With milk, Latte", False)
+    merge(lambda w: bool(_re.search(r"\btea\b|peppermint", text(w))), "Tea", "English breakfast, Peppermint", True)
+    c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('tidy_soft_v1', '1')")
 
 
 def rows(sql: str, args: tuple = ()) -> list[dict[str, Any]]:

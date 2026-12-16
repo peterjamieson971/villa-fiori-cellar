@@ -1247,7 +1247,18 @@ function wineFields(w) {
     inputs.tier = h("select", {}, h("option", { value: "" }, "Set from price"),
       ["house", "good", "special", "private"].map(t => h("option", { value: t, selected: values.tier === t }, t[0].toUpperCase() + t.slice(1))));
     inputs.barcode = h("input", { value: values.barcode || "" });
+    const softish = kind === "soft" || kind === "mixer";
+    if (softish) {
+      inputs.options = h("input", { value: values.options || "", placeholder: "e.g. Still, Sparkling" });
+      inputs.untracked = h("input", { type: "checkbox", style: "width:22px;height:22px" });
+      inputs.untracked.checked = !!(values.untracked === true || values.untracked === 1 || values.untracked === "1");
+    }
     el.append(...[
+      softish ? h("div", { class: "card stack", style: "padding:12px" },
+        h("div", {}, h("label", {}, "Choices guests pick from"), inputs.options,
+          h("div", { class: "muted small", style: "margin-top:4px" }, "Separate with commas: one menu item, and guests choose, e.g. Black, With milk, Latte.")),
+        h("label", { class: "row", style: "gap:10px;align-items:center;text-transform:none;letter-spacing:0" }, inputs.untracked,
+          h("span", {}, "Always available: don't count stock (coffee, tea, tap water)"))) : null,
       h("div", {}, h("label", {}, "Type"), inputs.category),
       h("div", { class: "grid2" }, cells),
       K.fixedSize ? h("div", { class: "muted small" }, "PerfectDraft kegs are always 6 litres (about 10 pints).") : null,
@@ -1269,7 +1280,7 @@ function wineFields(w) {
   };
   el.read = () => {
     const out = {};
-    for (const [k, inp] of Object.entries(inputs)) out[k] = inp.value.trim();
+    for (const [k, inp] of Object.entries(inputs)) out[k] = inp.type === "checkbox" ? inp.checked : inp.value.trim();
     out.price = out.price === "" ? null : parseFloat(out.price);
     out.size_ml = KINDS[kind].fixedSize || (out.size_ml ? parseInt(out.size_ml, 10) : null);
     if (!out.tier) delete out.tier;
@@ -1773,7 +1784,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.45";
+const APP_VERSION = "0.1.46";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

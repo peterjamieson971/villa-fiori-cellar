@@ -939,11 +939,13 @@ class WineIn(BaseModel):
     style: str = ""
     size_ml: Optional[int] = None
     description: str = ""
+    options: str = ""
+    untracked: bool = False
 
 
 WINE_FIELDS = ["barcode", "producer", "name", "vintage", "colour", "country", "region", "grapes", "abv",
                "tasting_notes", "food_pairing", "drink_from", "drink_to", "price", "tier", "label_image",
-               "category", "style", "size_ml", "description"]
+               "category", "style", "size_ml", "description", "options", "untracked"]
 
 
 def tier_for_price(price: Optional[float]) -> str:
@@ -1042,6 +1044,10 @@ def wine_patch(request: Request, wine_id: int, body: dict):
                 raise HTTPException(400, "Category must be one of: " + ", ".join(db.CATEGORIES))
             if f == "size_ml":
                 v = int(v) if v not in ("", None) else None
+            if f == "untracked":
+                v = 1 if v else 0
+            if f == "options":
+                v = ", ".join(o.strip() for o in str(v or "").split(",") if o.strip())
             sets.append(f"{f}=?")
             args.append(v)
     if sets:

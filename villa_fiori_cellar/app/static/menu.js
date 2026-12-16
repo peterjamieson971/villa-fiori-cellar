@@ -81,6 +81,8 @@
       if (it.open) return `Open · about ${words(it.glasses_left)} glass${it.glasses_left === 1 ? "" : "es"} left`;
       return [it.vintage, it.region || it.style].filter(Boolean).join(" · ");
     }
+    const own = optionsOf(it);
+    if (own.length) return own.join(" or ").replace(/ or (?=.* or )/g, ", ");
     return [it.style, it.country].filter(Boolean).join(" · ");
   }
   function items() {
@@ -273,8 +275,11 @@
     return { bg, close };
   }
 
+  const optionsOf = it => String(it.options || "").split(",").map(x => x.trim()).filter(Boolean);
   function serveGroups(it) {
     if (it.cat === "slushy") return [];
+    const own = it.kind === "item" ? optionsOf(it) : [];
+    if (own.length) return [{ key: "serve", label: own.length > 3 ? "Which one?" : "", list: own.length > 3, opts: own.map(o => [o, o]) }];
     if (it.kind === "tap") return [{ key: "serve", opts: [["pint", "Pint"], ["half", "Half pint"]] }];
     if (it.cat === "wine") return [{ key: "serve", opts: [["glass", "A glass"], ["bottle", "The bottle"]] }];
     if (it.cat === "spirit") {
@@ -363,6 +368,7 @@
   function addToBasket(it, choices, qty) {
     let serve = "", mixer_id = null, sv = "";
     if (it.cat === "slushy") { serve = "glass"; sv = "Frozen"; }
+    else if (it.kind === "item" && optionsOf(it).length) { serve = choices.serve; sv = choices.serve; }
     else if (it.kind === "tap") { serve = choices.serve; sv = choices.serve === "half" ? "Half pint" : "Pint"; }
     else if (it.cat === "wine") { serve = choices.serve; sv = choices.serve === "glass" ? "A glass" : "The bottle"; }
     else if (it.cat === "spirit") {

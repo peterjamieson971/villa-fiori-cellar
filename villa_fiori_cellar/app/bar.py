@@ -28,7 +28,7 @@ TIERS = ["house", "good", "special", "private"]
 
 GUEST_FIELDS = ["id", "category", "producer", "name", "vintage", "style", "colour", "region", "country",
                 "grapes", "abv", "description", "tasting_notes", "food_pairing", "label_image",
-                "drink_from", "drink_to"]
+                "drink_from", "drink_to", "options", "untracked"]
 
 
 # --------------------------------------------------------------------------- stock helpers
@@ -386,7 +386,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         groups: dict[str, list] = {"wine": [], "beer": [], "cider": [], "spirit": [], "soft": []}
         mixers = []
         for w in rows:
-            if w["n"] <= 0:
+            if w["n"] <= 0 and not w["untracked"]:
                 continue
             item = {k: w[k] for k in GUEST_FIELDS}
             if w["category"] == "wine":
@@ -726,7 +726,9 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 if before >= low > after:
                     keg_alert(t, max(0, after))
             return
-        w = db.row("SELECT category FROM wines WHERE id=?", (l["ref_id"],))
+        w = db.row("SELECT category, untracked FROM wines WHERE id=?", (l["ref_id"],))
+        if w and w["untracked"]:
+            return          # coffee, tea, water: always available, nothing to count
         cat = w["category"] if w else ""
         if cat == "wine" and l["serve"] == "glass":
             pour(c, [l["ref_id"]], GLASS_ML * qty)
@@ -832,10 +834,11 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 raise HTTPException(404, "No such drink")
             if w["category"] == "keg":
                 raise HTTPException(409, "That's a keg. Put it on the PerfectDraft, then scan the machine's label")
-            if not db.row("SELECT 1 FROM bottles WHERE wine_id=? AND status='in' AND (level_ml IS NULL OR level_ml > 0)", (ref,)):
+            if not w["untracked"] and not db.row("SELECT 1 FROM bottles WHERE wine_id=? AND status='in' AND (level_ml IS NULL OR level_ml > 0)", (ref,)):
                 return {"poured": False, "reason": "none_left", "title": _title_of(w)}
             name = " ".join(x for x in (w["producer"], w["name"] if w["name"] != w["producer"] else "", w["vintage"]) if x)
-            choices = {"wine": [["glass", "Glass"], ["bottle", "Bottle"]],
+            opts = [o.strip() for o in (w["options"] or "").split(",") if o.strip()]
+            choices = [[o, o] for o in opts] or {"wine": [["glass", "Glass"], ["bottle", "Bottle"]],
                        "spirit": [["single", "Single"], ["double", "Double"]]}.get(w["category"], [])
         if choices and body.serve.split(" · ")[0] not in [c[0] for c in choices]:
             return {"poured": False, "reason": "choose", "kind": kind, "ref_id": ref, "title": name, "choices": choices}
