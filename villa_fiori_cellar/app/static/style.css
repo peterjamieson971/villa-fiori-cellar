@@ -162,3 +162,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--gold); outl
 #app-version { position: fixed; left: 10px; bottom: 6px; z-index: 5; font-size: 11px; color: var(--muted); opacity: .55; pointer-events: none; font-family: -apple-system, Inter, sans-serif; }
 body:has(.gm) #app-version { color: rgba(128,128,128,.8); left: 50%; transform: translateX(-50%); bottom: 4px; }
 body:has(.gm-basket) #app-version { display: none; }
+
+@media (max-width: 520px) {
+  header.top.svc { gap: 6px; padding-left: 8px; padding-right: 8px; }
+  header.top.svc .brand, header.top.svc .spacer { display: none; }
+  header.top.svc button { flex: 1; padding: 0 6px; }
+}

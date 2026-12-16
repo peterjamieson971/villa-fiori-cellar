@@ -47,8 +47,9 @@ def _bottles_for(item_ids: list[int]) -> list[dict]:
     marks = ",".join("?" * len(item_ids))
     return db.rows(
         f"SELECT b.*, w.size_ml FROM bottles b JOIN wines w ON w.id=b.wine_id "
+        f"LEFT JOIN shelves s ON s.id=b.shelf_id LEFT JOIN depots d ON d.id=s.depot_id "
         f"WHERE b.wine_id IN ({marks}) AND b.status='in' "
-        f"ORDER BY (b.level_ml IS NULL), b.level_ml, b.added_at", tuple(item_ids))
+        f"ORDER BY (b.level_ml IS NULL), b.level_ml, COALESCE(d.serve_first, 0) DESC, b.added_at", tuple(item_ids))
 
 
 def pour(c, item_ids: list[int], ml: float) -> float:
@@ -92,8 +93,9 @@ def keg_alert(t: dict, left_ml: float) -> None:
 
 def take_bottle(c, item_id: int) -> bool:
     """Hand over a whole bottle: an unopened one if there is one."""
-    b = db.row("SELECT id FROM bottles WHERE wine_id=? AND status='in' "
-               "ORDER BY (level_ml IS NOT NULL), added_at LIMIT 1", (item_id,))
+    b = db.row("SELECT b.id FROM bottles b LEFT JOIN shelves s ON s.id=b.shelf_id LEFT JOIN depots d ON d.id=s.depot_id "
+               "WHERE b.wine_id=? AND b.status='in' "
+               "ORDER BY (b.level_ml IS NOT NULL), COALESCE(d.serve_first, 0) DESC, b.added_at LIMIT 1", (item_id,))
     if not b:
         return False
     c.execute("UPDATE bottles SET status='consumed', removed_at=? WHERE id=?", (time.time(), b["id"]))
@@ -305,6 +307,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             else:
                 c.execute("UPDATE bottles SET level_ml=? WHERE id=?", (body.level_ml, b["id"]))
         hub.push_all({"type": "menu"})
+        from . import levels
+        levels.check()
         return {"ok": True}
 
     # ----------------------------------------------------------------- cocktails
@@ -518,6 +522,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                       ("ready" if left == 0 else "making", time.time(), oid))
         hub.push_all({"type": "menu"})
         _push_order(oid)
+        from . import levels
+        levels.check()
         return order_out(db.row("SELECT * FROM orders WHERE id=?", (oid,)), detail=True)
 
     @app.post("/api/orders/{oid}/status")

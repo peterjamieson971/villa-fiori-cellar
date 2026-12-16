@@ -549,10 +549,12 @@ async def role_patch(key: str, body: RolePatch):
 class SettingsPatch(BaseModel):
     bar_open: Optional[bool] = None
     guest_level: Optional[str] = None
+    level_alerts: Optional[bool] = None
 
 
 def settings_out() -> dict:
     return {"bar_open": bar_open(), "guest_level": db.get_setting("guest_level", "good"),
+            "level_alerts": db.get_setting("level_alerts", "1") == "1",
             "ha_url": OPTS["ha_url"], "app_url": OPTS["app_url"],
             "pin_set": bool(OPTS["admin_pin"]), "ai_task_entity": OPTS["ai_task_entity"]}
 
@@ -570,6 +572,8 @@ async def settings_patch(body: SettingsPatch):
             raise HTTPException(400, "Guest level must be house, good or special")
         db.set_setting("guest_level", body.guest_level)
         hub.push_all({"type": "menu"})
+    if body.level_alerts is not None:
+        db.set_setting("level_alerts", "1" if body.level_alerts else "0")
     if body.bar_open is not None and body.bar_open != bar_open():
         db.set_setting("bar_open", "1" if body.bar_open else "0")
         await apply_all()
@@ -584,6 +588,7 @@ class DepotIn(BaseModel):
     room: str = ""
     notes: str = ""
     shelves: int = Field(default=0, ge=0, le=60)
+    serve_first: bool = False
 
 
 class DepotPatch(BaseModel):
@@ -592,6 +597,7 @@ class DepotPatch(BaseModel):
     room: Optional[str] = None
     notes: Optional[str] = None
     sort: Optional[int] = None
+    serve_first: Optional[bool] = None
 
 
 def _depot_out(dep: dict) -> dict:
@@ -623,8 +629,8 @@ def depot_create(body: DepotIn):
     if body.kind not in ("fridge", "dry"):
         raise HTTPException(400, "A depot is fridge or dry storage")
     with db.tx() as c:
-        cur = c.execute("INSERT INTO depots(name, kind, room, notes, sort, created_at) VALUES (?,?,?,?,?,?)",
-                        (body.name.strip(), body.kind, body.room.strip(), body.notes.strip(), 0, time.time()))
+        cur = c.execute("INSERT INTO depots(name, kind, room, notes, sort, serve_first, created_at) VALUES (?,?,?,?,?,?,?)",
+                        (body.name.strip(), body.kind, body.room.strip(), body.notes.strip(), 0, int(body.serve_first), time.time()))
         dep_id = cur.lastrowid
         _add_shelves(c, dep_id, body.shelves, 1)
     return _depot_out(db.row("SELECT * FROM depots WHERE id=?", (dep_id,)))
@@ -637,7 +643,7 @@ def depot_patch(depot_id: int, body: DepotPatch):
     if body.kind is not None and body.kind not in ("fridge", "dry"):
         raise HTTPException(400, "A depot is fridge or dry storage")
     with db.tx() as c:
-        for name in ("name", "kind", "room", "notes", "sort"):
+        for name in ("name", "kind", "room", "notes", "sort", "serve_first"):
             val = getattr(body, name)
             if val is not None:
                 c.execute(f"UPDATE depots SET {name}=? WHERE id=?",
@@ -961,6 +967,7 @@ def bottles_add(request: Request, body: BottlesIn):
             c.execute("INSERT INTO bottles(wine_id, shelf_id, status, added_at) VALUES (?,?,?,?)",
                       (body.wine_id, body.shelf_id, "in", t))
     hub.push_all({"type": "menu"})
+    levels.check()
     return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (body.wine_id,)))
 
 
@@ -986,6 +993,7 @@ def bottles_move(request: Request, body: MoveIn):
         raise HTTPException(409, f"Only {len(ids)} bottles there to move")
     with db.tx() as c:
         c.executemany("UPDATE bottles SET shelf_id=? WHERE id=?", [(body.to_shelf, i) for i in ids])
+    levels.check()
     return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (body.wine_id,)))
 
 
@@ -1014,6 +1022,7 @@ def bottles_remove(request: Request, body: RemoveIn):
         c.executemany("UPDATE bottles SET status=?, removed_at=? WHERE id=?",
                       [(body.status, time.time(), i) for i in ids])
     hub.push_all({"type": "menu"})
+    levels.check()
     return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (body.wine_id,)))
 
 
@@ -1239,3 +1248,5 @@ from . import bar  # noqa: E402
 
 bar.register(app, require_display_or_admin=require_display_or_admin, require_admin=require_admin,
              require_stock_role=_require_stock_role, effective_role=effective_role, hub=hub, opts=OPTS)
+from . import levels  # noqa: E402
+levels.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role)

@@ -118,6 +118,16 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
 );
 
 -- The draught machine. Each tap has the item on it (a beer) and its keg.
+-- Stock levels: keep between min and target of an item in a depot (e.g. 6–12 Punk IPA in the bar fridge).
+CREATE TABLE IF NOT EXISTS pars (
+    wine_id    INTEGER NOT NULL REFERENCES wines(id) ON DELETE CASCADE,
+    depot_id   INTEGER NOT NULL REFERENCES depots(id) ON DELETE CASCADE,
+    min_qty    INTEGER NOT NULL DEFAULT 0,
+    target_qty INTEGER NOT NULL DEFAULT 0,
+    alerted    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (wine_id, depot_id)
+);
+
 CREATE TABLE IF NOT EXISTS taps (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
@@ -173,6 +183,7 @@ MIGRATIONS = [
     ("wines", "size_ml", "INTEGER"),
     ("wines", "description", "TEXT NOT NULL DEFAULT ''"),
     ("bottles", "level_ml", "REAL"),                          # NULL = unopened; else what's left
+    ("depots", "serve_first", "INTEGER NOT NULL DEFAULT 0"),  # guest orders come from here first (the bar fridge)
 ]
 
 CATEGORIES = ["wine", "beer", "keg", "spirit", "mixer", "soft"]

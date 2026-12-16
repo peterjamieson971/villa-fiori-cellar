@@ -264,5 +264,43 @@ r = c.patch(f"api/wines/{n1.json()['id']}", headers=D2, json={"label_image": up.
 check(r.status_code == 200 and c.get(f"api/labels/{up.json()['image']}", headers=A).status_code == 200, "picture attached after adding")
 check(c.post("api/pictures", headers=D2, files={"image": ("x.jpg", b"not a photo", "image/jpeg")}).status_code == 400, "non-photo refused")
 
+# Levels per location: Punk IPA in the bar fridge and the garage store
+bf = c.post("api/depots", headers=A, json={"name": "Bar fridge", "kind": "fridge", "shelves": 2, "serve_first": True}).json()
+gs = c.post("api/depots", headers=A, json={"name": "Garage store", "kind": "dry", "shelves": 2}).json()
+check(bf["serve_first"] == 1 or bf["serve_first"] is True, "bar fridge serves first")
+ipa = c.post("api/wines", headers=A, json={"category": "beer", "producer": "BrewDog", "name": "Punk IPA", "style": "IPA"}).json()
+c.post("api/bottles", headers=A, json={"wine_id": ipa["id"], "shelf_id": gs["shelves"][0]["id"], "count": 24})
+c.post("api/bottles", headers=A, json={"wine_id": ipa["id"], "shelf_id": bf["shelves"][0]["id"], "count": 7})
+r = c.put("api/pars", headers=D2, json={"wine_id": ipa["id"], "depot_id": bf["id"], "min_qty": 6, "target_qty": 12})
+check(r.status_code == 200, f"level set from the handheld: {r.text[:80]}")
+pv = c.get(f"api/pars?wine_id={ipa['id']}", headers=A).json()["depots"]
+row = [d for d in pv if d["depot_id"] == bf["id"]][0]
+check(row["count"] == 7 and row["min"] == 6 and row["target"] == 12, f"bar fridge 7 of 12: {row}")
+check([d for d in pv if d["depot_id"] == gs["id"]][0]["count"] == 24, "garage store 24")
+# a guest orders two: they come out of the bar fridge, which then drops below 6
+o = c.post("api/orders", headers=D, json={"guest": "Al", "lines": [{"kind": "item", "ref_id": ipa["id"], "qty": 2}]}).json()
+c.post(f"api/orders/{o['id']}/lines/{o['lines'][0]['id']}/made", headers=D2)
+pv = {d["depot_id"]: d["count"] for d in c.get(f"api/pars?wine_id={ipa['id']}", headers=A).json()["depots"]}
+check(pv[bf["id"]] == 5 and pv[gs["id"]] == 24, f"served from the bar fridge first: {pv}")
+L = c.get("api/levels", headers=D2).json()
+mv = [m for m in L["moves"] if m["wine_id"] == ipa["id"]]
+check(mv and mv[0]["qty"] == 7 and mv[0]["from_depot"] == gs["id"] and mv[0]["to_depot"] == bf["id"], f"restock: move 7 from the store: {mv}")
+bfL = [d for d in L["depots"] if d["id"] == bf["id"]][0]
+check(bfL["low"] == 1 and bfL["items"][0]["status"] == "low", "bar fridge shows low")
+al = c.get("api/levels", headers=A)   # alert fired once (log); re-arms after restock
+r = c.post("api/levels/move", headers=D2, json={"wine_id": ipa["id"], "from_depot": gs["id"], "to_depot": bf["id"], "qty": 7})
+check(r.json().get("moved") == 7, "moved 7 in one tap")
+L = c.get("api/levels", headers=A).json()
+check(not [m for m in L["moves"] if m["wine_id"] == ipa["id"]] and [d for d in L["depots"] if d["id"] == bf["id"]][0]["low"] == 0, "back at level")
+# nothing spare anywhere → buy
+tn = c.post("api/wines", headers=A, json={"category": "mixer", "producer": "Fever-Tree", "name": "Tonic", "style": "tonic water", "barcode": "FT1"}).json()
+c.put("api/pars", headers=A, json={"wine_id": tn["id"], "depot_id": bf["id"], "min_qty": 4, "target_qty": 8})
+L = c.get("api/levels", headers=A).json()
+check([b for b in L["buys"] if b["wine_id"] == tn["id"] and b["qty"] == 8], "buy 8 tonic")
+c.put("api/pars", headers=A, json={"wine_id": tn["id"], "depot_id": bf["id"], "min_qty": 0, "target_qty": 0})
+check(not [b for b in c.get("api/levels", headers=A).json()["buys"] if b["wine_id"] == tn["id"]], "level removed")
+check(c.patch("api/settings", headers=A, json={"level_alerts": False}).json()["level_alerts"] is False, "alerts can be turned off")
+c.patch("api/settings", headers=A, json={"level_alerts": True})
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

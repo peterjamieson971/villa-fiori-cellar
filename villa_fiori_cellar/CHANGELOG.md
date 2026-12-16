@@ -34,3 +34,11 @@
 ## 0.1.12
 - The guest's order tracker updates live: Received → Being made → Ready shows on the iPad the moment the bar taps Made or Done. Live messages from the handheld weren't waking the iPad's connection.
 - Backup check every few seconds while an order is on its way. "Your Orders" also updates live.
+
+## 0.1.13
+- Stock levels per location. For each item in each depot set "top up below" and "fill back up to" (e.g. Punk IPA in the bar fridge: 6–12).
+- New Levels screen (handheld and admin): every depot with its counts and level bars, plus a restock list. "Move 7 × Punk IPA, Garage store → Bar fridge" is done with one tap. "Buy" appears when there's none spare anywhere.
+- Phone alert when a location drops below its level, once until it's restocked. It can be turned off on the Levels screen.
+- Depots can be marked "guest orders come from here first", so bottles for orders come out of the bar fridge before the store.
+- An item's page shows how many are in each location and its levels there.
+- The handheld's top buttons fit narrow screens.

@@ -168,8 +168,8 @@ function page(title, ...content) {
       h("span", { class: "spacer" }),
       barSwitch()));
   } else {
-    const nav = [["Orders", () => window.Cellar.viewOrders()], ["Stock", () => viewStock()], ["Bar", () => window.Cellar.viewBar()]];
-    r.append(h("header", { class: "top" },
+    const nav = [["Orders", () => window.Cellar.viewOrders()], ["Stock", () => viewStock()], ["Levels", () => window.Cellar.viewLevels()], ["Bar", () => window.Cellar.viewBar()]];
+    r.append(h("header", { class: "top svc" },
       h("span", { class: "brand" }, "Bar service"),
       h("span", { class: "spacer" }),
       nav.map(([l, go]) => h("button", { class: "small " + (title === l ? "primary" : "ghost"), onclick: go }, l))));
@@ -202,6 +202,7 @@ function viewHome() {
     h("div", { class: "tiles" },
       tile("#/stock", "📦", "Stock in & out", "Scan bottles and shelves"),
       tile("#/wines", "🍷", "Stock list", "Wine, beer, spirits, mixers"),
+      tile("#/levels", "📊", "Levels", "What's where, and what's low"),
       tile("#/orders", "🧾", "Orders", "What guests have asked for"),
       tile("#/bar", "🍸", "Bar & cocktails", "The tap and Claude's cocktails"),
       tile("#/depots", "🗄️", "Depots & shelves", "Fridges, racks, labels"),
@@ -747,6 +748,7 @@ async function viewWine(id) {
   const fields = wineFields(w);
   page(wineTitle(w),
     wineCard(w),
+    await window.Cellar.locationsCard(w),
     h("div", { class: "card stack" },
       pictureEditor(w, fields),
       fields,
@@ -812,18 +814,21 @@ async function viewDepot(id) {
   const name = h("input", { value: d.name });
   const kind = h("select", {}, h("option", { value: "fridge", selected: d.kind === "fridge" }, "Fridge storage"), h("option", { value: "dry", selected: d.kind === "dry" }, "Dry storage (rack or stand)"));
   const room = h("input", { value: d.room });
+  const serve = h("input", { type: "checkbox", checked: !!d.serve_first });
   const addN = stepper(1, 1, 30);
   page(d.name,
     h("div", { class: "card stack" },
       h("div", { class: "grid2" }, h("div", {}, h("label", {}, "Name"), name), h("div", {}, h("label", {}, "Type"), kind)),
       h("div", {}, h("label", {}, "Room"), room),
+      h("label", { class: "row", style: "color:var(--text)" }, h("span", { class: "switch" }, serve, h("span")),
+        "Guest orders come from here first (the bar fridge)"),
       h("div", { class: "row between" },
         h("button", { class: "danger", onclick: async () => {
           if (!(await confirmBox(`Delete ${d.name} and its ${d.shelves.length} shelves?`, "Delete"))) return;
           try { await api("api/depots/" + id, { method: "DELETE" }); location.hash = "#/depots"; } catch (e) { toast(e.message, true); }
         } }, "Delete depot"),
         h("button", { class: "primary", onclick: async () => {
-          try { await api("api/depots/" + id, { method: "PATCH", body: { name: name.value, kind: kind.value, room: room.value } }); toast("Saved"); viewDepot(id); }
+          try { await api("api/depots/" + id, { method: "PATCH", body: { name: name.value, kind: kind.value, room: room.value, serve_first: serve.checked } }); toast("Saved"); viewDepot(id); }
           catch (e) { toast(e.message, true); }
         } }, "Save"))),
     h("div", { class: "row between", style: "margin:18px 0 10px" },
@@ -996,6 +1001,7 @@ async function route() {
     if (view === "displays") return await viewDisplays();
     if (view === "settings") return await viewSettings();
     if (view === "orders") return await window.Cellar.viewOrders();
+    if (view === "levels") return await window.Cellar.viewLevels();
     if (view === "bar") return await window.Cellar.viewBar();
     viewHome();
   } catch (e) { toast(e.message, true); }
@@ -1003,7 +1009,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.12";
+const APP_VERSION = "0.1.13";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
@@ -1024,4 +1030,4 @@ document.addEventListener("DOMContentLoaded", checkVersion);
 setInterval(checkVersion, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
 
-window.Cellar = { C, api, h, toast, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper };
+window.Cellar = { C, api, h, toast, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, mode: C.mode };
