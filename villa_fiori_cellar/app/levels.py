@@ -117,6 +117,29 @@ class MoveIn(BaseModel):
     qty: int = Field(ge=1, le=999)
 
 
+class RestoreIn(BaseModel):
+    level_ml: float = Field(gt=0)
+
+
+def finished(days: int = 7) -> list[dict]:
+    """Bottles that came off stock as finished in the last few days (newest first), so a mistake can be put right."""
+    import time
+    since = time.time() - days * 86400
+    rows = db.rows(
+        "SELECT b.id AS bottle_id, b.removed_at, b.opened_at, w.id AS wine_id, w.producer, w.name, w.category, w.colour, "
+        "w.size_ml, s.name AS shelf, d.name AS depot, "
+        "(SELECT COUNT(*) FROM bottles b2 WHERE b2.wine_id=w.id AND b2.status='in' AND (b2.level_ml IS NULL OR b2.level_ml > 0)) AS left_in_stock "
+        "FROM bottles b JOIN wines w ON w.id=b.wine_id LEFT JOIN shelves s ON s.id=b.shelf_id LEFT JOIN depots d ON d.id=s.depot_id "
+        "WHERE b.status='consumed' AND b.removed_at > ? AND b.opened_at IS NOT NULL AND w.category != 'keg' "
+        "ORDER BY b.removed_at DESC LIMIT 60", (since,))
+    for r in rows:
+        r["title"] = _title(r)
+        r["size_ml"] = float(r["size_ml"] or db.DEFAULT_SIZE.get(r["category"], 750))
+        r["where"] = f"{r['depot']} · {r['shelf']}" if r["depot"] else ""
+        r["run_out"] = r["left_in_stock"] == 0
+    return rows
+
+
 class ParIn(BaseModel):
     wine_id: int
     depot_id: int
@@ -130,6 +153,30 @@ def register(app: FastAPI, *, require_display_or_admin, require_stock_role) -> N
     def levels(request: Request):
         require_display_or_admin(request)
         return overview()
+
+    @app.get("/api/levels/finished")
+    def finished_route(request: Request, days: int = 7):
+        require_display_or_admin(request)
+        return {"bottles": finished(max(1, min(days, 60)))}
+
+    @app.post("/api/bottles/{bottle_id}/restore")
+    def restore(request: Request, bottle_id: int, body: RestoreIn):
+        """Not finished after all: put the bottle back in stock, open, with what's really left in it."""
+        import time
+        require_stock_role(require_display_or_admin(request))
+        b = db.row("SELECT b.*, w.size_ml, w.category FROM bottles b JOIN wines w ON w.id=b.wine_id WHERE b.id=?", (bottle_id,))
+        if not b or b["status"] != "consumed":
+            raise HTTPException(404, "That bottle isn't marked as finished")
+        size = float(b["size_ml"] or db.DEFAULT_SIZE.get(b["category"], 750))
+        level = min(body.level_ml, size)
+        with db.tx() as c:
+            c.execute("UPDATE bottles SET status='in', level_ml=?, removed_at=NULL, opened_at=COALESCE(opened_at, ?) WHERE id=?",
+                      (level, time.time(), bottle_id))
+        bar_hub = getattr(bar, "_hub_push_all", None)
+        if bar_hub:
+            bar_hub({"type": "menu"})
+        check()
+        return {"ok": True, "level_ml": level}
 
     @app.get("/api/pars")
     def pars_for(request: Request, wine_id: int):

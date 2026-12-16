@@ -74,6 +74,7 @@ def pour(c, item_ids: list[int], ml: float) -> float:
 
 KEG_LOW_ML = 1200          # about two pints left: time to think about the next keg
 _alert_hook = None         # set by register(): sends a message to Peter's phone
+_hub_push_all = None       # set by register(): tell every screen something changed
 
 
 def spare_kegs() -> list[dict]:
@@ -267,6 +268,8 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         if svc and loop:
             asyncio.run_coroutine_threadsafe(ha.notify(svc, msg, "The Stagger Inn"), loop)
     _alert_hook = _hook
+    global _hub_push_all
+    _hub_push_all = hub.push_all
 
     # ----------------------------------------------------------------- pictures for cocktails and slushies
     searching: set = set()

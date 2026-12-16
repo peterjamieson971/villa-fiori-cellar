@@ -770,10 +770,10 @@
   /* ---------------------------------------------------------------- Levels */
 
   async function viewLevels() {
-    const [L, O] = await Promise.all([api("api/levels"), api("api/levels/open")]);
+    const [L, O, F] = await Promise.all([api("api/levels"), api("api/levels/open"), api("api/levels/finished")]);
     const low = L.depots.reduce((a, d) => a + d.low, 0);
     const out = head("Levels", null, `${O.summary.open} open · ${low ? low + " below level" : "all at level"}` + (O.summary.flags ? ` · ${O.summary.flags} to check` : ""));
-    out.push(openNow(O));
+    out.push(openNow(O), finishedNow(F));
     if (L.moves.length || L.buys.length) {
       out.push(h("div", { class: "hh-sec" }, "Restock"), h("div", { class: "hh-card" },
         L.moves.map(m => h("div", { class: "hh-row" },
@@ -804,6 +804,33 @@
     });
     out.push(h("div", { class: "hh-note" }, "Tap any row to set its level."));
     return out;
+  }
+
+  // How much is really left in a bottle that was marked finished: glasses for wine, fractions otherwise.
+  function leftChoices(b) {
+    const size = b.size_ml;
+    if (b.category === "wine") {
+      const out = [];
+      for (let g = 1; g * 175 < size; g++) out.push([`${g} glass${g === 1 ? "" : "es"}`, g * 175]);
+      return out.concat([["Nearly full", Math.round(size * 0.9)]]);
+    }
+    return [["A splash", Math.round(size * 0.1)], ["A quarter", Math.round(size * 0.25)], ["Half", Math.round(size * 0.5)],
+            ["Three quarters", Math.round(size * 0.75)], ["Nearly full", Math.round(size * 0.9)]];
+  }
+
+  function finishedNow(F) {
+    if (!F.bottles.length) return [];
+    return [h("div", { class: "hh-sec" }, "Recently finished"), h("div", { class: "hh-card" }, F.bottles.slice(0, 12).map(b => h("div", { class: "hh-row" },
+      h("div", { class: "grow" }, h("div", { class: "hh-t" }, b.title),
+        h("div", { class: "hh-s", style: b.run_out ? "color:#ff6961" : "" }, `Finished ${ago(b.removed_at)}` + (b.run_out ? " · run out" : ` · ${b.left_in_stock} more in stock`))),
+      h("button", { class: "hh-btn small tinted", onclick: () => {
+        const s = sheet(`How much is left in the ${b.title}?`,
+          h("div", { class: "hh-s" }, "It goes back in stock as an open bottle, and back on the guest menu."),
+          h("div", { class: "hh-grid2" }, leftChoices(b).map(([label, ml]) => h("button", { class: "hh-btn", onclick: async () => {
+            try { await api(`api/bottles/${b.bottle_id}/restore`, { method: "POST", body: { level_ml: ml } }); s.close(); feedback(true, b.title + " is back", label + " left"); show("levels"); }
+            catch (e) { feedback(false, e.message); } } }, label))));
+      } }, "Not empty")))),
+      h("div", { class: "hh-note", style: "text-align:left" }, "Marked finished by mistake? Tap Not empty and say what's left.")];
   }
 
   // What's open right now: the machines, then every opened bottle with how long it's been open.

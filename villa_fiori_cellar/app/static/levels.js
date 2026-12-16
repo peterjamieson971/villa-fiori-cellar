@@ -22,6 +22,40 @@
         } }, "Save")));
   }
 
+  // How much is really left in a bottle that was marked finished: glasses for wine, fractions otherwise.
+  function leftChoices(b) {
+    const size = b.size_ml;
+    if (b.category === "wine") {
+      const out = [];
+      for (let g = 1; g * 175 < size; g++) out.push([`${g} glass${g === 1 ? "" : "es"}`, g * 175]);
+      return out.concat([["Nearly full", Math.round(size * 0.9)]]);
+    }
+    return [["A splash", Math.round(size * 0.1)], ["A quarter", Math.round(size * 0.25)], ["Half", Math.round(size * 0.5)],
+            ["Three quarters", Math.round(size * 0.75)], ["Nearly full", Math.round(size * 0.9)]];
+  }
+
+  // Recently finished: bottles marked empty in the last week. If one wasn't, put it back with what's left.
+  function finishedCard(F) {
+    const ago = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 60 ? `${m} min ago` : m < 2160 ? `${Math.floor(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+    const card = h("div", { class: "card stack" },
+      h("div", { class: "row between" }, h("h3", { style: "margin:0" }, "Recently finished"),
+        h("span", { class: "muted small" }, "Last 7 days · tap “Not empty” if there's still some left")));
+    if (!F.bottles.length) { card.append(h("div", { class: "muted" }, "Nothing finished this week.")); return card; }
+    card.append(h("div", { class: "list" }, F.bottles.map(b => h("div", { class: "item" },
+      h("div", { class: "grow" }, h("div", { class: "title" }, b.title,
+          b.run_out ? h("span", { class: "pill", style: "margin-left:8px;color:var(--red)" }, "Run out") : null),
+        h("div", { class: "sub" }, [`Finished ${ago(b.removed_at)}`, b.where, b.run_out ? "none left in stock" : `${b.left_in_stock} more in stock`].filter(Boolean).join(" · "))),
+      h("button", { class: "small", onclick: () => {
+        const d = C.dialog(`How much is left in the ${b.title}?`,
+          h("div", { class: "muted small", style: "margin-bottom:12px" }, "It goes back in stock as an open bottle, and back on the guest menu."),
+          h("div", { class: "row", style: "gap:8px" }, leftChoices(b).map(([label, ml]) => h("button", { onclick: async () => {
+            try { await api(`api/bottles/${b.bottle_id}/restore`, { method: "POST", body: { level_ml: ml } }); d.close(); toast(`${b.title} is back, with ${label.toLowerCase()} left`); viewLevels(); }
+            catch (e) { toast(e.message, true); } } }, label))),
+          h("div", { class: "row", style: "justify-content:flex-end;margin-top:16px" }, h("button", { class: "ghost", onclick: () => d.close() }, "Cancel")));
+      } }, "Not empty")))));
+    return card;
+  }
+
   // What's open now: the PerfectDraft and slushy machine, then every opened bottle, how long it's been open,
   // when it was last poured, servings left, and anything worth checking.
   function openCard(O) {
@@ -59,10 +93,10 @@
     C.page("Levels");
     const main = document.querySelector("main");
     main.append(h("div", { class: "spinner" }));
-    let L, O;
-    try { [L, O] = await Promise.all([api("api/levels"), api("api/levels/open")]); } catch (e) { toast(e.message, true); return; }
+    let L, O, F;
+    try { [L, O, F] = await Promise.all([api("api/levels"), api("api/levels/open"), api("api/levels/finished")]); } catch (e) { toast(e.message, true); return; }
     main.querySelectorAll(":scope > :not(.adm-title)").forEach(e => e.remove());
-    main.append(openCard(O));
+    main.append(openCard(O), finishedCard(F));
 
     // Restock list
     if (L.moves.length || L.buys.length) {

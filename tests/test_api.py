@@ -504,5 +504,21 @@ r = c.patch(f"api/taps/{sl['id']}", headers=D2, json={"new_keg": True, "label": 
 check(r["image"] == "", "a different slushy drops the old picture")
 c.patch(f"api/taps/{sl['id']}", headers=D2, json={"empty": True})
 
+# ---- Finished by mistake: see what ran out, put it back with what's left
+mz = [x for x in c.get("api/wines?q=Musar", headers=A).json()["wines"]][0]
+c.post("api/bottles", headers=A, json={"wine_id": mz["id"], "count": 1})
+c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": mz["id"], "serve": "glass", "guest": "Me"})
+c.post("api/bottles/level", headers=D2, json={"wine_id": mz["id"], "level_ml": 0})
+fb = c.get("api/levels/finished", headers=D2).json()["bottles"]
+mine = [b for b in fb if b["wine_id"] == mz["id"]]
+check(mine and mine[0]["removed_at"], f"finished Musar is listed: {mine[:1]}")
+r = c.post(f"api/bottles/{mine[0]['bottle_id']}/restore", headers=D2, json={"level_ml": 350})
+check(r.status_code == 200 and r.json()["level_ml"] == 350, "put back with two glasses left")
+m = c.get("api/menu", headers=D).json()
+mzm = [x for x in m["wine"] if x["id"] == mz["id"]]
+check(mzm and mzm[0]["open"] and mzm[0]["glasses_left"] == 2 and mz["id"] in m["open_wines"], "back on the guest menu as open with 2 glasses")
+check(c.post(f"api/bottles/{mine[0]['bottle_id']}/restore", headers=D2, json={"level_ml": 350}).status_code == 404, "can't restore twice")
+check(c.post(f"api/bottles/{mine[0]['bottle_id']}/restore", headers=D, json={"level_ml": 350}).status_code == 403, "guest screens can't restore")
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

@@ -114,3 +114,6 @@
 
 ## 0.1.27
 - Guest menu: the close button on a drink is dark frosted glass, so it shows over light photos too.
+
+## 0.1.28
+- Levels: Recently finished lists every bottle poured from and marked finished in the last week, showing when, and whether that drink has now run out. Not empty puts it back in stock as an open bottle with what is really left (glasses for wine; a splash to nearly full for the rest), and back on the guest menu. On the kitchen tablet and the handheld.
