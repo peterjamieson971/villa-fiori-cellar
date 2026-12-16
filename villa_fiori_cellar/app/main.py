@@ -1376,7 +1376,8 @@ async def web_picture(fields: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         log.warning("Image search failed: %s", e)
         found = {}
-    if found.get("web_search_used", "").lower().startswith("no"):
+    no_web = found.get("web_search_used", "").lower().startswith("no")
+    if no_web:
         log.info("Claude has no web search; trying the open sources only")
         found = {}
     is_url = lambda u: u.startswith(("http://", "https://"))   # noqa: E731
@@ -1413,6 +1414,9 @@ async def web_picture(fields: dict) -> dict:
             name = await _save_picture(url, page)
             if name:
                 return {"image": name, "source": page}
+    if no_web:
+        raise HTTPException(501, "Claude in Home Assistant doesn't have web search turned on, and the open "
+                                 "picture sources had nothing for this. Upload your own photo.")
     if candidates:
         raise HTTPException(404, "Claude found pictures, but the websites wouldn't let us download them. "
                                  "Try again for different ones, or upload your own.")
