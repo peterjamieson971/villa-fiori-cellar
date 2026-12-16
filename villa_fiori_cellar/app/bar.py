@@ -91,6 +91,10 @@ def keg_alert(t: dict, left_ml: float) -> None:
         _alert_hook(msg)
 
 
+def _title_of(w: dict) -> str:
+    return " ".join(x for x in (w["producer"], w["name"] if w["name"] != w["producer"] else "") if x) or "That"
+
+
 def take_bottle(c, item_id: int) -> bool:
     """Hand over a whole bottle: an unopened one if there is one."""
     b = db.row("SELECT b.id FROM bottles b LEFT JOIN shelves s ON s.id=b.shelf_id LEFT JOIN depots d ON d.id=s.depot_id "
@@ -136,7 +140,7 @@ def cocktail_out(ck: dict, types: set[str], with_where: bool = False) -> dict:
 def tap_out(t: dict) -> dict:
     item = db.row("SELECT * FROM wines WHERE id=?", (t["item_id"],)) if t["item_id"] else None
     left = max(0.0, t["keg_ml"] - t["poured_ml"])
-    return {"id": t["id"], "name": t["name"], "keg_ml": t["keg_ml"], "poured_ml": round(t["poured_ml"]),
+    return {"id": t["id"], "name": t["name"], "code": t["code"], "keg_ml": t["keg_ml"], "poured_ml": round(t["poured_ml"]),
             "left_ml": round(left), "left_pints": round(left / PINT_ML, 1),
             "item": {k: item[k] for k in GUEST_FIELDS} if item else None, "changed_at": t["changed_at"]}
 
@@ -183,6 +187,25 @@ class OrderIn(BaseModel):
 
 class StatusIn(BaseModel):
     status: str
+
+
+class ScanIn(BaseModel):
+    code: str = Field(min_length=1, max_length=80)
+
+
+class OpenIn(BaseModel):
+    open: bool
+
+
+class PourIn(BaseModel):
+    """A drink poured at the bar without an order: scanned (code) or picked (kind + ref_id)."""
+    code: str = ""
+    kind: str = ""
+    ref_id: Optional[int] = None
+    serve: str = ""
+    mixer_id: Optional[int] = None
+    qty: int = Field(default=1, ge=1, le=24)
+    guest: str = Field(default="", max_length=40)
 
 
 # --------------------------------------------------------------------------- routes
@@ -509,16 +532,9 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 take_bottle(c, l["ref_id"])
 
 
-    @app.post("/api/orders/{oid}/lines/{lid}/made")
-    def line_made(request: Request, oid: int, lid: int):
-        d = require_display_or_admin(request)
-        if d is not None and effective_role(d) != "bar_service":
-            raise HTTPException(403, "Only the bar service screen makes drinks")
-        l = db.row("SELECT * FROM order_lines WHERE id=? AND order_id=?", (lid, oid))
-        if not l:
-            raise HTTPException(404, "No such drink in this order")
-        if l["made"]:
-            return order_out(db.row("SELECT * FROM orders WHERE id=?", (oid,)), detail=True)
+    def make_line(oid: int, l: dict) -> dict:
+        """Mark one drink made: take it off stock, move the order on, tell the guest's screen."""
+        lid = l["id"]
         with db.tx() as c:
             _deduct(c, l)
             c.execute("UPDATE order_lines SET made=1 WHERE id=?", (lid,))
@@ -530,6 +546,122 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         from . import levels
         levels.check()
         return order_out(db.row("SELECT * FROM orders WHERE id=?", (oid,)), detail=True)
+
+    def require_service(request: Request):
+        d = require_display_or_admin(request)
+        if d is not None and effective_role(d) != "bar_service":
+            raise HTTPException(403, "Only the bar service screen makes drinks")
+        return d
+
+    @app.post("/api/orders/{oid}/lines/{lid}/made")
+    def line_made(request: Request, oid: int, lid: int):
+        require_service(request)
+        l = db.row("SELECT * FROM order_lines WHERE id=? AND order_id=?", (lid, oid))
+        if not l:
+            raise HTTPException(404, "No such drink in this order")
+        if l["made"]:
+            return order_out(db.row("SELECT * FROM orders WHERE id=?", (oid,)), detail=True)
+        return make_line(oid, l)
+
+    @app.post("/api/orders/scan")
+    def order_scan(request: Request, body: ScanIn):
+        """Serve by scanning: a bottle's barcode or the PerfectDraft's label marks the oldest waiting drink
+        of that kind as made. Nothing waiting for it: say so, and say what it was."""
+        require_service(request)
+        code = body.code.strip()
+        tap = db.row("SELECT * FROM taps WHERE code=?", (code.upper(),))
+        item = None if tap else db.row("SELECT * FROM wines WHERE barcode=?", (code,))
+        if not tap and not item:
+            shelf = db.row("SELECT 1 FROM shelves WHERE code=?", (code.upper(),))
+            return {"served": False, "reason": "shelf" if shelf else "unknown", "code": code}
+        kind, ref = ("tap", tap["id"]) if tap else ("item", item["id"])
+        l = db.row("SELECT l.* FROM order_lines l JOIN orders o ON o.id=l.order_id "
+                   "WHERE o.status IN ('new','making') AND l.made=0 AND l.kind=? AND l.ref_id=? "
+                   "ORDER BY o.created_at, l.id LIMIT 1", (kind, ref))
+        name = (tap and (db.row("SELECT producer, name FROM wines WHERE id=?", (tap["item_id"],)) or {})) or item
+        title = " ".join(x for x in ((name or {}).get("producer"), (name or {}).get("name")) if x) or "That"
+        if not l:
+            return {"served": False, "reason": "not_ordered", "kind": kind, "title": title,
+                    "item_id": item["id"] if item else None, "tap_id": tap["id"] if tap else None}
+        o = make_line(l["order_id"], l)
+        return {"served": True, "title": title, "guest": o["guest"] or "Guest", "serve": l["serve"], "qty": l["qty"],
+                "order": o}
+
+    @app.post("/api/pour")
+    def pour_now(request: Request, body: PourIn):
+        """Friends walk in, or Peter grabs a beer: take it straight off stock and log it, no order needed.
+        Works with the bar closed. Answers what it needs if the serve isn't given (glass or bottle, etc.)."""
+        d = require_service(request)
+        kind, ref = body.kind, body.ref_id
+        if body.code:
+            code = body.code.strip()
+            tap = db.row("SELECT * FROM taps WHERE code=?", (code.upper(),))
+            item = None if tap else db.row("SELECT * FROM wines WHERE barcode=?", (code,))
+            if not tap and not item:
+                shelf = db.row("SELECT 1 FROM shelves WHERE code=?", (code.upper(),))
+                return {"poured": False, "reason": "shelf" if shelf else "unknown", "code": code}
+            kind, ref = ("tap", tap["id"]) if tap else ("item", item["id"])
+        if kind not in ("item", "tap", "cocktail") or not ref:
+            raise HTTPException(400, "Scan something or pick a drink")
+        # Work out the name, and whether we must ask how it's served.
+        if kind == "tap":
+            t = db.row("SELECT * FROM taps WHERE id=?", (ref,))
+            if not t or not t["item_id"]:
+                raise HTTPException(409, "Nothing on the PerfectDraft at the moment")
+            w = db.row("SELECT producer, name FROM wines WHERE id=?", (t["item_id"],))
+            name = " ".join(x for x in (w["producer"], w["name"]) if x)
+            choices = [["pint", "Pint"], ["half", "Half"]]
+        elif kind == "cocktail":
+            ck = db.row("SELECT name FROM cocktails WHERE id=?", (ref,))
+            if not ck:
+                raise HTTPException(404, "No such cocktail")
+            name, choices = ck["name"], []
+        else:
+            w = db.row("SELECT * FROM wines WHERE id=?", (ref,))
+            if not w:
+                raise HTTPException(404, "No such drink")
+            if w["category"] == "keg":
+                raise HTTPException(409, "That's a keg. Put it on the PerfectDraft, then scan the machine's label")
+            if not db.row("SELECT 1 FROM bottles WHERE wine_id=? AND status='in' AND (level_ml IS NULL OR level_ml > 0)", (ref,)):
+                return {"poured": False, "reason": "none_left", "title": _title_of(w)}
+            name = " ".join(x for x in (w["producer"], w["name"] if w["name"] != w["producer"] else "", w["vintage"]) if x)
+            choices = {"wine": [["glass", "Glass"], ["bottle", "Bottle"]],
+                       "spirit": [["single", "Single"], ["double", "Double"]]}.get(w["category"], [])
+        if choices and body.serve.split(" · ")[0] not in [c[0] for c in choices]:
+            return {"poured": False, "reason": "choose", "kind": kind, "ref_id": ref, "title": name, "choices": choices}
+        t0 = time.time()
+        with db.tx() as c:
+            cur = c.execute("INSERT INTO orders(guest, note, status, display_id, created_at, updated_at, source) "
+                            "VALUES (?,?,?,?,?,?,?)", (body.guest.strip() or "Bar", "", "making", d["id"] if d else None, t0, t0, "bar"))
+            oid = cur.lastrowid
+            lid = c.execute("INSERT INTO order_lines(order_id, kind, ref_id, name, serve, mixer_id, qty) VALUES (?,?,?,?,?,?,?)",
+                            (oid, kind, ref, name, body.serve, body.mixer_id, body.qty)).lastrowid
+        make_line(oid, db.row("SELECT * FROM order_lines WHERE id=?", (lid,)))
+        with db.tx() as c:
+            c.execute("UPDATE orders SET status='done', updated_at=? WHERE id=?", (time.time(), oid))
+        push_service({"type": "orders"})
+        return {"poured": True, "title": name, "serve": body.serve, "qty": body.qty, "guest": body.guest.strip() or "Bar", "order_id": oid}
+
+    @app.get("/api/pour/recent")
+    def pour_recent(request: Request):
+        require_service(request)
+        rows = db.rows("SELECT o.id, o.guest, o.created_at, l.name, l.serve, l.qty, l.kind FROM orders o "
+                       "JOIN order_lines l ON l.order_id=o.id WHERE o.source='bar' AND o.created_at > ? "
+                       "ORDER BY o.created_at DESC LIMIT 40", (time.time() - 16 * 3600,))
+        names = [r["guest"] for r in db.rows("SELECT guest, MAX(created_at) AS t FROM orders WHERE source='bar' "
+                                             "GROUP BY guest ORDER BY t DESC LIMIT 6")]
+        return {"poured": rows, "names": names}
+
+    @app.post("/api/service/bar")
+    async def service_bar(request: Request, body: OpenIn):
+        """Open or close the bar from the handheld (the admin's Settings does the same)."""
+        require_service(request)
+        from . import main as m
+        if body.open != m.bar_open():
+            db.set_setting("bar_open", "1" if body.open else "0")
+            await m.apply_all()
+            await m.guest_wifi_follow_bar()
+        return {"bar_open": m.bar_open()}
 
     @app.post("/api/orders/{oid}/status")
     def order_status(request: Request, oid: int, body: StatusIn):

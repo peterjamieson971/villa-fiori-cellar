@@ -1,0 +1,794 @@
+/* The bar handheld: Orders · Scan · Levels · Bar, plus the Add stock wizard.
+   Built for the Farset F20U (360 × 720, one hand, side scan button). Used in the "Bar – service" role.
+   On Orders, scanning a bottle or the PerfectDraft label serves the oldest waiting drink of that kind. */
+"use strict";
+(function () {
+  const Cel = window.Cellar;
+  const S = { tab: "orders", orders: [], seen: null, open: new Set(), scan: null, wiz: null, barOpen: true, who: "Me" };
+  let root, main, nav;
+
+  /* ---------------------------------------------------------------- bits */
+
+  const ICON = {
+    orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+    scan: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><path d="M8 9v6M11 9v6M14 9v6M17 9v6"/>',
+    levels: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
+    bar: '<path d="M7 3h10l-1 8a4 4 0 0 1-8 0z"/><path d="M12 15v6M8 21h8"/>',
+    pour: '<path d="M10 2h4v3.5l2.5 3V20a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2V8.5l2.5-3z"/><path d="M7.5 12h9"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
+    move: '<path d="M4 12h14M13 7l5 5-5 5"/>', pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+    back: '<path d="M15 5l-7 7 7 7"/>', check: '<path d="M5 12l5 5 9-10"/>', phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/>',
+    bag: '<path d="M5 7h14l-1.5 11a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/>',
+    spark: '<path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  };
+  function ic(name, size = 24, color = "currentColor", w = 2) {
+    const s = document.createElement("span");
+    s.style.display = "inline-flex";
+    s.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
+    return s;
+  }
+  const TINT = {
+    wine: ["#d94a64", "#7d1a33"], beer: ["#ffc94a", "#e38b12"], keg: ["#5ac8fa", "#2f6fbf"], spirit: ["#d6a05c", "#8a5523"],
+    mixer: ["#5ee7df", "#21a3c4"], soft: ["#c86dd7", "#6a3093"], red: ["#e0475b", "#8e1b35"], white: ["#f7d774", "#d9a23a"],
+    "rosé": ["#ffb0b8", "#ef6f87"], sparkling: ["#f3e7a9", "#c9b56a"],
+  };
+  const KPATH = {
+    wine: "M22 6h20l-1 14c-1 8-6 12-9 12s-8-4-9-12zM32 32v18M24 54h16", beer: "M18 14h22v34a4 4 0 0 1-4 4H22a4 4 0 0 1-4-4zM40 22h5a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-5",
+    keg: "M16 12h32v40H16zM16 22h32M16 42h32", spirit: "M18 22h28l-3 30H21zM20 34h24", mixer: "M20 10h24v44H20zM20 20h24M20 44h24", soft: "M20 10h24v44H20zM20 20h24M20 44h24",
+  };
+  function grad(cat, colour) { const [a, b] = TINT[(colour || "").toLowerCase()] || TINT[cat] || TINT.wine; return `linear-gradient(160deg, ${a}, ${b})`; }
+  function kindIcon(cat, size = 22) {
+    const s = document.createElement("span");
+    s.style.display = "inline-flex";
+    s.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${KPATH[cat] || KPATH.wine}"/></svg>`;
+    return s;
+  }
+  function picture(w, wpx = 64, hpx = 84) {
+    const box = h("div", { class: "hh-pic", style: `width:${wpx}px;height:${hpx}px;background:${w.label_image ? "#2c2c2e" : grad(w.category, w.colour)}` });
+    box.append(w.label_image ? h("img", { src: "api/labels/" + w.label_image, alt: "" }) : kindIcon(w.category || "wine", Math.round(wpx * 0.45)));
+    return box;
+  }
+  const title = w => [w.producer, w.name && w.name !== w.producer ? w.name : ""].filter(Boolean).join(" ") || "Unnamed";
+  const K = cat => KINDS[cat] || KINDS.wine;
+
+  /* ---------------------------------------------------------------- feel: flash, buzz, tick */
+
+  let audio = null;
+  document.addEventListener("pointerdown", () => { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (_) {} });
+  function tone(freqs, dur = 0.09) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      freqs.forEach((f, i) => {
+        const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * (dur + 0.03);
+        o.frequency.value = f; o.type = "sine";
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.2, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur + 0.02);
+      });
+    } catch (_) { /* no sound */ }
+  }
+  let bannerTimer = null;
+  function feedback(ok, text, sub, action) {
+    document.querySelectorAll(".hh-flash,.hh-banner").forEach(e => e.remove());
+    root.append(h("div", { class: "hh-flash " + (ok ? "ok" : "bad") }));
+    if (navigator.vibrate) navigator.vibrate(ok ? 35 : [90, 60, 90]);
+    tone(ok ? [1320] : [330, 260], ok ? 0.07 : 0.12);
+    const b = h("div", { class: "hh-banner " + (ok ? "ok" : "bad") },
+      ic(ok ? "check" : "x", 22, ok ? "#30d158" : "#ff6961", 3),
+      h("div", { class: "grow" }, text, sub ? h("small", {}, sub) : null),
+      action ? h("button", { onclick: () => { b.remove(); action[1](); } }, action[0]) : null);
+    root.append(b);
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => b.remove(), action ? 5000 : 2600);
+  }
+  function chime() { tone([880, 1320], 0.12); if (navigator.vibrate) navigator.vibrate([120, 60, 120]); }
+
+  /* ---------------------------------------------------------------- sheets */
+
+  function sheet(heading, ...kids) {
+    const bg = h("div", { class: "hh-sheet-bg", onclick: e => { if (e.target === bg) bg.close(); } });
+    bg.close = () => bg.remove();
+    bg.append(h("div", { class: "hh-sheet" }, h("div", { class: "grab" }), heading ? h("h3", {}, heading) : null, ...kids));
+    root.append(bg);
+    return bg;
+  }
+  function ask(msg, yes, danger) {
+    return new Promise(res => {
+      const s = sheet(null, h("div", { style: "font-size:17px;line-height:1.4;padding:4px 2px" }, msg),
+        h("button", { class: "hh-btn big wide " + (danger ? "danger" : "primary"), onclick: () => { s.close(); res(true); } }, yes),
+        h("button", { class: "hh-btn big wide", onclick: () => { s.close(); res(false); } }, "Cancel"));
+    });
+  }
+
+  /* ---------------------------------------------------------------- shell */
+
+  function start() {
+    document.body.classList.add("hh-body");
+    const app = document.getElementById("app");
+    app.innerHTML = "";
+    main = h("div", { class: "hh-main" });
+    nav = h("nav", { class: "hh-nav" });
+    root = h("div", { class: "hh" }, main, nav);
+    app.append(root);
+    onScan(handleScan);
+    refreshOrders(false).then(() => show(S.tab));
+    clearInterval(S.poll);
+    S.poll = setInterval(() => refreshOrders(true), 30000);
+  }
+  function drawNav() {
+    nav.innerHTML = "";
+    const n = S.orders.length;
+    [["orders", "Orders"], ["pour", "Pour"], ["scan", "Scan"], ["levels", "Levels"], ["bar", "Bar"]].forEach(([k, l]) => nav.append(
+      h("button", { class: S.tab === k ? "on" : "", onclick: () => { if (k === "scan" && S.tab === "scan") S.scan = null; show(k); } },
+        ic(k), l, k === "orders" && n ? h("span", { class: "hh-badge" }, String(n)) : null)));
+  }
+  async function show(tab) {
+    S.tab = tab;
+    root.classList.toggle("full", tab === "add");
+    drawNav();
+    const keep = main.scrollTop;
+    const fresh = main.dataset.tab !== tab;
+    main.dataset.tab = tab;
+    const views = { orders: viewOrders, pour: viewPour, scan: viewScan, levels: viewLevels, bar: viewBar, add: viewAdd };
+    const content = await views[tab]().catch(e => [h("div", { class: "hh-empty" }, h("b", {}, "Something went wrong"), e.message)]);
+    if (S.tab !== tab) return;
+    main.innerHTML = "";
+    main.append(...[].concat(content).flat(Infinity).filter(Boolean));
+    main.scrollTop = fresh ? 0 : keep;
+  }
+  const head = (t, right, sub) => [h("div", { class: "hh-title" }, h("h1", {}, t), right || null), sub ? h("div", { class: "hh-sub" }, sub) : null];
+  function barPill() {
+    return h("span", { class: "hh-pill " + (S.barOpen ? "green" : "grey") }, h("span", { class: "hh-dot" }), S.barOpen ? "Bar open" : "Bar closed");
+  }
+
+  /* ---------------------------------------------------------------- scanning */
+
+  async function handleScan(code) {
+    if (S.tab === "add") return wizScan(code);
+    if (S.tab === "orders") return serveScan(code);
+    if (S.tab === "pour") return pourIt({ code });
+    if (S.tab !== "scan") S.tab = "scan";
+    return scanLookup(code);
+  }
+
+  async function serveScan(code) {
+    let r;
+    try { r = await api("api/orders/scan", { method: "POST", body: { code } }); }
+    catch (e) { feedback(false, e.message); return; }
+    if (r.served) {
+      const what = r.serve === "half" ? "Half of " + r.title : r.serve === "pint" ? "Pint of " + r.title : r.title;
+      feedback(true, `${what} for ${r.guest}`, r.order.status === "ready" ? "Order ready to take over" : "Marked made");
+      await refreshOrders(false); show("orders");
+      return;
+    }
+    if (r.reason === "not_ordered") {
+      feedback(false, "Not in any order", r.title, r.kind === "item" ? ["Open", () => { S.tab = "scan"; scanLookup(code); }] : null);
+    } else if (r.reason === "shelf") {
+      feedback(false, "That's a shelf label", "Use the Scan tab to put stock away");
+    } else {
+      feedback(false, "Unknown barcode", code, ["Add it", () => startWizard(code)]);
+    }
+  }
+
+  async function scanLookup(code) {
+    let r;
+    try { r = await api("api/scan?code=" + encodeURIComponent(code)); } catch (e) { feedback(false, e.message); return; }
+    if (r.type === "shelf") {
+      stock.shelf = { id: r.shelf.id, where: r.where };
+      feedback(true, r.where, "Scan items to put them here");
+      S.scan = { type: "shelf", r };
+    } else if (r.type === "wine") {
+      if (stock.shelf) {
+        try {
+          const out = await api("api/bottles", { method: "POST", body: { wine_id: r.wine.id, shelf_id: stock.shelf.id, count: 1 } });
+          const where = stock.shelf;
+          feedback(true, `1 ${units(out, 1)} of ${title(out)}`, "Put on " + where.where, ["Undo", async () => {
+            await api("api/bottles/remove", { method: "POST", body: { wine_id: out.id, shelf_id: where.id, count: 1, status: "removed" } }).catch(() => {});
+            S.scan = { type: "wine", w: await api("api/wines/" + out.id) }; show("scan");
+          }]);
+          S.scan = { type: "wine", w: out };
+        } catch (e) { feedback(false, e.message); return; }
+      } else {
+        feedback(true, title(r.wine));
+        S.scan = { type: "wine", w: r.wine };
+      }
+    } else if (r.type === "tap") {
+      feedback(true, "The PerfectDraft", "Opening the Bar tab");
+      show("bar"); return;
+    } else {
+      feedback(false, "Not in stock yet", code, ["Add it", () => startWizard(code)]);
+      S.scan = null;
+    }
+    show("scan");
+  }
+
+  /* ---------------------------------------------------------------- Orders */
+
+  async function refreshOrders(notify) {
+    let data, st;
+    try { [data, st] = await Promise.all([api("api/orders"), api("api/settings")]); } catch (_) { return; }
+    S.barOpen = st.bar_open;
+    const ids = new Set(data.orders.map(o => o.id));
+    if (S.seen && notify) {
+      const fresh = data.orders.filter(o => !S.seen.has(o.id));
+      if (fresh.length) {
+        chime();
+        if (S.tab !== "orders") feedback(true, `New order from ${fresh[0].guest || "a guest"}`, null, ["Show", () => show("orders")]);
+      }
+    }
+    S.seen = new Set([...(S.seen || []), ...ids]);
+    S.orders = data.orders;
+    if (nav) drawNav();
+  }
+
+  async function viewOrders() {
+    const orders = S.orders;
+    const drinks = orders.reduce((a, o) => a + o.lines.filter(l => !l.made).reduce((b, l) => b + (l.qty || 1), 0), 0);
+    const out = head("Orders", barPill(), orders.length ? `${orders.length} order${orders.length > 1 ? "s" : ""} · ${drinks} drink${drinks === 1 ? "" : "s"} to make` : null);
+    if (!orders.length) {
+      out.push(h("div", { class: "hh-empty" }, ic("orders", 44, "rgba(235,235,245,0.3)", 1.6), h("b", {}, "No orders"),
+        S.barOpen ? "New orders from the iPad and guests' phones arrive here with a chime." : "The bar is closed. Open it on the Bar tab."));
+      return out;
+    }
+    out.push(h("div", { class: "hh-sec" }, "Next up"), orderCard(orders[0], true));
+    if (orders.length > 1) out.push(h("div", { class: "hh-sec" }, "Also waiting"), orders.slice(1).map(o => orderCard(o, false)));
+    out.push(h("div", { class: "hh-note", style: "margin-top:6px" }, "Scan a bottle or the PerfectDraft label to serve it."));
+    return out;
+  }
+
+  function statusPill(s) {
+    return { new: h("span", { class: "hh-pill orange" }, "New"), making: h("span", { class: "hh-pill blue" }, "Making"),
+      ready: h("span", { class: "hh-pill green" }, "Ready") }[s] || h("span", { class: "hh-pill grey" }, s);
+  }
+  function ago(t) { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; }
+
+  function orderCard(o, next) {
+    const who = (o.guest || "Guest").trim();
+    const card = h("div", { class: "hh-card pad" + (next ? " next" : "") },
+      h("div", { class: "hh-who" },
+        h("span", { class: "hh-avatar" }, o.phone ? ic("phone", 18, "#0a84ff") : who[0].toUpperCase()),
+        h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-size:20px;font-weight:700" }, who),
+          h("div", { class: "hh-s" }, `${o.phone ? "From their phone · " : ""}#${o.id} · ${ago(o.created_at)}`)),
+        statusPill(o.status)),
+      o.note ? h("div", { class: "hh-s" }, "Note: " + o.note) : null,
+      o.lines.map(l => lineRow(o, l)));
+    const foot = h("div", { class: "row", style: "justify-content:space-between;margin-top:2px" },
+      h("button", { class: "hh-btn small", style: "background:none;color:#ff6961;padding:0 4px", onclick: async () => {
+        if (!(await ask(`Cancel ${who}'s order?`, "Cancel order", true))) return;
+        await api(`api/orders/${o.id}/status`, { method: "POST", body: { status: "cancelled" } }); await refreshOrders(false); show("orders");
+      } }, "Cancel order"),
+      o.status === "ready"
+        ? h("button", { class: "hh-btn good", onclick: async () => {
+            await api(`api/orders/${o.id}/status`, { method: "POST", body: { status: "done" } });
+            feedback(true, `${who}'s order served`); await refreshOrders(false); show("orders");
+          } }, ic("check", 18, "currentColor", 3), "Served")
+        : null);
+    card.append(foot);
+    return card;
+  }
+
+  function serveText(l) {
+    if (l.kind === "tap") return (l.serve === "half" ? "Half pint" : "Pint") + " · PerfectDraft";
+    if (l.kind === "cocktail") return l.recipe ? `${l.recipe.glass ? l.recipe.glass + " glass" : "Cocktail"} · tap for the recipe` : "Cocktail";
+    const s = l.serve ? l.serve.replace(/ · /g, ", ") : (l.category === "wine" ? "Bottle" : "");
+    return [s ? s[0].toUpperCase() + s.slice(1) : "", l.mixer ? "with " + l.mixer : ""].filter(Boolean).join(" ");
+  }
+
+  function lineRow(o, l) {
+    const scannable = !l.made && (l.kind === "tap" || l.kind === "item");
+    const open = S.open.has(l.id) && l.recipe && !l.made;
+    const made = async () => {
+      try {
+        const r = await api(`api/orders/${o.id}/lines/${l.id}/made`, { method: "POST" });
+        feedback(true, `${l.name} for ${o.guest || "Guest"}`, r.status === "ready" ? "Order ready to take over" : "Marked made");
+        await refreshOrders(false); show("orders");
+      } catch (e) { feedback(false, e.message); }
+    };
+    return h("div", { class: "hh-line" + (l.made ? " made" : "") },
+      h("div", { class: "hh-line-top" },
+        h("button", { class: "hh-line-name", onclick: () => { if (!l.recipe) return; S.open.has(l.id) ? S.open.delete(l.id) : S.open.add(l.id); show("orders"); } },
+          h("b", {}, `${l.qty > 1 ? l.qty + " × " : ""}${l.name}`),
+          h("div", { class: "hh-s" }, serveText(l)),
+          l.where && !l.made && l.kind === "item" ? h("div", { class: "hh-where" }, ic("pin", 12, "#ff9f0a", 2.4), l.where) : null,
+          scannable ? h("div", { class: "hh-scanhint" }, ic("scan", 14, "#409cff", 2.2), l.kind === "tap" ? "Scan the PerfectDraft label" : "Scan the bottle") : null),
+        l.made ? h("button", { class: "hh-made done", disabled: true }, "Made ✓")
+          : h("button", { class: "hh-made" + (scannable ? " alt" : ""), onclick: made }, "Made")),
+      open ? recipeBox(l) : null);
+  }
+
+  function recipeBox(l) {
+    const r = l.recipe, q = l.qty || 1;
+    return h("div", { class: "hh-recipe" },
+      h("div", { class: "row between hh-s" }, h("span", {}, q > 1 ? `Recipe for ${q}` : "Recipe"), h("span", {}, r.glass ? r.glass + " glass" : "")),
+      r.ingredients.filter(i => !["water"].includes(String(i.type).toLowerCase())).map(i => h("div", { class: "hh-ing" },
+        h("div", { style: "flex:1;min-width:0" },
+          h("div", { class: "hh-t" }, i.type[0].toUpperCase() + i.type.slice(1)),
+          i.bottle ? h("div", { class: "hh-s" }, i.bottle + (i.opened ? " · open bottle" : "")) : null,
+          i.where ? h("div", { class: "hh-where" }, ic("pin", 12, "#ff9f0a", 2.4), i.where) : null),
+        h("div", { class: "hh-ml" }, i.ml ? `${i.ml * q} ml` : (i.amount || "")))),
+      r.method || r.garnish ? h("div", { class: "hh-method" }, [r.method ? r.method.replace(/\s(\d+)\.\s/g, "\n$1. ").trim() : "", r.garnish ? "Garnish: " + r.garnish : ""].filter(Boolean).join("\n")) : null);
+  }
+
+  /* ---------------------------------------------------------------- Pour (no order: friends, or a beer for me) */
+
+  async function viewPour() {
+    const rec = await api("api/pour/recent").catch(() => ({ poured: [], names: [] }));
+    const names = ["Me", "Friends", ...rec.names.filter(n => !["Me", "Friends", "Bar"].includes(n))].slice(0, 6);
+    if (!names.includes(S.who)) names.push(S.who);
+    const out = head("Pour", null, "Take a drink off stock without an order.");
+    out.push(h("div", { class: "hh-sec" }, "Who's it for?"),
+      h("div", { class: "hh-chips" }, names.map(n => h("button", { class: "hh-chip" + (S.who === n ? " on" : ""), onclick: () => { S.who = n; show("pour"); } }, n)),
+        h("button", { class: "hh-chip", onclick: () => {
+          const inp = h("input", { placeholder: "Their name", style: "width:100%;height:52px;border-radius:14px;border:none;background:#2c2c2e;color:#fff;font-size:18px;padding:0 14px;outline:none;box-sizing:border-box" });
+          const sh = sheet("Who's it for?", inp, h("button", { class: "hh-btn primary big wide", onclick: () => { if (inp.value.trim()) { S.who = inp.value.trim(); sh.close(); show("pour"); } } }, "Done"));
+          setTimeout(() => inp.focus(), 100);
+        } }, "+ Name")));
+    out.push(h("div", { class: "hh-ready", style: "padding:26px 20px 22px" },
+      h("div", { class: "hh-ring", style: "width:110px;height:110px" }, h("span", { style: "width:86px;height:86px" }, ic("pour", 42, "#0a84ff", 1.8))),
+      h("div", {}, h("div", { style: "font-size:21px;font-weight:700" }, `Scan what you're pouring`),
+        h("div", { class: "hh-s", style: "font-size:15px;margin-top:6px;line-height:1.4" }, "A bottle, or the PerfectDraft label", h("br"), "for a pint or a half.")),
+      h("div", { class: "hh-pill blue" }, "For " + S.who)));
+    out.push(h("button", { class: "hh-btn wide", onclick: chooseSheet }, "Choose without scanning"));
+    if (rec.poured.length) {
+      out.push(h("div", { class: "hh-sec" }, "Poured tonight"), h("div", { class: "hh-card" }, rec.poured.map(p => h("div", { class: "hh-row" },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, `${p.qty > 1 ? p.qty + " × " : ""}${p.kind === "tap" ? (p.serve === "half" ? "Half of " : "Pint of ") : ""}${p.name}`),
+          h("div", { class: "hh-s" }, [p.kind === "item" && p.serve ? p.serve[0].toUpperCase() + p.serve.slice(1) : "", "for " + p.guest].filter(Boolean).join(" · "))),
+        h("span", { class: "hh-s" }, ago(p.created_at))))));
+    }
+    return out;
+  }
+
+  async function pourIt(body) {
+    let r;
+    try { r = await api("api/pour", { method: "POST", body: Object.assign({ guest: S.who }, body) }); }
+    catch (e) { feedback(false, e.message); return; }
+    if (r.poured) {
+      const what = r.serve === "half" ? "Half of " + r.title : r.serve === "pint" ? "Pint of " + r.title : r.title;
+      feedback(true, (r.qty > 1 ? r.qty + " × " : "") + what, "For " + r.guest + " · off stock");
+      if (S.tab === "pour") show("pour");
+      return;
+    }
+    if (r.reason === "choose") {
+      const n = stepper(1, 1, 24);
+      const sh = sheet(r.title, h("div", { class: "hh-s" }, "How's it served?"),
+        h("div", { class: "hh-grid2" }, r.choices.map(([v, l]) => h("button", { class: "hh-btn primary big", onclick: () => {
+          sh.close(); pourIt({ kind: r.kind, ref_id: r.ref_id, serve: v, qty: n.value() });
+        } }, l))),
+        h("div", { class: "row between" }, h("span", { class: "hh-t" }, "How many?"), n));
+    } else if (r.reason === "none_left") feedback(false, "None left in stock", r.title);
+    else if (r.reason === "shelf") feedback(false, "That's a shelf label");
+    else feedback(false, "Unknown barcode", r.code, ["Add it", () => startWizard(r.code)]);
+  }
+
+  async function chooseSheet() {
+    const [{ taps }, ck] = await Promise.all([api("api/taps"), api("api/cocktails")]);
+    const list = h("div", { class: "hh-card" });
+    const q = h("input", { placeholder: "Search what's in stock", style: "width:100%;height:46px;border-radius:12px;border:none;background:#2c2c2e;color:#fff;font-size:16px;padding:0 14px;outline:none;box-sizing:border-box" });
+    const pick = body => { sh.close(); pourIt(body); };
+    const fixed = [
+      ...taps.filter(t => t.item).map(t => h("button", { class: "hh-row", onclick: () => pick({ kind: "tap", ref_id: t.id }) },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(t.item)), h("div", { class: "hh-s" }, "PerfectDraft")))),
+      ...ck.cocktails.filter(c => c.available).map(c => h("button", { class: "hh-row", onclick: () => pick({ kind: "cocktail", ref_id: c.id }) },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, c.name), h("div", { class: "hh-s" }, "Cocktail")))),
+    ];
+    let t;
+    const load = async () => {
+      const { wines } = await api("api/wines?stock=in&q=" + encodeURIComponent(q.value));
+      list.innerHTML = "";
+      if (!q.value.trim()) list.append(...fixed);
+      wines.filter(w => w.category !== "keg").slice(0, 30).forEach(w => list.append(h("button", { class: "hh-row", onclick: () => pick({ kind: "item", ref_id: w.id }) },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)), h("div", { class: "hh-s" }, [K(w.category).label, w.style].filter(Boolean).join(" · "))),
+        h("span", { class: "hh-s" }, String(w.in_stock)))));
+    };
+    q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 200); });
+    const sh = sheet("Pour for " + S.who, q, list);
+    load();
+  }
+
+  /* ---------------------------------------------------------------- Scan */
+
+  async function viewScan() {
+    const out = head("Scan", S.scan ? h("button", { class: "hh-btn small", style: "background:rgba(118,118,128,0.24);color:#fff", onclick: () => { S.scan = null; show("scan"); } }, "Clear") : null);
+    if (stock.shelf) out.push(h("div", { class: "hh-context" }, ic("pin", 16, "#409cff", 2.4),
+      h("span", { class: "grow" }, "Putting away on " + stock.shelf.where),
+      h("button", { style: "background:none;border:none;color:#409cff;font-weight:600;font-size:14px;height:32px", onclick: () => { stock.shelf = null; show("scan"); } }, "Stop")));
+    if (!S.scan) {
+      const manual = h("input", { placeholder: "Or type a barcode", inputmode: "text", autocomplete: "off" });
+      manual.addEventListener("keydown", e => { if (e.key === "Enter" && manual.value.trim()) { e.stopPropagation(); scanLookup(manual.value.trim()); } });
+      const ring = h("div", { class: "hh-ring" }, h("span", {}, ic("scan", 52, "#0a84ff", 1.8)));
+      out.push(h("div", { class: "hh-ready" }, ring,
+        h("div", {}, h("div", { style: "font-size:22px;font-weight:700" }, "Ready to scan"),
+          h("div", { class: "hh-s", style: "font-size:15px;margin-top:6px;line-height:1.4" }, "Press the button on the side.", h("br"), "A bottle, a keg or a shelf label."))),
+        h("button", { class: "hh-btn tinted wide", onclick: () => startWizard("") }, ic("plus", 18, "currentColor", 2.4), "Add something without a barcode"),
+        h("div", { class: "hh-manual" }, manual, h("button", { class: "hh-btn small", onclick: () => manual.value.trim() && scanLookup(manual.value.trim()) }, "Look up")));
+      return out;
+    }
+    if (S.scan.type === "shelf") return out.concat(shelfView(S.scan.r));
+    return out.concat(itemView(S.scan.w));
+  }
+
+  function shelfView(r) {
+    return [
+      h("div", {}, h("div", { style: "font-size:22px;font-weight:700" }, r.where),
+        h("div", { class: "hh-s", style: "font-size:14px" }, `${r.shelf.kind === "fridge" ? "Fridge" : "Dry storage"} · ${r.wines.length} kind${r.wines.length === 1 ? "" : "s"}`)),
+      r.wines.length ? h("div", { class: "hh-card" }, r.wines.map(w => h("button", { class: "hh-row", onclick: async () => { S.scan = { type: "wine", w: await api("api/wines/" + w.id) }; show("scan"); } },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)), w.vintage ? h("div", { class: "hh-s" }, w.vintage) : null),
+        h("span", { class: "hh-n" }, String(w.n))))) : h("div", { class: "hh-note" }, "Nothing on this shelf yet."),
+      h("div", { class: "hh-context" }, "Everything you scan next goes on this shelf."),
+    ];
+  }
+
+  function itemView(w) {
+    const k = K(w.category);
+    const locs = w.locations || [];
+    const card = h("div", { class: "hh-card" },
+      h("div", { style: "display:flex;gap:14px;padding:16px" }, picture(w),
+        h("div", { style: "flex:1;min-width:0" },
+          h("div", { style: "font-size:20px;font-weight:700;line-height:1.2" }, title(w)),
+          h("div", { class: "hh-s", style: "font-size:14px;margin-top:3px" }, [k.label, w.style, w.vintage, w.size_ml ? (w.size_ml >= 1000 ? w.size_ml / 1000 + " L" : w.size_ml + " ml") : ""].filter(Boolean).join(" · ")),
+          h("div", { style: "font-size:15px;font-weight:600;margin-top:8px" }, `${w.in_stock} ${units(w, w.in_stock)} in stock`))),
+      locs.map(l => h("div", { class: "hh-row" }, h("span", { class: "hh-pill " + (l.kind === "fridge" ? "fridge" : "dry") }, l.kind === "fridge" ? "Fridge" : "Dry"),
+        h("span", { class: "grow" }, `${l.depot} · ${l.shelf}`), h("span", { class: "hh-n", style: "font-size:17px" }, String(l.n)))),
+      w.unplaced ? h("div", { class: "hh-row" }, h("span", { class: "grow hh-s" }, "Not on a shelf"), h("span", { class: "hh-n", style: "font-size:17px" }, String(w.unplaced))) : null,
+      w.opened ? h("div", { class: "hh-row" }, h("span", { class: "grow hh-s" }, `Open bottle · about ${w.opened_ml} ml left`),
+        h("button", { class: "hh-btn small", onclick: () => levelSheet(w) }, "Correct")) : null);
+    return [card,
+      h("div", { class: "hh-grid2" },
+        h("button", { class: "hh-btn primary hh-action", onclick: () => addSheet(w) }, ic("plus", 22, "currentColor", 2.4), "Add"),
+        h("button", { class: "hh-btn hh-action", onclick: () => takeSheet(w) }, ic("minus", 22, "currentColor", 2.4), "Take out"),
+        h("button", { class: "hh-btn hh-action", onclick: () => moveSheet(w) }, ic("move", 22, "currentColor", 2.2), "Move"),
+        h("button", { class: "hh-btn hh-action", onclick: () => parSheet(w) }, ic("levels", 22, "currentColor", 2.2), "Levels"))];
+  }
+  async function reopen(id) { S.scan = { type: "wine", w: await api("api/wines/" + id) }; show("scan"); }
+
+  function addSheet(w) {
+    const split = splitPicker(w, `How many ${units(w, 2)}, and where?`);
+    const go = h("button", { class: "hh-btn primary big wide", onclick: async () => {
+      go.disabled = true;
+      try { await putAway(w, split); s.close(); feedback(true, "Added to stock", title(w)); reopen(w.id); }
+      catch (e) { feedback(false, e.message); go.disabled = false; }
+    } }, "Add to stock");
+    const s = sheet("Add " + title(w), split, go);
+    onScan(async code => { const r = await api("api/scan?code=" + encodeURIComponent(code)).catch(() => null);
+      if (r && r.type === "shelf") { split.takeShelf(r.shelf.id); feedback(true, r.where); } });
+    const restore = s.close; s.close = () => { restore(); onScan(handleScan); };
+  }
+  function takeSheet(w) {
+    if (!w.in_stock) { feedback(false, "None in stock"); return; }
+    const from = h("select", {}, (w.locations || []).map(l => h("option", { value: l.shelf_id }, `${l.depot} · ${l.shelf} (${l.n})`)),
+      w.unplaced ? h("option", { value: "" }, `Not on a shelf (${w.unplaced})`) : null);
+    const n = stepper(1, 1, w.in_stock);
+    const s = sheet("Take out " + title(w),
+      h("div", { class: "hh-form" }, h("label", { class: "hh-field" }, h("span", {}, "From"), from)),
+      h("div", { class: "row between" }, h("span", { class: "hh-t" }, "How many?"), n),
+      h("button", { class: "hh-btn primary big wide", onclick: async () => {
+        try { await api("api/bottles/remove", { method: "POST", body: { wine_id: w.id, shelf_id: from.value ? +from.value : null, count: n.value(), status: "consumed" } });
+          s.close(); feedback(true, `Took out ${n.value()}`, title(w)); reopen(w.id); } catch (e) { feedback(false, e.message); }
+      } }, "Take out"));
+  }
+  async function moveSheet(w) {
+    if (!w.in_stock) { feedback(false, "None in stock to move"); return; }
+    const { depots } = await api("api/depots");
+    const from = h("select", {}, (w.locations || []).map(l => h("option", { value: l.shelf_id }, `${l.depot} · ${l.shelf} (${l.n})`)),
+      w.unplaced ? h("option", { value: "" }, `Not on a shelf (${w.unplaced})`) : null);
+    const to = h("select", {}, depots.map(d => h("optgroup", { label: d.name }, d.shelves.map(sh => h("option", { value: sh.id }, `${d.name} · ${sh.name}`)))));
+    const n = stepper(1, 1, w.in_stock);
+    const s = sheet("Move " + title(w),
+      h("div", { class: "hh-form" }, h("label", { class: "hh-field" }, h("span", {}, "From"), from), h("label", { class: "hh-field" }, h("span", {}, "To"), to)),
+      h("div", { class: "row between" }, h("span", { class: "hh-t" }, "How many?"), n),
+      h("button", { class: "hh-btn primary big wide", onclick: async () => {
+        try { await api("api/bottles/move", { method: "POST", body: { wine_id: w.id, from_shelf: from.value ? +from.value : null, to_shelf: +to.value, count: n.value() } });
+          s.close(); feedback(true, `Moved ${n.value()}`, to.selectedOptions[0].textContent); reopen(w.id); } catch (e) { feedback(false, e.message); }
+      } }, "Move"));
+  }
+  async function parSheet(w) {
+    const { depots } = await api("api/pars?wine_id=" + w.id);
+    const rows = depots.map(d => ({ d, min: stepper(d.min ?? 0, 0, 999), target: stepper(d.target ?? 0, 0, 999) }));
+    const s = sheet("Levels for " + title(w),
+      h("div", { class: "hh-s", style: "font-size:14px;margin-top:-4px" }, "Top up when it drops below the first number, back up to the second. 0 and 0 stops tracking."),
+      rows.map(r => h("div", { class: "hh-card pad" },
+        h("div", { class: "row between" }, h("span", { class: "hh-t" }, r.d.depot), h("span", { class: "hh-s" }, `${r.d.count} there now`)),
+        h("div", { class: "row between" }, h("span", { class: "hh-s" }, "Top up below"), r.min),
+        h("div", { class: "row between" }, h("span", { class: "hh-s" }, "Fill up to"), r.target))),
+      h("button", { class: "hh-btn primary big wide", onclick: async () => {
+        try {
+          for (const r of rows) {
+            const mn = r.min.value(), tg = r.target.value();
+            if (mn !== (r.d.min ?? 0) || tg !== (r.d.target ?? 0)) await api("api/pars", { method: "PUT", body: { wine_id: w.id, depot_id: r.d.depot_id, min_qty: mn, target_qty: tg } });
+          }
+          s.close(); feedback(true, "Levels saved", title(w)); if (S.tab === "levels") show("levels");
+        } catch (e) { feedback(false, e.message); }
+      } }, "Save levels"));
+  }
+  function levelSheet(w) {
+    const size = w.size_ml || 700;
+    const s = sheet("How much is left?", h("div", { class: "hh-s" }, `${title(w)} · open bottle`),
+      h("div", { class: "hh-grid2" }, [[1, "Full"], [0.75, "¾"], [0.5, "½"], [0.25, "¼"]].map(([f, l]) =>
+        h("button", { class: "hh-btn big", onclick: async () => { await api("api/bottles/level", { method: "POST", body: { wine_id: w.id, level_ml: Math.round(size * f) } }); s.close(); feedback(true, "Level set", l); reopen(w.id); } }, l))),
+      h("button", { class: "hh-btn danger big wide", onclick: async () => { await api("api/bottles/level", { method: "POST", body: { wine_id: w.id, level_ml: 0 } }); s.close(); feedback(true, "Bottle finished"); reopen(w.id); } }, "Empty"));
+  }
+
+  /* ---------------------------------------------------------------- Add stock wizard */
+
+  function startWizard(barcode) {
+    S.wiz = { step: 1, barcode: barcode || "", kind: null, fields: {}, label: "", photo: "", item: null, reading: false };
+    show("add");
+  }
+  function wizScan(code) {
+    const z = S.wiz;
+    if (!z) return;
+    if (z.step === 4 && z.split) {
+      api("api/scan?code=" + encodeURIComponent(code)).then(r => { if (r.type === "shelf") { z.split.takeShelf(r.shelf.id); feedback(true, r.where); } else feedback(false, "Scan a shelf label here"); });
+    } else if (z.step <= 2) { z.barcode = code; feedback(true, "Barcode " + code); show("add"); }
+  }
+  async function viewAdd() {
+    const z = S.wiz;
+    const top = h("div", { class: "hh-top" },
+      h("button", { class: "hh-back", onclick: () => { if (z.step === 1 || z.step === 5) { S.wiz = null; show("scan"); } else { z.step--; show("add"); } } },
+        ic("back", 20, "currentColor", 2.6), z.step === 1 || z.step === 5 ? (z.step === 5 ? "Close" : "Cancel") : "Back"),
+      h("div", { class: "hh-dots" }, [1, 2, 3, 4].map(i => h("span", { class: (i <= z.step ? "on" : "") + (i === Math.min(z.step, 4) ? " cur" : "") }))));
+    return [top].concat(await [null, wiz1, wiz2, wiz3, wiz4, wiz5][z.step](z));
+  }
+  function wiz1(z) {
+    return [h("h1", { style: "font-size:28px" }, "What are you adding?"),
+      h("div", { class: "hh-sub" }, z.barcode ? `Barcode ${z.barcode} isn't in stock yet.` : "No barcode? No problem."),
+      h("div", { class: "hh-grid2" }, Object.entries(KINDS).map(([key, k]) => h("button", { class: "hh-kind", onclick: () => {
+        z.kind = key; z.fields = { category: key, barcode: z.barcode, size_ml: k.fixedSize || (k.sizes ? k.sizes[0][0] : "") }; z.step = 2; show("add");
+      } }, h("span", { class: "ic", style: "background:" + grad(key) }, kindIcon(key)), h("b", {}, k.label), h("small", {}, k.sub))))];
+  }
+  function wiz2(z) {
+    const k = K(z.kind);
+    const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
+    const pick = h("input", { type: "file", accept: "image/*", style: "display:none" });
+    const frame = h("div", { class: "hh-frame" }, "Fit the front label", h("br"), "inside the frame");
+    const read = async f => {
+      if (!f) return;
+      z.reading = true;
+      frame.innerHTML = "";
+      const msg = h("div", { style: "position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:12px" }, h("div", { class: "hh-spin" }), h("span", {}, "Sending the photo…"));
+      frame.append(h("img", { src: URL.createObjectURL(f), alt: "" }), msg);
+      const t0 = Date.now();
+      const tick = setInterval(() => { msg.lastChild.textContent = `Claude is reading the label… ${Math.round((Date.now() - t0) / 1000)} s`; }, 1000);
+      try {
+        const fd = new FormData();
+        fd.append("image", await shrink(f), "label.jpg");
+        fd.append("barcode_value", z.barcode || "");
+        fd.append("category", z.kind);
+        const r = await api("api/label", { method: "POST", body: fd });
+        clearInterval(tick);
+        if (S.wiz !== z || z.step !== 2) return;
+        z.label = r.label_image || ""; z.photo = r.photo || "";
+        Object.entries(r.fields || {}).forEach(([key, v]) => { if (v) z.fields[key] = v; });
+        z.fields.category = z.kind;
+        if (k.fixedSize) z.fields.size_ml = k.fixedSize;
+        z.readOk = !r.error;
+        if (r.error) feedback(false, "Couldn't read the label", "Fill it in by hand"); else feedback(true, "Label read", `${Math.round((Date.now() - t0) / 1000)} seconds`);
+        if (!r.error && k.enrich) enrich(z);
+        z.step = 3; show("add");
+      } catch (e) { clearInterval(tick); feedback(false, e.message); show("add"); }
+    };
+    cam.addEventListener("change", () => read(cam.files[0]));
+    pick.addEventListener("change", () => read(pick.files[0]));
+    return [h("h1", { style: "font-size:28px" }, "Photograph the label"),
+      h("div", { class: "hh-sub" }, "Claude reads it and fills in the details."),
+      frame,
+      h("div", { class: "hh-grid2" },
+        h("button", { class: "hh-btn", onclick: () => pick.click() }, "Choose a photo"),
+        h("button", { class: "hh-btn", onclick: () => { z.step = 3; show("add"); } }, "Type it in")),
+      h("div", { class: "hh-cta" }, h("button", { class: "hh-btn primary big wide", onclick: () => cam.click() }, "Take photo")), cam, pick];
+  }
+  function enrich(z) {
+    const f = z.fields;
+    api("api/enrich", { method: "POST", body: { producer: f.producer || "", name: f.name || "", vintage: f.vintage || "", region: f.region || "", country: f.country || "", style: f.style || "", category: f.category } })
+      .then(r => {
+        const added = [];
+        Object.entries(r.fields || {}).forEach(([key, v]) => { if (v && !z.fields[key]) { z.fields[key] = v; added.push(key); } });
+        if (z.item && added.length) api("api/wines/" + z.item.id, { method: "PATCH", body: Object.fromEntries(added.map(a => [a, z.fields[a]])) }).catch(() => {});
+        if (S.tab === "add" && z.step === 3 && added.length) { z.enriched = true; show("add"); }
+      }).catch(() => {});
+  }
+  function wiz3(z) {
+    const k = K(z.kind), f = z.fields;
+    const LABEL = { producer: k.producer, name: k.name, vintage: k.vintage || "Vintage", style: "Style", colour: "Colour", region: "Region", country: "Country", grapes: "Grapes", abv: "ABV", drink_from: "Drink from", drink_to: "Drink until" };
+    const inputs = {};
+    const field = key => {
+      if (key === "size_ml") return null;
+      let inp;
+      if (key === "colour") {
+        inp = h("select", {}, ["", "red", "white", "rosé", "sparkling", "sweet", "fortified"].map(c => h("option", { value: c, selected: (f.colour || "").toLowerCase() === c }, c ? c[0].toUpperCase() + c.slice(1) : "Choose")));
+      } else inp = h("input", { value: f[key] || "", placeholder: key === "style" ? (k.stylePh || "") : "" });
+      inp.addEventListener("input", () => { f[key] = inp.value; });
+      inp.addEventListener("change", () => { f[key] = inp.value; });
+      inputs[key] = inp;
+      return h("label", { class: "hh-field" }, h("span", {}, LABEL[key] || key), inp);
+    };
+    const pic = h("div", { style: "display:flex;gap:12px;align-items:center" },
+      picture({ label_image: z.label, category: z.kind, colour: f.colour }, 72, 96),
+      h("div", { style: "display:flex;flex-direction:column;gap:6px" },
+        h("span", { class: "hh-s" }, z.label ? (z.webPic ? "Picture from the web" : "Picture: from your photo") : "No picture yet"),
+        h("button", { class: "hh-btn small tinted", onclick: async e => {
+          e.target.disabled = true; e.target.textContent = "Searching…";
+          try { const r = await api("api/web-image", { method: "POST", body: { producer: f.producer || "", name: f.name || "", vintage: f.vintage || "", region: f.region || "", country: f.country || "", style: f.style || "", category: f.category } });
+            z.label = r.image; z.webPic = true; feedback(true, "Found a picture", r.source || ""); show("add"); }
+          catch (err) { feedback(false, err.message); e.target.disabled = false; e.target.textContent = "Find a clean one online"; }
+        } }, "Find a clean one online")));
+    const menu = h("input", { value: f.description || "", placeholder: "One line guests see" });
+    menu.addEventListener("input", () => { f.description = menu.value; });
+    const sizes = k.sizes ? h("div", { class: "hh-chips" }, k.sizes.map(([ml, l]) => h("button", { class: "hh-chip" + (+f.size_ml === ml ? " on" : ""), onclick: () => { f.size_ml = ml; show("add"); } }, l))) : null;
+    return [h("h1", { style: "font-size:28px" }, "Check the details"),
+      z.readOk ? h("div", { class: "hh-pill green", style: "align-self:flex-start;font-size:14px;padding:8px 12px" }, ic("check", 14, "currentColor", 3), z.enriched ? "Claude filled this in and added notes" : "Claude read the label") : null,
+      pic,
+      h("div", { class: "hh-form" }, k.fields.map(field)),
+      sizes ? h("div", { class: "hh-sec", style: "margin-top:2px" }, "Size") : null, sizes,
+      k.fixedSize ? h("div", { class: "hh-note", style: "text-align:left" }, "PerfectDraft kegs are always 6 litres.") : null,
+      k.noMenu ? null : h("div", { class: "hh-form" }, h("label", { class: "hh-field" }, h("span", {}, "Menu line"), menu)),
+      h("div", { class: "hh-cta" }, h("button", { class: "hh-btn primary big wide", onclick: () => {
+        if (!f.producer && !f.name) { feedback(false, `Add the ${k.producer.toLowerCase()} or ${k.name.toLowerCase()}`); return; }
+        if ((z.kind === "spirit" || z.kind === "mixer") && !f.style) { feedback(false, "Add the style", "Cocktails need it"); return; }
+        z.step = 4; show("add");
+      } }, "Next"))];
+  }
+  function wiz4(z) {
+    const k = K(z.kind);
+    z.split = splitPicker({ category: z.kind }, `How many ${k.many}?`);
+    const f = z.fields;
+    const go = h("button", { class: "hh-btn primary big wide", onclick: async () => {
+      go.disabled = true; go.textContent = "Saving…";
+      try {
+        let item = z.item;
+        if (!item && f.barcode) { const r = await api("api/scan?code=" + encodeURIComponent(f.barcode)).catch(() => null); if (r && r.type === "wine") item = r.wine; }
+        if (!item) {
+          const body = Object.assign({}, f, { label_image: z.label || "", size_ml: f.size_ml ? +f.size_ml : null });
+          item = await api("api/wines", { method: "POST", body });
+        }
+        z.item = item;
+        const out = await putAway(item, z.split);
+        z.done = { n: z.split.value().reduce((a, p) => a + p.count, 0), item: out };
+        z.step = 5; show("add");
+      } catch (e) { feedback(false, e.message); go.disabled = false; go.textContent = "Add to stock"; }
+    } }, "Add to stock");
+    return [h("h1", { style: "font-size:28px" }, "How many, and where?"),
+      h("div", { class: "hh-sub" }, title(f) + (f.size_ml && !k.fixedSize ? ` · ${f.size_ml} ml` : "")),
+      z.split, h("div", { class: "hh-cta" }, go)];
+  }
+  function wiz5(z) {
+    const k = K(z.kind);
+    return [h("div", { class: "hh-done" },
+      h("span", { class: "hh-tick" }, ic("check", 44, "#fff", 3)),
+      h("div", { style: "font-size:24px;font-weight:700" }, `Added ${z.done.n} ${z.done.n === 1 ? k.one : k.many}`),
+      h("div", { class: "hh-s", style: "font-size:15px" }, title(z.done.item)),
+      h("button", { class: "hh-btn primary big wide", style: "margin-top:14px", onclick: () => { S.wiz = null; S.scan = null; show("scan"); } }, "Scan the next one"),
+      h("button", { class: "hh-btn big wide", onclick: () => startWizard("") }, "Add another without a barcode"))];
+  }
+
+  /* ---------------------------------------------------------------- Levels */
+
+  async function viewLevels() {
+    const L = await api("api/levels");
+    const low = L.depots.reduce((a, d) => a + d.low, 0);
+    const out = head("Levels", null, `${low ? low + " below level" : "All at level"} · ${L.depots.length} depot${L.depots.length === 1 ? "" : "s"}`);
+    if (L.moves.length || L.buys.length) {
+      out.push(h("div", { class: "hh-sec" }, "Restock"), h("div", { class: "hh-card" },
+        L.moves.map(m => h("div", { class: "hh-row" },
+          h("span", { style: "width:34px;height:34px;border-radius:10px;background:rgba(10,132,255,0.18);display:flex;align-items:center;justify-content:center;flex:none" }, ic("move", 18, "#0a84ff", 2.4)),
+          h("div", { class: "grow" }, h("div", { class: "hh-t" }, `Move ${m.qty} × ${m.title}`), h("div", { class: "hh-s" }, `${m.from} → ${m.to}`)),
+          h("button", { class: "hh-btn small primary", onclick: async () => {
+            try { const r = await api("api/levels/move", { method: "POST", body: { wine_id: m.wine_id, from_depot: m.from_depot, to_depot: m.to_depot, qty: m.qty } });
+              feedback(true, `Moved ${r.moved} to ${m.to}`, m.title); show("levels"); } catch (e) { feedback(false, e.message); }
+          } }, "Moved"))),
+        L.buys.map(b => h("div", { class: "hh-row" },
+          h("span", { style: "width:34px;height:34px;border-radius:10px;background:rgba(255,69,58,0.18);display:flex;align-items:center;justify-content:center;flex:none" }, ic("bag", 18, "#ff453a", 2.2)),
+          h("div", { class: "grow" }, h("div", { class: "hh-t" }, `Buy ${b.qty} × ${b.title}`), h("div", { class: "hh-s" }, `For the ${b.for.toLowerCase()} · none spare`)),
+          h("span", { class: "hh-pill red" }, "Buy")))));
+    } else if (L.depots.some(d => d.items.some(i => i.min != null))) {
+      out.push(h("div", { class: "hh-card pad", style: "flex-direction:row;align-items:center" }, ic("check", 20, "#30d158", 3), "Everything is at its level."));
+    }
+    L.depots.forEach(d => {
+      out.push(h("div", { class: "hh-h2" }, d.name, d.serve_first ? h("span", { class: "hh-pill green", style: "font-size:12px;padding:3px 9px" }, "Serves the bar") : null));
+      out.push(d.items.length ? h("div", { class: "hh-card" }, d.items.map(it => {
+        const lowRow = it.status === "low" || it.status === "empty";
+        const pct = it.target ? Math.min(100, Math.round(100 * it.count / it.target)) : 0;
+        return h("button", { class: "hh-row", onclick: async () => parSheet(await api("api/wines/" + it.wine_id)) },
+          h("div", { class: "grow" }, h("div", { class: "hh-t" }, it.title),
+            h("div", { class: "hh-s" }, (K(it.category).label) + (it.min != null ? ` · keep ${it.min}–${it.target}` : " · no level set")),
+            it.min != null ? h("div", { class: "hh-bar" }, h("div", { style: `width:${pct}%;background:${lowRow ? "#ff453a" : "#30d158"}` })) : null),
+          h("span", { class: "hh-n" + (lowRow ? " low" : "") }, String(it.count)));
+      })) : h("div", { class: "hh-note", style: "text-align:left" }, "Nothing here yet."));
+    });
+    out.push(h("div", { class: "hh-note" }, "Tap any row to set its level."));
+    return out;
+  }
+
+  /* ---------------------------------------------------------------- Bar */
+
+  async function viewBar() {
+    const [{ taps }, ck, kegs, st] = await Promise.all([api("api/taps"), api("api/cocktails"),
+      api("api/wines?category=keg&stock=in").catch(() => ({ wines: [] })), api("api/settings")]);
+    S.barOpen = st.bar_open;
+    const sw = h("button", { class: "hh-card pad", style: "flex-direction:row;align-items:center;border:none;color:#fff;text-align:left;width:100%", onclick: async () => {
+      const want = !S.barOpen;
+      if (!want && !(await ask("Close the bar? Guests can't order, and the Stagger Inn Wi-Fi loses internet.", "Close the bar", true))) return;
+      try { const r = await api("api/service/bar", { method: "POST", body: { open: want } }); S.barOpen = r.bar_open;
+        feedback(true, r.bar_open ? "Bar open" : "Bar closed", r.bar_open ? "Guests can order" : "Ordering off"); show("bar"); }
+      catch (e) { feedback(false, e.message); }
+    } },
+      h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-size:17px;font-weight:600" }, S.barOpen ? "Bar open" : "Bar closed"),
+        h("div", { class: "hh-s" }, S.barOpen ? "Guests can order · Stagger Inn Wi-Fi has internet" : "Ordering off · Stagger Inn Wi-Fi blocked")),
+      h("span", { class: "hh-switch" + (S.barOpen ? " on" : "") }));
+    const out = head("Bar").concat([sw]);
+    taps.forEach(t => out.push(h("div", { class: "hh-sec" }, "PerfectDraft"), tapCard(t, kegs.wines)));
+    out.push(h("div", { class: "row between", style: "margin-top:6px" }, h("span", { class: "hh-sec", style: "margin:0" }, "Cocktails"),
+      h("span", { class: "hh-s" }, `${ck.cocktails.filter(c => c.active).length} on the menu`)));
+    out.push(ck.cocktails.length ? h("div", { class: "hh-card" }, ck.cocktails.map(c => h("button", { class: "hh-row", onclick: async () => {
+      await api(`api/cocktails/${c.id}`, { method: "PATCH", body: { active: !c.active } }); feedback(true, c.name, c.active ? "Off the menu" : "On the menu"); show("bar");
+    } },
+      h("div", { class: "grow" }, h("div", { class: "hh-t" }, c.name, c.special ? h("span", { class: "hh-pill blue", style: "font-size:11px;padding:2px 8px;margin-left:6px" }, "Special") : null),
+        h("div", { class: "hh-s", style: c.available ? "" : "color:#ff9f0a" }, c.available ? c.ingredients.filter(i => i.ml).map(i => i.type).join(", ") : "Can't make now: no " + c.missing.join(", "))),
+      h("span", { class: "hh-switch" + (c.active ? " on" : "") })))) : h("div", { class: "hh-note", style: "text-align:left" }, "No cocktails yet. Scan in spirits and mixers, then ask Claude."));
+    const gen = h("button", { class: "hh-btn primary big wide", onclick: async () => {
+      gen.disabled = true; gen.textContent = "Claude is writing cocktails…";
+      try { const r = await api("api/cocktails/generate", { method: "POST", body: { count: 8 } }); feedback(true, r.added ? `${r.added} new cocktails` : "No new cocktails this time"); show("bar"); }
+      catch (e) { feedback(false, e.message); gen.disabled = false; gen.textContent = "Ask Claude for new cocktails"; }
+    } }, ic("spark", 18, "currentColor", 2.2), "Ask Claude for new cocktails");
+    out.push(gen, h("div", { class: "hh-note" }, "Claude only uses what's in stock right now."));
+    return out;
+  }
+
+  function tapCard(t, kegs) {
+    const pct = t.item ? Math.max(0, Math.min(100, Math.round(100 * t.left_ml / t.keg_ml))) : 0;
+    const card = h("div", { class: "hh-card pad" });
+    card.append(t.item
+      ? h("div", { style: "display:flex;gap:16px;align-items:center" },
+          h("div", { class: "hh-keg" }, h("div", { style: `height:${pct}%` })),
+          h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-size:19px;font-weight:700;line-height:1.2" }, title(t.item)),
+            h("div", { class: "hh-big" }, `${(t.left_ml / 1000).toFixed(1)} L`),
+            h("div", { class: "hh-s" }, `About ${t.left_pints} pints left`)))
+      : h("div", { class: "hh-s", style: "font-size:15px" }, "Nothing on tap. Put a keg on from the store below."));
+    if (t.item) card.append(h("div", { class: "hh-grid2" },
+      h("button", { class: "hh-btn", onclick: () => litresSheet(t) }, "Set litres"),
+      h("button", { class: "hh-btn", onclick: async () => {
+        if (!(await ask("Keg finished? Draught comes off the guest menu until a new keg goes on.", "Keg finished"))) return;
+        await api(`api/taps/${t.id}`, { method: "PATCH", body: { item_id: 0 } }); feedback(true, "Keg off"); show("bar");
+      } }, "Keg finished")));
+    card.append(h("div", { class: "hh-s", style: "display:flex;align-items:center;gap:6px" }, ic("scan", 14, "rgba(235,235,245,0.6)", 2.2), `Scan label ${t.code} on the machine to serve`));
+    const spare = kegs.reduce((a, k) => a + k.in_stock, 0);
+    card.append(h("div", { style: "border-top:0.5px solid rgba(84,84,88,0.6);padding-top:12px;display:flex;flex-direction:column;gap:10px" },
+      h("div", { class: "row between hh-s" }, h("span", {}, "Keg store"), h("span", {}, `${spare} spare`)),
+      kegs.length ? kegs.map(k => h("div", { class: "row" },
+        h("div", { style: "flex:1;min-width:0" }, h("div", { class: "hh-t" }, title(k)), h("div", { class: "hh-s" }, `${k.in_stock} in store`)),
+        h("button", { class: "hh-btn small tinted", onclick: async () => {
+          const msg = t.item && t.left_ml > 200 ? `Swap to ${title(k)}? About ${(t.left_ml / 1000).toFixed(1)} L is still in the current keg.` : `Put ${title(k)} on the PerfectDraft? One keg comes out of the store.`;
+          if (!(await ask(msg, "Put on tap"))) return;
+          try { await api(`api/taps/${t.id}`, { method: "PATCH", body: { item_id: k.id, new_keg: true, from_stock: true } }); feedback(true, title(k) + " on tap"); show("bar"); }
+          catch (e) { feedback(false, e.message); }
+        } }, "Put on tap"))) : h("div", { class: "hh-s" }, "No kegs in the store. Scan one in as a PerfectDraft keg.")));
+    return card;
+  }
+  function litresSheet(t) {
+    const inp = h("input", { type: "number", inputmode: "decimal", step: "0.1", min: "0", max: "6", value: (t.left_ml / 1000).toFixed(1),
+      style: "width:100%;height:64px;border-radius:14px;border:none;background:#2c2c2e;color:#fff;font-size:32px;font-weight:700;text-align:center;outline:none" });
+    const s = sheet("Litres left", h("div", { class: "hh-s" }, "Copy the number from the PerfectDraft's screen."), inp,
+      h("button", { class: "hh-btn primary big wide", onclick: async () => {
+        const v = parseFloat(inp.value);
+        if (isNaN(v) || v < 0 || v > 6) { feedback(false, "Between 0 and 6 litres"); return; }
+        await api(`api/taps/${t.id}`, { method: "PATCH", body: { adjust_left_ml: Math.round(v * 1000) } }); s.close(); feedback(true, `${v.toFixed(1)} L left`); show("bar");
+      } }, "Save"));
+    setTimeout(() => inp.focus(), 100);
+  }
+
+  /* ---------------------------------------------------------------- live updates */
+
+  async function event(msg) {
+    if (msg.type === "orders") {
+      await refreshOrders(true);
+      if (S.tab === "orders") show("orders");
+    }
+  }
+
+  function stop() {
+    clearInterval(S.poll);
+    document.body.classList.remove("hh-body");
+  }
+
+  Cel.hh = { start, stop, event };
+  Cel.serviceEvent = event;
+})();

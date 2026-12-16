@@ -274,7 +274,7 @@ def bar_open() -> bool:
 def effective_role(d: dict) -> str:
     roles = roles_map()
     r = roles.get(d["role"]) or roles["standby"]
-    if r["is_bar"] and not bar_open():
+    if r["is_bar"] and not bar_open() and r["key"] != "bar_service":
         return "standby"
     return r["key"]
 
@@ -768,10 +768,14 @@ def barcode_svg(code: str, module: float = 2.0, height: float = 60):
 
 
 @app.get("/labels", response_class=HTMLResponse)
-def labels(request: Request, depot: Optional[int] = None, shelves: str = "", size: str = "sheet"):
-    """A printable page of shelf labels. size=sheet (A4 grid) or size=50x30 (one label per page)."""
+def labels(request: Request, depot: Optional[int] = None, shelves: str = "", size: str = "sheet", taps: int = 0):
+    """A printable page of shelf labels. size=sheet (A4 grid) or size=50x30 (one label per page).
+    taps=1: the standing label for the PerfectDraft, scanned to serve a draught."""
     require_admin(request)
-    if shelves:
+    if taps:
+        items = [{"depot": t["name"], "name": "Scan to serve a draught", "code": t["code"], "kind": "tap", "room": ""}
+                 for t in db.rows("SELECT * FROM taps ORDER BY id")]
+    elif shelves:
         ids = [int(x) for x in shelves.split(",") if x.strip().isdigit()]
         marks = ",".join("?" * len(ids)) or "NULL"
         items = db.rows(f"SELECT s.*, d.name AS depot, d.kind, d.room FROM shelves s JOIN depots d ON d.id=s.depot_id "
@@ -784,7 +788,7 @@ def labels(request: Request, depot: Optional[int] = None, shelves: str = "", siz
                         "ORDER BY d.name, s.position")
     cards = []
     for it in items:
-        kind = "Fridge" if it["kind"] == "fridge" else "Dry storage"
+        kind = {"fridge": "Fridge", "tap": "Draught"}.get(it["kind"], "Dry storage")
         cards.append(
             f'<div class="lab"><div class="t">{html.escape(it["depot"])}</div>'
             f'<div class="s">{html.escape(it["name"])}</div>'
@@ -809,7 +813,7 @@ body{{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;color:#000}}
 @media print{{.bar{{display:none}}}}
 </style></head><body>
 <div class="bar">{len(items)} labels · <button onclick="print()">Print</button>
- · <a href="?{'depot=' + str(depot) if depot else 'shelves=' + html.escape(shelves)}&size={'sheet' if size == '50x30' else '50x30'}">
+ · <a href="?{'taps=1' if taps else 'depot=' + str(depot) if depot else 'shelves=' + html.escape(shelves)}&size={'sheet' if size == '50x30' else '50x30'}">
  {'A4 sheet' if size == '50x30' else 'One per 50×30 mm label'}</a></div>
 <div class="grid">{''.join(cards) or '<p style="padding:20px">No shelves yet.</p>'}</div></body></html>""")
 
@@ -848,6 +852,10 @@ def scan(request: Request, code: str):
             "GROUP BY w.id ORDER BY w.producer, w.name", (sh["id"],))
         return {"type": "shelf", "shelf": sh, "wines": bottles,
                 "where": f"{sh['depot']} · {sh['name']}"}
+    t = db.row("SELECT * FROM taps WHERE code=?", (code.upper(),))
+    if t:
+        from .bar import tap_out
+        return {"type": "tap", "tap": tap_out(t)}
     w = db.row("SELECT * FROM wines WHERE barcode=?", (code,))
     if w:
         return {"type": "wine", "wine": _wine_summary(w)}

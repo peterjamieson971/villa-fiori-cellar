@@ -184,7 +184,9 @@ MIGRATIONS = [
     ("wines", "description", "TEXT NOT NULL DEFAULT ''"),
     ("bottles", "level_ml", "REAL"),                          # NULL = unopened; else what's left
     ("depots", "serve_first", "INTEGER NOT NULL DEFAULT 0"),
-    ("displays", "phone", "INTEGER NOT NULL DEFAULT 0"),       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
+    ("displays", "phone", "INTEGER NOT NULL DEFAULT 0"),
+    ("taps", "code", "TEXT NOT NULL DEFAULT ''"),
+    ("orders", "source", "TEXT NOT NULL DEFAULT 'guest'"),       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
 ]
 
 CATEGORIES = ["wine", "beer", "keg", "spirit", "mixer", "soft"]
@@ -259,7 +261,8 @@ def init() -> None:
             c.execute("INSERT INTO taps(name, keg_ml) VALUES ('PerfectDraft', 6000)")
         # The bar's draught machine is a PerfectDraft: 6-litre kegs only.
         c.execute("UPDATE taps SET name='PerfectDraft' WHERE name='Tap'")
-        c.execute("UPDATE wines SET barcode=NULL WHERE trim(barcode)=''")   # blank barcodes collided
+        c.execute("UPDATE wines SET barcode=NULL WHERE trim(barcode)=''")
+        c.execute("UPDATE taps SET code = printf('VFC-T%04d', id) WHERE code = ''")   # blank barcodes collided
         c.execute("UPDATE taps SET keg_ml=6000 WHERE keg_ml=30000 AND item_id IS NULL")
 
 

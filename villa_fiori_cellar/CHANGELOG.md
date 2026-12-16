@@ -59,3 +59,12 @@
 - The guest door is on port 80, and the local name stagger.inn (UniFi DNS) points at it. Guests can type stagger.inn instead of an address with a port.
 - The card and the iPad's "Use Your Phone" sheet show "or type stagger.inn". The menu QR code keeps the IP address, so it still works on phones using private DNS.
 - New option guest_menu_name.
+
+## 0.1.17
+- New bar handheld app (Bar – service role), from the approved mockup: Orders · Pour · Scan · Levels · Bar. Dark, one-handed, bottom tab bar, sheets, and a flash, buzz and tick on every scan.
+- Scan to serve: on Orders, scanning a bottle's barcode or the PerfectDraft's label marks the oldest waiting drink of that kind as made and takes it off stock. Cocktails keep a Made button.
+- The PerfectDraft has a standing barcode (VFC-T0001). Print it from the kitchen tablet's Bar screen.
+- Pour: drinks without an order (friends, or one for yourself). Choose who it's for, scan or pick, and it comes off stock and is logged. Works with the bar closed. A "Poured tonight" list.
+- The handheld can open and close the bar, and keeps working while the bar is closed.
+- Scan tab: item card with stock per location and Add / Take out / Move / Levels. A scanned shelf label puts what you scan next onto that shelf, with Undo.
+- Add stock wizard: type → photo → details → how many and where.
