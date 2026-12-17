@@ -652,31 +652,41 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         from . import sessions
         return {**o, "lines": out_lines, "phone": bool(src and src["phone"]), "via": sessions.via_of(o)}
 
+    wake_ents: dict = {}
+
     async def _wake_service_screens() -> None:
-        """A new order turns the handheld's screen back on (Fully, through Home Assistant) if it was locked or
-        asleep: a sleeping screen can't chime. Once it's awake, tell it about the order again so it chimes."""
+        """A new order turns the handheld's screen back on (Fully, through Home Assistant): a sleeping screen
+        shows nothing. On the handheld "screen on" alone does nothing once the power button has turned the
+        screen off; bringing Fully to the front wakes it, and "screen on" keeps it on. Both are sent at once,
+        with the entity names remembered, so the screen comes on close to the chime."""
         woke = False
         for d in db.rows("SELECT * FROM displays WHERE claimed=1 AND phone=0"):
             if effective_role(d) != "bar_service" or d["kind"] != "fully" or not d["fully_device"]:
                 continue
+            t0 = time.time()
             try:
-                ent = await ha.fully_entity(d["fully_device"], "screen", "switch")
-                if not ent:
+                dev = d["fully_device"]
+                if dev not in wake_ents or not wake_ents[dev][0]:
+                    wake_ents[dev] = (await ha.fully_entity(dev, "screen", "switch"),
+                                      await ha.fully_entity(dev, "bring_to_foreground", "button"))
+                screen, front = wake_ents[dev]
+                if not screen:
                     continue
-                # Always send "screen on": Home Assistant only polls Fully every 30 s or so, so a screen
-                # locked a moment ago can still read as on. Turning on a screen that's on does nothing.
-                # On the handheld "screen on" alone does nothing once the power button has turned the screen
-                # off; bringing Fully to the front first wakes it, then "screen on" keeps it on.
-                front = await ha.fully_entity(d["fully_device"], "bring_to_foreground", "button")
+
+                async def on_after(delay: float) -> None:
+                    await asyncio.sleep(delay)
+                    await ha.call_service("switch", "turn_on", {"entity_id": screen})
+                jobs = [on_after(0.25)]
                 if front:
-                    await ha.call_service("button", "press", {"entity_id": front})
-                    await asyncio.sleep(1.0)
-                await ha.call_service("switch", "turn_on", {"entity_id": ent})
+                    jobs.append(ha.call_service("button", "press", {"entity_id": front}))
+                await asyncio.gather(*jobs)
                 woke = True
+                log.info("Woke %s for a new order in %.1f s", d.get("name"), time.time() - t0)
             except Exception as e:  # noqa: BLE001
+                wake_ents.pop(d["fully_device"], None)
                 log.info("Couldn't wake %s for a new order: %s", d.get("name"), e)
         if woke:
-            await asyncio.sleep(1.5)            # the page needs a moment to come back to life
+            await asyncio.sleep(1.0)            # the page needs a moment to come back to life
             push_service({"type": "orders"})
 
     def _push_order(o_id: int, new: bool = False) -> None:

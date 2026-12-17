@@ -272,3 +272,6 @@
 
 ## 0.1.73
 - Waking the handheld for a new order first brings Fully to the front, then turns the screen on: on the handheld "screen on" alone doesn't wake a screen the power button turned off.
+
+## 0.1.74
+- Faster wake-up for a new order: "bring to front" and "screen on" go together, and the handheld's entity names are remembered instead of looked up each time. The log notes how long each wake-up took.
