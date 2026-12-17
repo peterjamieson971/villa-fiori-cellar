@@ -1791,6 +1791,18 @@ def label_image(name: str):
 
 # --------------------------------------------------------------------------- background
 
+async def _fully_up(d: dict) -> bool:
+    """Is this screen's Fully Kiosk still answering Home Assistant (battery reading not unavailable)?"""
+    if d["kind"] != "fully" or not d["fully_device"]:
+        return False
+    try:
+        ent = await ha.fully_entity(d["fully_device"], "battery", "sensor")
+        st = await ha.state(ent) if ent else None
+        return bool(st) and st.get("state") not in ("unavailable", "unknown", None)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 async def _offline_watch() -> None:
     """Tell Peter when a screen he asked to hear about (Displays → "Alert me if it goes offline") has been
     gone 10 minutes. Nothing in the first 10 minutes after the add-on starts: every screen looks gone then."""
@@ -1803,6 +1815,11 @@ async def _offline_watch() -> None:
                 continue
             for d in db.rows("SELECT * FROM displays WHERE claimed=1 AND phone=0 AND offline_alert=1"):
                 gone = time.time() - (d["last_seen"] or 0)
+                if gone > OFFLINE_ALERT_SECONDS and not hub.connected(d["key"]) and await _fully_up(d):
+                    # A tablet with its screen off stops checking in, but Fully still answers Home
+                    # Assistant: that's asleep, not offline.
+                    alerted.discard(d["id"])
+                    continue
                 if gone > OFFLINE_ALERT_SECONDS and not hub.connected(d["key"]):
                     if d["id"] not in alerted:
                         alerted.add(d["id"])

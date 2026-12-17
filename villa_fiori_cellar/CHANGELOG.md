@@ -201,3 +201,6 @@
 
 ## 0.1.51
 - Take an order scrolls again on the kitchen tablet (the menu was pinned to the screen, so longer sections couldn't be reached).
+
+## 0.1.52
+- No more false "offline" alerts for the kitchen tablet: when its screen goes off it stops checking in with the app, but if Fully Kiosk still answers Home Assistant it's asleep, not offline. Alerts only when Fully stops answering too.
