@@ -750,7 +750,8 @@
       h("div", { class: "hh-grid2" },
         h("button", { class: "hh-btn", onclick: () => pick.click() }, "Choose a photo"),
         h("button", { class: "hh-btn", onclick: () => { z.step = 3; show("add"); } }, "Type it in")),
-      h("div", { class: "hh-cta" }, h("button", { class: "hh-btn primary big wide", onclick: () => takeLive() }, "Take photo")), cam, pick];
+      h("div", { class: "hh-cta" }, h("button", { class: "hh-btn primary big wide", onclick: () => takeLive() }, "Take photo")), cam, pick,
+      h("div", { style: "text-align:center;margin-top:10px" }, h("a", { href: "static/camtest.html?k=" + encodeURIComponent(C.key || ""), style: "color:#0a84ff;font-size:14px" }, "Camera test"))];
   }
   function enrich(z) {
     const f = z.fields;

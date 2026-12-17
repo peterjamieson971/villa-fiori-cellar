@@ -222,3 +222,6 @@
 
 ## 0.1.58
 - Handheld: Take photo opens the handheld's own camera app again. Its built-in barcode scanner keeps the camera system busy, so the web page can't open any of its three cameras ("Could not start video source"), while the camera app always works. The kitchen tablet keeps the hands-free camera.
+
+## 0.1.59
+- Handheld camera test (link under Take photo): tries every camera at several picture sizes, one at a time with a pause between, shows a thumbnail of each and whether it came out clean or striped, and sends the results to the add-on log.

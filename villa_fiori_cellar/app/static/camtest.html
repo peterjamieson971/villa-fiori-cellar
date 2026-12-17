@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera test</title>
+<style>
+  body { font: 15px/1.35 system-ui, sans-serif; background: #111; color: #eee; margin: 0; padding: 14px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  button { font-size: 17px; padding: 12px 18px; border-radius: 12px; border: 0; background: #ffb340; color: #1d1208; font-weight: 700; width: 100%; margin: 10px 0; }
+  .r { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #333; }
+  .r img { width: 120px; height: 68px; object-fit: contain; background: #000; flex: none; border-radius: 6px; }
+  .ok { color: #30d158; } .bad { color: #ff6961; } .warn { color: #ffd60a; }
+  small { color: #999; }
+</style>
+</head>
+<body>
+<h1>Camera test</h1>
+<div><small>Tries each camera at several picture sizes, one at a time, and shows what came back. Takes a minute or two. Keep the handheld still, pointing at something with detail (a bottle label).</small></div>
+<button id="go">Start the test</button>
+<div id="out"></div>
+<script>
+const key = new URLSearchParams(location.search).get("k") || localStorage.getItem("cellar_display_key") || "";
+const out = document.getElementById("out");
+const log = [];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function row(html, img) {
+  const d = document.createElement("div"); d.className = "r";
+  if (img) { const i = new Image(); i.src = img; d.append(i); }
+  const t = document.createElement("div"); t.innerHTML = html; d.append(t); out.append(d);
+}
+function send() {
+  return fetch("../api/client-log", { method: "POST", headers: { "Content-Type": "application/json", "X-Display-Key": key },
+    body: JSON.stringify({ what: "camera test", lines: log.splice(0) }) }).catch(() => {});
+}
+function open(video, ms = 7000) {
+  return new Promise((resolve, reject) => {
+    let late = false;
+    const t = setTimeout(() => { late = true; const e = new Error("no answer"); e.name = "Timeout"; reject(e); }, ms);
+    navigator.mediaDevices.getUserMedia({ audio: false, video }).then(s => { clearTimeout(t); if (late) { s.getTracks().forEach(x => x.stop()); return; } resolve(s); },
+      e => { clearTimeout(t); if (!late) reject(e); });
+  });
+}
+// Grab a frame and look for the garbled band: compare the right third of the picture with the left two thirds.
+async function frame(stream) {
+  const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = stream;
+  await v.play().catch(() => {});
+  for (let i = 0; i < 30 && !v.videoWidth; i++) await sleep(100);
+  await sleep(1200);
+  if (!v.videoWidth) return { img: null, w: 0, h: 0, note: "no frames" };
+  const W = 320, H = Math.round(W * v.videoHeight / v.videoWidth);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"); g.drawImage(v, 0, 0, W, H);
+  const px = g.getImageData(0, 0, W, H).data;
+  // "Stripiness": how much each pixel differs from the one above it, left part vs right third.
+  let L = 0, R = 0, nl = 0, nr = 0;
+  for (let y = 1; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, j = ((y - 1) * W + x) * 4;
+    const d = Math.abs(px[i] - px[j]) + Math.abs(px[i + 1] - px[j + 1]) + Math.abs(px[i + 2] - px[j + 2]);
+    if (x > W * 0.68) { R += d; nr++; } else if (x < W * 0.6) { L += d; nl++; }
+  }
+  const ratio = (R / nr) / Math.max(1, L / nl);
+  const w = v.videoWidth, h = v.videoHeight;
+  v.pause(); v.srcObject = null;
+  return { img: c.toDataURL("image/jpeg", 0.6), w, h, ratio };
+}
+document.getElementById("go").onclick = async (ev) => {
+  ev.target.disabled = true; ev.target.textContent = "Testing…";
+  log.push("user agent: " + navigator.userAgent);
+  let cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+  if (!cams.some(c => c.label)) {
+    try { const s = await open(true); s.getTracks().forEach(t => t.stop()); await sleep(1000); } catch (e) { log.push("first open failed: " + e.name + " " + e.message); }
+    cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+  }
+  log.push("cameras: " + cams.map((c, i) => `#${i} ${c.label || "(no name)"} [${c.deviceId.slice(0, 6)}]`).join(" | "));
+  row("<b>" + cams.length + " cameras:</b> " + cams.map((c, i) => `#${i} ${c.label || "(no name)"}`).join(", "));
+  await send();
+  const sizes = [null, [640, 480], [1280, 720], [1280, 960], [1920, 1080], [1600, 1200], [2560, 1440], [3264, 2448]];
+  for (let ci = 0; ci < cams.length; ci++) {
+    // capabilities of this camera, if the browser will say
+    for (const sz of sizes) {
+      const video = { deviceId: { exact: cams[ci].deviceId } };
+      if (sz) { video.width = { ideal: sz[0] }; video.height = { ideal: sz[1] }; }
+      const label = `#${ci} ${sz ? sz.join("x") : "camera's choice"}`;
+      let line;
+      try {
+        const s = await open(video);
+        const tr = s.getVideoTracks()[0];
+        const set = tr.getSettings ? tr.getSettings() : {};
+        if (!sz && tr.getCapabilities) { try { const cap = tr.getCapabilities(); log.push(`#${ci} can do: ${cap.width ? cap.width.max : "?"}x${cap.height ? cap.height.max : "?"} facing ${JSON.stringify(cap.facingMode || set.facingMode || "")}`); } catch (_) {} }
+        const f = await frame(s);
+        s.getTracks().forEach(t => t.stop());
+        const verdict = !f.w ? "no picture" : f.ratio > 2.2 ? "GARBLED (stripes)" : "clean";
+        line = `${label}: opened ${f.w}x${f.h} ${set.facingMode || ""} – ${verdict} (stripe score ${f.ratio ? f.ratio.toFixed(2) : "-"})`;
+        row(`<span class="${verdict === "clean" ? "ok" : "warn"}">${line}</span>`, f.img);
+      } catch (e) {
+        line = `${label}: FAILED ${e.name} ${e.message || ""}`;
+        row(`<span class="bad">${line}</span>`);
+      }
+      log.push(line);
+      await send();
+      await sleep(900);   // let the camera close properly before the next one
+    }
+  }
+  row("<b>Done.</b> The results have been sent; tell Claude the test has finished.");
+  ev.target.textContent = "Finished";
+};
+</script>
+</body>
+</html>
