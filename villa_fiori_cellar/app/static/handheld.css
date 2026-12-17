@@ -181,8 +181,8 @@ body.hh-body { margin: 0; background: #000; overscroll-behavior: none; }
 .hh-sheet { width: 100%; max-height: 88vh; overflow-y: auto; background: #1c1c1e; border-radius: 18px 18px 0 0; padding: 8px 16px 22px; box-sizing: border-box;
   display: flex; flex-direction: column; gap: 12px; animation: hh-up .28s cubic-bezier(.2,.9,.25,1); }
 .hh-sheet > * { flex-shrink: 0; }
-.hh-sheet { position: relative; }
-.hh-sheet-x { position: absolute; top: 10px; right: 12px; width: 30px; height: 30px; border-radius: 50%; border: none;
+.hh-sheet { position: relative; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; }
+.hh-sheet-x { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; min-width: 30px; min-height: 30px; max-height: 30px; flex: none; box-sizing: border-box; border-radius: 50%; border: none;
   background: rgba(118,118,128,.24); color: rgba(235,235,245,.7); font-size: 14px; line-height: 30px; padding: 0; z-index: 2; }
 .hh-sheet h3 { padding-right: 36px; }
 .hh-sheet .grab { width: 36px; height: 5px; border-radius: 3px; background: rgba(235,235,245,.3); margin: 0 auto 4px; }

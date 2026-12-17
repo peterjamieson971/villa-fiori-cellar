@@ -282,3 +282,7 @@
 ## 0.1.76
 - Fixed: with the bar closed, the handheld's buttons stopped working. The new status bar's "Bar closed" label used a style name ("closed") that the main stylesheet uses for a full-screen notice, so it became an invisible layer over the whole screen. Renamed.
 - Tonight's summary after closing the bar has a Done button, and every pop-up sheet on the handheld has a close (✕) in the corner. The status bar updates as soon as the bar is opened or closed.
+
+## 0.1.77
+- Handheld: tonight's summary no longer squashes its cards (the totals' labels and list rows were cut off) and scrolls as a whole; it had its own inner scroll area that shrank everything to fit instead of scrolling.
+- The ✕ on pop-up sheets is a proper circle and only appears on sheets with a title, so it no longer sits on top of questions like "Close the bar?".

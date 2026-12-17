@@ -89,7 +89,7 @@
     const bg = h("div", { class: "hh-sheet-bg", onclick: e => { if (e.target === bg) bg.close(); } });
     bg.close = () => bg.remove();
     bg.append(h("div", { class: "hh-sheet" }, h("div", { class: "grab" }),
-      h("button", { class: "hh-sheet-x", "aria-label": "Close", onclick: () => bg.close() }, "✕"),
+      heading ? h("button", { class: "hh-sheet-x", "aria-label": "Close", onclick: () => bg.close() }, "✕") : null,
       heading ? h("h3", {}, heading) : null, ...kids));
     root.append(bg);
     return bg;
@@ -394,7 +394,9 @@
       h("div", { class: "hh-card" }, bottles.map(([b, what]) => h("div", { class: "hh-row" },
         h("div", { class: "grow" }, h("div", { class: "hh-t" }, b.title), h("div", { class: "hh-s" }, `${b.qty} ${what}`))))));
     if (!t.drinks) box.append(h("div", { class: "hh-note" }, "Nothing poured yet."));
-    if (inSheet) box.style.maxHeight = "70vh", box.style.overflowY = "auto";
+    // Nothing in the summary may shrink: squeezed into the sheet's height, the cards were cut off and there
+    // was nothing left to scroll. The sheet itself scrolls instead.
+    [...box.children].forEach(c => { c.style.flexShrink = "0"; });
     return box;
   }
   function summarise(lines) {
