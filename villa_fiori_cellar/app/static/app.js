@@ -640,7 +640,7 @@ function openCamera(video, ms = 6000) {
    granted, so if they're blank, open the default camera for a moment to unlock them. */
 async function rearCameraId() {
   try {
-    const saved = localStorage.getItem("cellar_rear_cam");
+    const saved = localStorage.getItem("cellar_rear_cam2");
     const list = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
     let cams = await list();
     if (saved && cams.some(c => c.deviceId === saved)) return saved;
@@ -650,9 +650,12 @@ async function rearCameraId() {
       await new Promise(r => setTimeout(r, 600));        // let the camera close before opening another
       cams = await list();
     }
-    const back = cams.find(c => /back|rear|environment|facing back/i.test(c.label))
+    // The main rear camera: Android numbers it lowest ("camera2 0, facing back"); others facing back are
+    // extra lenses or the barcode reader and may never answer.
+    const num = c => parseInt((c.label.match(/camera2 (\d+)/) || [])[1] || "9", 10);
+    const back = cams.filter(c => /back|rear|environment|facing back/i.test(c.label)).sort((a, b) => num(a) - num(b))[0]
       || cams.find(c => c.label && !/front|user|selfie/i.test(c.label));
-    if (back) { try { localStorage.setItem("cellar_rear_cam", back.deviceId); } catch (_) {} }
+    if (back) { try { localStorage.setItem("cellar_rear_cam2", back.deviceId); } catch (_) {} }
     return back ? back.deviceId : null;
   } catch (_) { return null; }
 }
@@ -1882,7 +1885,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.59";
+const APP_VERSION = "0.1.60";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

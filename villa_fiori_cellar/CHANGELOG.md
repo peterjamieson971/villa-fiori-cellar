@@ -225,3 +225,6 @@
 
 ## 0.1.59
 - Handheld camera test (link under Take photo): tries every camera at several picture sizes, one at a time with a pause between, shows a thumbnail of each and whether it came out clean or striped, and sends the results to the add-on log.
+
+## 0.1.60
+- Camera choice: the main rear camera is the lowest-numbered one facing back ("camera2 0"); the handheld's other back-facing camera never answers and left the camera system stuck. Camera test now tries the main rear camera first and stops on a camera that doesn't answer.

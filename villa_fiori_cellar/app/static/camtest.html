@@ -72,6 +72,11 @@ document.getElementById("go").onclick = async (ev) => {
     try { const s = await open(true); s.getTracks().forEach(t => t.stop()); await sleep(1000); } catch (e) { log.push("first open failed: " + e.name + " " + e.message); }
     cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
   }
+  // Main rear camera first ("camera2 0, facing back"), then other rear ones, front last: a camera that
+  // never answers can leave the camera system stuck for the rest of the test.
+  const rank = c => (/back|rear/i.test(c.label) ? 0 : 10) + (parseInt((c.label.match(/camera2 (\d+)/) || [])[1] || "5", 10));
+  cams.sort((a, b) => rank(a) - rank(b));
+  log.push("webview: " + ((navigator.userAgent.match(/Chrome\/([\d.]+)/) || [])[1] || "?"));
   log.push("cameras: " + cams.map((c, i) => `#${i} ${c.label || "(no name)"} [${c.deviceId.slice(0, 6)}]`).join(" | "));
   row("<b>" + cams.length + " cameras:</b> " + cams.map((c, i) => `#${i} ${c.label || "(no name)"}`).join(", "));
   await send();
@@ -96,6 +101,7 @@ document.getElementById("go").onclick = async (ev) => {
       } catch (e) {
         line = `${label}: FAILED ${e.name} ${e.message || ""}`;
         row(`<span class="bad">${line}</span>`);
+        if (e.name === "Timeout") { log.push(line); log.push(`#${ci}: no answer, skipping its other sizes`); await send(); await sleep(1500); break; }
       }
       log.push(line);
       await send();
