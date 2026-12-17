@@ -479,17 +479,23 @@
 
   /* ---------------------------------------------------------------- tracking */
 
+  // Received → Made → Served. "Made" ticks when the bar has made every drink in the order (a bigger order shows
+  // how many are made so far); "Served" ticks when they've been brought over.
   const STEP_TEXT = {
-    new: ["Sent to the bar", "Your order is in. The bar will start on it shortly."],
+    new: ["Received", "Your order is in. The bar will start on it shortly."],
     making: ["Being made", "Your drinks are being made right now."],
-    ready: ["Ready", "All done. It's on its way over to you."],
-    done: ["Enjoy!", "Your drinks have been brought over. Cheers!"],
+    ready: ["Made", "All made. It's on its way over to you."],
+    done: ["Served", "Enjoy! Cheers from The Stagger Inn."],
     cancelled: ["Not this time", "Sorry, the bar couldn't make this one. Have a word at the bar."],
   };
-  function steps(status) {
-    const at = { new: 0, making: 1, ready: 2, done: 2 }[status];
-    const el = h("div", { class: "sg-steps" + (at === 2 ? " ready" : "") });
-    ["Received", "Being made", "Ready"].forEach((l, i) => el.append(h("div", { class: "sg-stp" + (i < at ? " done" : i === at ? " on" : "") },
+  function steps(o) {
+    const status = typeof o === "string" ? o : o.status;
+    const at = { new: 1, making: 1, ready: 2, done: 3 }[status] ?? 1;
+    const lines = (o && o.lines) || [];
+    const made = lines.filter(l => l.made).length;
+    const madeLabel = status === "making" && lines.length > 1 ? `Made ${made}/${lines.length}` : "Made";
+    const el = h("div", { class: "sg-steps" + (at === 3 ? " ready" : "") });
+    ["Received", madeLabel, "Served"].forEach((l, i) => el.append(h("div", { class: "sg-stp" + (i < at ? " done" : i === at ? " on" : "") },
       html(h("span", { class: "c" }), I.check), l)));
     return el;
   }
@@ -498,7 +504,7 @@
     return h("div", { class: "sg-track g-sheet" },
       h("div", { class: "sg-label", style: "margin:0" }, o.guest ? `${o.guest}'s order` : "Your order"),
       h("div", { class: "big" }, big), h("div", { class: "p" }, p),
-      o.status === "cancelled" ? null : steps(o.status),
+      o.status === "cancelled" ? null : steps(o),
       h("div", { class: "sg-list g-card", style: "margin-top:4px" }, o.lines.map(l => h("div", { class: "sg-li" },
         h("span", { class: "grow" }, `${l.qty} × ${l.name}`), l.serve ? h("span", { class: "v" }, l.kind === "tap" && l.serve === "glass" ? "Frozen" : cap(l.serve.split(" · ")[0])) : null))));
   }
@@ -556,7 +562,7 @@
     const ml = document.getElementById("sg-mine");
     if (ml) drawMineList(ml);
     clearTimeout(state.poll);
-    if (state.mine.some(o => ["new", "making"].includes(o.status))) state.poll = setTimeout(refreshMine, 6000);
+    if (state.mine.some(o => ["new", "making", "ready"].includes(o.status))) state.poll = setTimeout(refreshMine, 6000);
   }
   function drawMineList(box) {
     box.innerHTML = "";

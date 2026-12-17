@@ -125,7 +125,7 @@
   }
 
   function orderCard(o, list) {
-    const statusPill = { new: ["New", "pill red"], making: ["Making", "pill white"], ready: ["Ready", "pill sparkling"] }[o.status] || [o.status, "pill"];
+    const statusPill = { new: ["New", "pill red"], making: ["Making", "pill white"], ready: ["Made", "pill sparkling"] }[o.status] || [o.status, "pill"];
     const lines = o.lines.map(l => {
       const recipe = l.recipe;
       const showing = openRecipe.has(l.id);

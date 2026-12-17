@@ -407,7 +407,7 @@
 
   function statusPill(s) {
     return { new: h("span", { class: "hh-pill orange" }, "New"), making: h("span", { class: "hh-pill blue" }, "Making"),
-      ready: h("span", { class: "hh-pill green" }, "Ready") }[s] || h("span", { class: "hh-pill grey" }, s);
+      ready: h("span", { class: "hh-pill green" }, "Made") }[s] || h("span", { class: "hh-pill grey" }, s);
   }
   function ago(t) { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; }
 

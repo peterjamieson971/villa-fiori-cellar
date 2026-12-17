@@ -289,3 +289,8 @@
 
 ## 0.1.78
 - Handheld: the "Bar open" pill on the Orders screens is gone (the status bar shows it), and the status bar's bar state is red when the bar is closed.
+
+## 0.1.79
+- Guests' order progress is now Received → Made → Served. "Made" ticks when every drink in the order is made (a bigger order shows "Made 1/2" on the way), "Served" ticks when you tap Served. Before, the steps were Received → Being made → Ready, so tapping Made on a one-drink order jumped two steps, and nothing changed when it was served.
+- The guest's screen keeps checking until the order is served, so the last tick appears.
+- The handheld and kitchen screen call a fully made order "Made" instead of "Ready".
