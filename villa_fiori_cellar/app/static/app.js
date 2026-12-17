@@ -300,6 +300,23 @@ function scanCatcher() {
   window.addEventListener("focus", soon);
   setInterval(grab, 1500);        // pages redrawn under us can drop focus without an event
   grab();
+  // For two minutes after the app opens, log what arrives from the scanner (keys, text, focus) so a scan
+  // that goes nowhere can be traced.
+  const seen = [];
+  const t0 = Date.now();
+  const note = (what, e) => {
+    if (Date.now() - t0 > 120000) return;
+    const el = document.activeElement;
+    seen.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${what} key=${e.key || ""} code=${e.keyCode || ""} data=${JSON.stringify(e.data || "")} into=${el ? (el.id || el.tagName) : "none"} box="${box.value}"`);
+  };
+  ["keydown", "keyup", "beforeinput", "input", "compositionend", "paste"].forEach(t => document.addEventListener(t, e => note(t, e), true));
+  document.addEventListener("focusin", e => note("focus→" + (e.target.id || e.target.tagName), e), true);
+  const flush = () => {
+    if (!seen.length) return;
+    api("api/client-log", { method: "POST", body: { what: "scanner", lines: seen.splice(0) } }).catch(() => {});
+  };
+  const fl = setInterval(() => { flush(); if (Date.now() - t0 > 125000) clearInterval(fl); }, 3000);
+  seen.push("start: focused " + (document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : "none") + ", hasFocus " + document.hasFocus());
 }
 
 /* ------------------------------------------------------------------ admin login */
@@ -1963,7 +1980,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.64";
+const APP_VERSION = "0.1.65";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
