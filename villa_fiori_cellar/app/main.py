@@ -585,7 +585,7 @@ async def display_action(display_id: int, body: ActionIn):
                               {"entity_id": screen})
         return {"ok": True}
     if body.action == "brightness" and body.value is not None:
-        ent = await ha.fully_entity(d["fully_device"], "brightness", "number")
+        ent = await ha.fully_entity(d["fully_device"], "screen_brightness", "number")
         if not ent:
             raise HTTPException(400, "Brightness control not found for this tablet")
         await ha.call_service("number", "set_value",

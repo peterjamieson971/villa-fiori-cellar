@@ -96,8 +96,10 @@ async def fully_entity(device_id: str, suffix: str, domain: str) -> str | None:
     """Find an entity of a Fully Kiosk device, e.g. the screen switch or battery sensor."""
     if MOCK:
         return f"{domain}.mock_{suffix}"
+    # The entity id has to END with the suffix: "screen" must not pick switch.x_screensaver, nor "battery"
+    # sensor.x_battery_temperature (that sent the order wake-up to the screensaver instead of the screen).
     tpl = (
-        "{{ device_entities('%s') | select('match', '%s\\.') | select('search', '%s') | first | default('') }}"
+        "{{ device_entities('%s') | select('match', '%s\\..*_%s$') | first | default('') }}"
         % (device_id, domain, suffix)
     )
     try:
