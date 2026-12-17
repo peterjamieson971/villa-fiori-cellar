@@ -622,25 +622,44 @@ async function liveScan(title = "Point the camera at a barcode") {
    While it waits it also looks for the bottle's barcode, so a bottle added without scanning still gets one.
    mount: an element to show the camera in (the handheld's frame); without it, a full-screen viewfinder.
    Resolves { blob, barcode }, null if cancelled, or undefined if the live camera isn't allowed here. */
-/* The rear camera's id. Camera names are only shown once camera access has been granted, so if they're
-   blank, open the default camera for a moment to unlock them. */
+/* Open a camera, but give up after a few seconds: some handheld cameras never answer at all, which left
+   the Take photo button doing nothing. */
+function openCamera(video, ms = 6000) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => { done = true; const e = new Error("the camera didn't answer"); e.name = "Timeout"; reject(e); }, ms);
+    navigator.mediaDevices.getUserMedia({ audio: false, video }).then(st => {
+      clearTimeout(timer);
+      if (done) { st.getTracks().forEach(t => t.stop()); return; }   // answered too late: let it go
+      resolve(st);
+    }, e => { clearTimeout(timer); if (!done) reject(e); });
+  });
+}
+
+/* The rear camera's id, remembered once found. Camera names are only shown once camera access has been
+   granted, so if they're blank, open the default camera for a moment to unlock them. */
 async function rearCameraId() {
   try {
+    const saved = localStorage.getItem("cellar_rear_cam");
     const list = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
     let cams = await list();
+    if (saved && cams.some(c => c.deviceId === saved)) return saved;
     if (cams.length < 2) return null;
     if (!cams.some(c => c.label)) {
-      try { const t = await navigator.mediaDevices.getUserMedia({ video: true }); t.getTracks().forEach(x => x.stop()); } catch (_) { return null; }
+      try { const t = await openCamera(true, 4000); t.getTracks().forEach(x => x.stop()); } catch (_) { return null; }
+      await new Promise(r => setTimeout(r, 600));        // let the camera close before opening another
       cams = await list();
     }
     const back = cams.find(c => /back|rear|environment|facing back/i.test(c.label))
       || cams.find(c => c.label && !/front|user|selfie/i.test(c.label));
+    if (back) { try { localStorage.setItem("cellar_rear_cam", back.deviceId); } catch (_) {} }
     return back ? back.deviceId : null;
   } catch (_) { return null; }
 }
 
 async function liveLabel({ mount = null, title = "Hold the front label inside the frame" } = {}) {
   if (!liveCameraOK()) return undefined;
+  toast("Starting the camera…");
   // Pick the rear camera by name where the browser will tell us (Android calls it "camera2 0, facing back"),
   // then try a standard size, then let that camera choose. Some handheld cameras send garbled frames at sizes
   // they don't really do, refuse others, and won't open at all when asked for "the camera facing the room".
@@ -655,7 +674,7 @@ async function liveLabel({ mount = null, title = "Hold the front label inside th
   let stream, lastErr;
   for (const video of tries) {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+      stream = await openCamera(video);
       break;
     } catch (e) {
       lastErr = e;
@@ -1851,7 +1870,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.55";
+const APP_VERSION = "0.1.56";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

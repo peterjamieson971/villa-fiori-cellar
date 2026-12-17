@@ -213,3 +213,6 @@
 
 ## 0.1.55
 - Label camera picks the rear camera by name ("facing back") rather than by asking for the camera facing the room, which this handheld wouldn't open, so the last fallback was giving the front camera.
+
+## 0.1.56
+- Label camera: "Starting the camera…" straight away, a time limit on each attempt to open the camera (some never answered, so Take photo seemed to do nothing), a pause after the brief camera check, and the rear camera remembered once found.
