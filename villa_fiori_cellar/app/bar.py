@@ -667,10 +667,16 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 # locked a moment ago can still read as on. Turning on a screen that's on does nothing.
                 await ha.call_service("switch", "turn_on", {"entity_id": ent})
                 woke = True
+                # Waking a locked handheld also starts Fully's screensaver (a blank, lit screen over the
+                # Cellar), so stop it straight after.
+                saver = await ha.fully_entity(d["fully_device"], "screensaver", "switch")
+                if saver:
+                    await asyncio.sleep(1.5)
+                    await ha.call_service("switch", "turn_off", {"entity_id": saver})
             except Exception as e:  # noqa: BLE001
                 log.info("Couldn't wake %s for a new order: %s", d.get("name"), e)
         if woke:
-            await asyncio.sleep(2.5)            # the page needs a moment to come back to life
+            await asyncio.sleep(1.5)            # the page needs a moment to come back to life
             push_service({"type": "orders"})
 
     def _push_order(o_id: int, new: bool = False) -> None:

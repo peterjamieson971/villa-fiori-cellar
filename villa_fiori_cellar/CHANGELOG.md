@@ -262,3 +262,6 @@
 
 ## 0.1.70
 - A new order always sends "screen on" to the handheld, instead of only when Home Assistant last saw its screen off: Home Assistant only checks every 30 seconds or so, so a screen locked just before the order was missed.
+
+## 0.1.71
+- Waking the handheld for a new order also stops Fully's screensaver, which started as the screen came on and covered the Cellar with a blank, lit screen.
