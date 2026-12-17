@@ -228,3 +228,6 @@
 
 ## 0.1.60
 - Camera choice: the main rear camera is the lowest-numbered one facing back ("camera2 0"); the handheld's other back-facing camera never answers and left the camera system stuck. Camera test now tries the main rear camera first and stops on a camera that doesn't answer.
+
+## 0.1.61
+- Handheld hands-free label camera back on, using what its camera test found: the main rear camera ("camera2 0") at 1920 x 1080 (clean; only 2560 x 1440 is striped), never the second back camera, which jams the camera system.

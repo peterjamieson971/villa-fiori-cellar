@@ -734,10 +734,9 @@
     };
     cam.addEventListener("change", () => read(cam.files[0]));
     // Live camera in the frame: hold the bottle up and it takes the picture itself. The camera app otherwise.
-    // The handheld uses its own camera app: its barcode scanner keeps the camera system busy, so a web page
-    // can't open a camera on it ("Could not start video source"), while the camera app always works.
+    // Live camera in the frame: hold the bottle up and it takes the picture itself. The camera app otherwise.
     const takeLive = async () => {
-      const got = undefined;
+      const got = Cel.liveLabel ? await Cel.liveLabel({ mount: frame, title: "Hold the label in the frame" }) : undefined;
       if (got === undefined) { cam.value = ""; cam.click(); return; }
       if (!got) return;
       if (got.barcode && !z.barcode) { z.barcode = got.barcode; z.fields.barcode = got.barcode; }

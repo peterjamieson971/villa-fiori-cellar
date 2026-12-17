@@ -674,12 +674,12 @@ async function liveLabel({ mount = null, title = "Hold the front label inside th
   // they don't really do, refuse others, and won't open at all when asked for "the camera facing the room".
   const rearId = await rearCameraId();
   const pick = rearId ? { deviceId: { exact: rearId } } : { facingMode: { ideal: "environment" } };
-  const tries = [
-    { ...pick, ...(mount ? { width: { ideal: 1280 }, height: { ideal: 720 } } : { width: { ideal: 1920 }, height: { ideal: 1080 } }) },
-    { ...pick },
-    rearId ? { facingMode: { ideal: "environment" } } : null,
-    true,
-  ].filter(Boolean);
+  // Sizes the handheld's main rear camera gives a clean picture at (its camera test: everything except
+  // 2560 x 1440, which comes out striped). With a named rear camera, never fall back to "any camera": the
+  // handheld's second back-facing camera never answers and jams the camera system.
+  const tries = rearId
+    ? [{ ...pick, width: { ideal: 1920 }, height: { ideal: 1080 } }, { ...pick, width: { ideal: 1280 }, height: { ideal: 960 } }]
+    : [{ ...pick, width: { ideal: 1920 }, height: { ideal: 1080 } }, { ...pick }, true];
   let stream, lastErr;
   diag.push("rear camera id: " + (rearId ? rearId.slice(0, 6) : "none"));
   for (const video of tries) {
@@ -1885,7 +1885,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.60";
+const APP_VERSION = "0.1.61";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
