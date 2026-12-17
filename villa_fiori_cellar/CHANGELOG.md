@@ -303,3 +303,6 @@
 
 ## 0.1.82
 - Handheld "find me" mode: opened with ?find (Home Assistant's "Find the handheld"), the page flashes red and blue with "Here I am! Tap anywhere to stop the alarm", plays the alarm on a loop and vibrates, and stops on a tap (or after two minutes). Before, the alarm was played by Fully outside the page and its message stayed on screen.
+
+## 0.1.83
+- Handheld "Photograph the label" step: just the frame and Take photo. Gone: "Choose a photo" (nothing is kept on the handheld to choose from), "Type it in" (a label that can't be read still goes straight to filling in by hand), and the Camera test link.

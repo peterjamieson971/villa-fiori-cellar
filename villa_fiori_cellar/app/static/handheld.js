@@ -829,11 +829,7 @@
     return [h("h1", { style: "font-size:28px" }, "Photograph the label"),
       h("div", { class: "hh-sub" }, "Claude reads it and fills in the details."),
       frame,
-      h("div", { class: "hh-grid2" },
-        h("button", { class: "hh-btn", onclick: () => pick.click() }, "Choose a photo"),
-        h("button", { class: "hh-btn", onclick: () => { z.step = 3; show("add"); } }, "Type it in")),
-      h("div", { class: "hh-cta" }, takeBtn = h("button", { class: "hh-btn primary big wide", onclick: () => takeLive() }, "Take photo")), cam, pick,
-      h("div", { style: "text-align:center;margin-top:10px" }, h("a", { href: "static/camtest.html?k=" + encodeURIComponent(C.key || ""), style: "color:#0a84ff;font-size:14px" }, "Camera test"))];
+      h("div", { class: "hh-cta" }, takeBtn = h("button", { class: "hh-btn primary big wide", onclick: () => takeLive() }, "Take photo")), cam, pick];
   }
   function enrich(z) {
     const f = z.fields;
