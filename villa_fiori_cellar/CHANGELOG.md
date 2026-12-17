@@ -231,3 +231,7 @@
 
 ## 0.1.61
 - Handheld hands-free label camera back on, using what its camera test found: the main rear camera ("camera2 0") at 1920 x 1080 (clean; only 2560 x 1440 is striped), never the second back camera, which jams the camera system.
+
+## 0.1.62
+- Live camera no longer sits on "Starting the camera…" for ever when the handheld's camera system is jammed: asking for the camera list gives up after 3 seconds, reports what happened and goes to the camera app.
+- Camera test leaves out the handheld's second back camera, which jams the main one until a restart.

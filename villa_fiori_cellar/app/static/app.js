@@ -638,10 +638,16 @@ function openCamera(video, ms = 6000) {
 
 /* The rear camera's id, remembered once found. Camera names are only shown once camera access has been
    granted, so if they're blank, open the default camera for a moment to unlock them. */
+/* Give up on a camera step that never finishes: when the handheld's camera system is jammed, even asking
+   for the list of cameras never comes back, which left "Starting the camera…" up for ever. */
+function inTime(p, ms, what) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => { const e = new Error(what + " didn't answer"); e.name = "Timeout"; rej(e); }, ms))]);
+}
+
 async function rearCameraId() {
   try {
     const saved = localStorage.getItem("cellar_rear_cam2");
-    const list = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    const list = async () => (await inTime(navigator.mediaDevices.enumerateDevices(), 3000, "camera list")).filter(d => d.kind === "videoinput");
     let cams = await list();
     if (saved && cams.some(c => c.deviceId === saved)) return saved;
     if (cams.length < 2) return null;
@@ -666,9 +672,15 @@ async function liveLabel({ mount = null, title = "Hold the front label inside th
   const diag = [];
   const report = () => api("api/client-log", { method: "POST", body: { what: "label camera", lines: diag } }).catch(() => {});
   try {
-    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    const cams = (await inTime(navigator.mediaDevices.enumerateDevices(), 3000, "camera list")).filter(d => d.kind === "videoinput");
     diag.push("cameras: " + cams.map(c => `${c.label || "(no name)"} [${c.deviceId.slice(0, 6)}]`).join(" | "));
-  } catch (e) { diag.push("enumerate failed: " + e.name); }
+  } catch (e) {
+    // The camera system isn't answering at all: say so and go to the camera app instead of waiting for ever.
+    diag.push("camera list failed: " + e.name + " " + (e.message || ""));
+    report();
+    toast("The camera isn't answering (restarting the handheld clears this), so take a photo instead.", true);
+    return undefined;
+  }
   // Pick the rear camera by name where the browser will tell us (Android calls it "camera2 0, facing back"),
   // then try a standard size, then let that camera choose. Some handheld cameras send garbled frames at sizes
   // they don't really do, refuse others, and won't open at all when asked for "the camera facing the room".
@@ -1885,7 +1897,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.61";
+const APP_VERSION = "0.1.62";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

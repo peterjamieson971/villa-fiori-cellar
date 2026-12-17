@@ -76,6 +76,8 @@ document.getElementById("go").onclick = async (ev) => {
   // never answers can leave the camera system stuck for the rest of the test.
   const rank = c => (/back|rear/i.test(c.label) ? 0 : 10) + (parseInt((c.label.match(/camera2 (\d+)/) || [])[1] || "5", 10));
   cams.sort((a, b) => rank(a) - rank(b));
+  // Leave out the handheld's second back camera ("camera2 2"): it never answers and jams the main one until a restart.
+  for (let i = cams.length - 1; i >= 0; i--) if (/camera2 [2-9], facing back/i.test(cams[i].label)) { log.push(`left out ${cams[i].label} (jams the camera system)`); cams.splice(i, 1); }
   log.push("webview: " + ((navigator.userAgent.match(/Chrome\/([\d.]+)/) || [])[1] || "?"));
   log.push("cameras: " + cams.map((c, i) => `#${i} ${c.label || "(no name)"} [${c.deviceId.slice(0, 6)}]`).join(" | "));
   row("<b>" + cams.length + " cameras:</b> " + cams.map((c, i) => `#${i} ${c.label || "(no name)"}`).join(", "));
