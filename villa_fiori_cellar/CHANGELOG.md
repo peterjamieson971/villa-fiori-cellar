@@ -247,3 +247,7 @@
 
 ## 0.1.66
 - Grander "new order" sound on the kitchen screen and the handheld: a rising C–E–G fanfare landing on a ringing bell chord with a light echo, about two seconds.
+
+## 0.1.67
+- One live camera at a time: Take photo is greyed out ("Camera on…") while the camera is open, and an extra tap is ignored. A second tap used to open the camera again over the first and leave a black frame.
+- Anything left open is closed before the camera starts, and if the camera opens but sends no picture within 4.5 seconds it's reopened once, then falls back to the camera app.

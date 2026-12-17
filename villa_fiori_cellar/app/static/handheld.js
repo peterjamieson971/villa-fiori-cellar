@@ -735,9 +735,13 @@
     };
     cam.addEventListener("change", () => read(cam.files[0]));
     // Live camera in the frame: hold the bottle up and it takes the picture itself. The camera app otherwise.
-    // Live camera in the frame: hold the bottle up and it takes the picture itself. The camera app otherwise.
+    let takeBtn;
     const takeLive = async () => {
-      const got = Cel.liveLabel ? await Cel.liveLabel({ mount: frame, title: "Hold the label in the frame" }) : undefined;
+      if (takeBtn.disabled) return;
+      takeBtn.disabled = true; takeBtn.textContent = "Camera on…";
+      let got;
+      try { got = Cel.liveLabel ? await Cel.liveLabel({ mount: frame, title: "Hold the label in the frame" }) : undefined; }
+      finally { takeBtn.disabled = false; takeBtn.textContent = "Take photo"; }
       if (got === undefined) { cam.value = ""; cam.click(); return; }
       if (!got) return;
       if (got.barcode && !z.barcode) { z.barcode = got.barcode; z.fields.barcode = got.barcode; }
@@ -750,7 +754,7 @@
       h("div", { class: "hh-grid2" },
         h("button", { class: "hh-btn", onclick: () => pick.click() }, "Choose a photo"),
         h("button", { class: "hh-btn", onclick: () => { z.step = 3; show("add"); } }, "Type it in")),
-      h("div", { class: "hh-cta" }, h("button", { class: "hh-btn primary big wide", onclick: () => takeLive() }, "Take photo")), cam, pick,
+      h("div", { class: "hh-cta" }, takeBtn = h("button", { class: "hh-btn primary big wide", onclick: () => takeLive() }, "Take photo")), cam, pick,
       h("div", { style: "text-align:center;margin-top:10px" }, h("a", { href: "static/camtest.html?k=" + encodeURIComponent(C.key || ""), style: "color:#0a84ff;font-size:14px" }, "Camera test"))];
   }
   function enrich(z) {

@@ -725,6 +725,13 @@ async function liveScan(title = "Point the camera at a barcode") {
       timer = setTimeout(tick, detector ? 120 : 220);
     };
     video.addEventListener("loadeddata", tick, { once: true });
+    // The camera said it opened but no picture has come: close it and say so (liveLabel reopens it once).
+    setTimeout(() => {
+      if (settled || video.videoWidth) return;
+      diag.push(`no picture after 4.5 s (readyState ${video.readyState}, track ${track.readyState}${track.muted ? ", muted" : ""})`);
+      report();
+      finish("no picture");
+    }, 4500);
   });
 }
 
@@ -777,9 +784,33 @@ async function rearCameraId() {
   } catch (_) { return null; }
 }
 
-async function liveLabel({ mount = null, title = "Hold the front label inside the frame" } = {}) {
+/* One live camera at a time. A second tap on Take photo while the camera was starting opened the camera a
+   second time over the first, which left a black frame from then on. Extra taps are now ignored, anything
+   left open is closed first, and if no picture arrives the camera is reopened once before giving up. */
+let liveBusy = false;
+async function liveLabel(opts = {}) {
+  if (liveBusy) return null;                       // already open or opening: ignore the extra tap
+  liveBusy = true;
+  try {
+    let got = await liveLabelOnce(opts);
+    if (got === "no picture") {
+      closeAllCameras();
+      await new Promise(r => setTimeout(r, 700));
+      got = await liveLabelOnce(opts, true);
+    }
+    if (got === "no picture") {
+      toast("The camera opened but sent no picture, so take a photo instead.", true);
+      return undefined;
+    }
+    return got;
+  } finally { liveBusy = false; }
+}
+
+async function liveLabelOnce({ mount = null, title = "Hold the front label inside the frame" } = {}, retry = false) {
   if (!liveCameraOK()) return undefined;
-  toast("Starting the camera…");
+  closeAllCameras();                                // nothing left over from an earlier go
+  if (mount) mount.querySelectorAll(".live-inline").forEach(e => e.remove());
+  toast(retry ? "Trying the camera again…" : "Starting the camera…");
   const diag = [];
   const report = () => api("api/client-log", { method: "POST", body: { what: "label camera", lines: diag } }).catch(() => {});
   try {
@@ -828,6 +859,7 @@ async function liveLabel({ mount = null, title = "Hold the front label inside th
   }
   const video = h("video", { playsinline: true, muted: true, autoplay: true, class: "live-video" });
   video.srcObject = stream;
+  video.play().catch(() => {});
   const track = stream.getVideoTracks()[0];
   try { await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (_) { /* not supported */ }
   const status = h("div", { class: "live-status" }, title);
@@ -2008,7 +2040,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.66";
+const APP_VERSION = "0.1.67";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
