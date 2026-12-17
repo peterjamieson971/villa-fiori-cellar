@@ -870,13 +870,21 @@ async function liveLabelOnce({ mount = null, title = "Hold the front label insid
   const torch = caps.torch ? h("button", { class: "small", onclick: async () => {
     torchOn = !torchOn; try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (_) {} torch.textContent = torchOn ? "Light off" : "Light on";
   } }, "Light on") : null;
-  let done = false, timer = null, barcode = "";
+  let done = false, timer = null, barcode = "", auto = false;
+  const stats = [], miss = { move: 0, focus: 0, dark: 0 };   // what auto-capture saw, logged at the end
   return new Promise(resolve => {
     const stop = () => { done = true; clearTimeout(timer); stream.getTracks().forEach(t => t.stop()); };
     let settled = false;
     const finish = res => {
       if (settled) return;
       settled = true; stop();
+      if (stats.length) {
+        const q = (k, p) => { const v = stats.map(r => r[k]).sort((a, b) => a - b); return v[Math.min(v.length - 1, Math.floor(p * v.length))].toFixed(1); };
+        diag.push(`auto-capture: ${res && res.auto ? "took it itself" : res ? "picture taken by hand" : "cancelled"} after ${stats.length} frames; ` +
+          `movement median ${q(0, .5)} / best 10% ${q(0, .1)}; sharpness median ${q(1, .5)} (best ${q(2, .9)}); brightness ${q(3, .5)}; ` +
+          `held back by movement ${miss.move}, focus ${miss.focus}, dark ${miss.dark}`);
+        report();
+      }
       if (ov) ov.remove();
       if (mount) { mount.classList.remove("live-on", "hit"); inline.remove(); }
       resolve(res);
@@ -898,7 +906,7 @@ async function liveLabelOnce({ mount = null, title = "Hold the front label insid
           catch (_) { barcode = ""; }
           if (barcode && !/^\d{8,14}$/.test(barcode)) barcode = "";     // only a product barcode (EAN/UPC)
         }
-        setTimeout(() => finish({ blob, barcode }), 150);
+        setTimeout(() => finish({ blob, barcode, auto }), 150);
       }, "image/jpeg", 0.9);
     };
     const shutter = h("button", { class: "primary live-shutter", onclick: snap, "aria-label": "Take the picture" });
@@ -924,7 +932,7 @@ async function liveLabelOnce({ mount = null, title = "Hold the front label insid
     const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
     let prev = null, steady = 0, best = 0, n = 0;
     const t0 = Date.now();
-    const NEED = 6;                  // frames in a row, about 0.8 s
+    const NEED = 5;                  // steady frames, about 0.65 s
     const tick = async () => {
       if (done) return;
       if (video.readyState >= 2 && video.videoWidth) {
@@ -947,14 +955,18 @@ async function liveLabelOnce({ mount = null, title = "Hold the front label insid
         sharp /= area; move /= area; mean /= area;
         best = Math.max(best * 0.995, sharp);
         prev = g;
-        const still = move < 4.5, focused = sharp > 9 && sharp >= best * 0.82, lit = mean > 35;
-        steady = (still && focused && lit && Date.now() - t0 > 1200) ? steady + 1 : 0;
+        // Handheld-friendly: a hand is never perfectly still and the lens keeps nudging its focus, so the old
+        // limits (movement under 4.5, sharpness within 18% of the best) were almost never met on the handheld.
+        const still = move < 7.5, focused = sharp > 7 && sharp >= best * 0.7, lit = mean > 30;
+        steady = (still && focused && lit && Date.now() - t0 > 1000) ? steady + 1 : (still && focused && lit ? steady : Math.max(0, steady - 2));
+        stats.push([move, sharp, best, mean]);
+        if (!still) miss.move++; else if (!focused) miss.focus++; else if (!lit) miss.dark++;
         ring.style.setProperty("--p", Math.min(1, steady / NEED));
         if (!lit) status.textContent = torch ? "Too dark: turn the light on" : "Too dark: find more light";
         else if (!still) status.textContent = title;
         else if (!focused) status.textContent = "Hold still while it focuses…";
         else status.textContent = steady ? "Hold it there…" : title;
-        if (steady >= NEED) { snap(); return; }
+        if (steady >= NEED) { auto = true; snap(); return; }
         if (detector && !barcode && n % 3 === 0) {
           try { const f = await detector.detect(video); if (f.length) { barcode = f[0].rawValue.trim(); beep(); toast("Barcode " + barcode + " read too"); } } catch (_) { /* keep going */ }
         }
@@ -2040,7 +2052,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.67";
+const APP_VERSION = "0.1.68";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

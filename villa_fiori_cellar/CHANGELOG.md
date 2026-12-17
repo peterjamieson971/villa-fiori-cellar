@@ -251,3 +251,7 @@
 ## 0.1.67
 - One live camera at a time: Take photo is greyed out ("Camera on…") while the camera is open, and an extra tap is ignored. A second tap used to open the camera again over the first and leave a black frame.
 - Anything left open is closed before the camera starts, and if the camera opens but sends no picture within 4.5 seconds it's reopened once, then falls back to the camera app.
+
+## 0.1.68
+- Auto-capture tuned for a hand-held device: allows a little more hand movement (7.5, was 4.5) and focus drift (70% of the sharpest seen, was 82%), needs a shorter steady spell (about 0.65 s), and a brief wobble no longer starts the count again from zero.
+- Each go logs what auto-capture saw (movement, sharpness, brightness and what held it back), to tune it further from real use.
