@@ -530,6 +530,19 @@ check(r.json()["finished"] and ob["bottle_id"] in [b["bottle_id"] for b in c.get
 check(ob["bottle_id"] not in [b["bottle_id"] for b in c.get("api/levels/open", headers=D2).json()["bottles"]], "no longer open")
 check(c.post(f"api/bottles/{ob['bottle_id']}/level", headers=D2, json={"level_ml": 0}).status_code == 404, "can't finish it twice")
 
+# --- new-order sound
+check(c.get("api/order-sound").status_code == 404, "no own order sound to start with")
+wav = open("/home/claude/order-fanfare.wav", "rb").read()
+check(c.post("api/order-sound", files={"sound": ("ding.wav", wav, "audio/wav")}).status_code in (401, 403), "uploading a sound needs admin")
+check(c.post("api/order-sound", headers=A, files={"sound": ("notes.txt", b"hello", "text/plain")}).status_code == 400, "a non-sound file is refused")
+r = c.post("api/order-sound", headers=A, files={"sound": ("ding.wav", wav, "audio/wav")})
+check(r.status_code == 200 and r.json()["order_sound"]["name"] == "ding.wav", "own order sound saved")
+g = c.get("api/order-sound")
+check(g.status_code == 200 and g.content == wav and g.headers["content-type"].startswith("audio/wav"), "own order sound served")
+check(c.get("api/settings", headers=A).json()["order_sound"] is not None, "settings show the own sound")
+r = c.delete("api/order-sound", headers=A)
+check(r.status_code == 200 and r.json()["order_sound"] is None and c.get("api/order-sound").status_code == 404, "back to the built-in chime")
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)
 
