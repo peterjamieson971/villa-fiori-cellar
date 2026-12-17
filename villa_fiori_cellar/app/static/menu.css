@@ -221,21 +221,21 @@ html:has(.sg) { background: #120c08; color-scheme: dark; }
 .sg-track .big { font-family: var(--serif); font-size: 32px; font-weight: 700; line-height: 1.1; }
 .sg-track .p { font-size: 16px; color: var(--sub); line-height: 1.4; margin-top: -6px; }
 .sg-steps { display: flex; align-items: flex-start; margin-top: 4px; }
-.sg-stp { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; position: relative; font-size: 14px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
-.sg-stp::before { content: ""; position: absolute; top: 15px; right: 50%; width: 100%; height: 3px; background: rgba(255, 255, 255, 0.2); }
+/* Each step: done = solid green with a tick; next = an empty ring that pulses gently; later = a faint ring.
+   The line between two steps is green only once both ends are done. The circles sit above the lines, so a
+   line never cuts through a tick. */
+.sg-stp { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; position: relative; font-size: 14px; font-weight: 500; color: rgba(255, 255, 255, 0.5); }
+.sg-stp::before { content: ""; position: absolute; z-index: 0; top: 15px; right: 50%; width: 100%; height: 3px; background: rgba(255, 255, 255, 0.16); }
 .sg-stp:first-child::before { display: none; }
-.sg-stp .c { position: relative; width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); display: flex; align-items: center; justify-content: center; }
+.sg-stp .c { position: relative; z-index: 1; width: 32px; height: 32px; box-sizing: border-box; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, 0.25); background: #2b211b; display: flex; align-items: center; justify-content: center; color: #fff; }
 .sg-stp .c svg { width: 16px; height: 16px; opacity: 0; }
-.sg-stp.done, .sg-stp.on { color: #fff; }
-.sg-stp.on { font-weight: 700; }
-.sg-stp.done::before, .sg-stp.on::before { background: var(--amber); }
-.sg-stp.done .c, .sg-stp.on .c { background: var(--amber); }
+.sg-stp.done { color: #fff; }
+.sg-stp.done::before { background: var(--green); }
+.sg-stp.done .c { background: var(--green); border-color: var(--green); }
 .sg-stp.done .c svg { opacity: 1; }
-.sg-stp.on .c { animation: sg-pulse 1.6s ease-out infinite; }
-.sg-steps.ready .sg-stp::before, .sg-steps.ready .sg-stp .c { background: var(--green) !important; }
-.sg-steps.ready .sg-stp .c svg { opacity: 1; }
-.sg-steps.ready .sg-stp .c { animation: none; }
-@keyframes sg-pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 179, 64, 0.6); } 100% { box-shadow: 0 0 0 14px rgba(255, 179, 64, 0); } }
+.sg-stp.on { color: #fff; font-weight: 700; }
+.sg-stp.on .c { border-color: var(--green); background: #2b211b; animation: sg-pulse 1.8s ease-out infinite; }
+@keyframes sg-pulse { 0% { box-shadow: 0 0 0 0 rgba(48, 209, 88, 0.45); } 100% { box-shadow: 0 0 0 12px rgba(48, 209, 88, 0); } }
 @media (prefers-reduced-motion: reduce) { .sg *, .sg-sheet-bg * { animation: none !important; transition: none !important; } }
 
 /* closed and welcome */

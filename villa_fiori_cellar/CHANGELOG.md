@@ -294,3 +294,6 @@
 - Guests' order progress is now Received → Made → Served. "Made" ticks when every drink in the order is made (a bigger order shows "Made 1/2" on the way), "Served" ticks when you tap Served. Before, the steps were Received → Being made → Ready, so tapping Made on a one-drink order jumped two steps, and nothing changed when it was served.
 - The guest's screen keeps checking until the order is served, so the last tick appears.
 - The handheld and kitchen screen call a fully made order "Made" instead of "Ready".
+
+## 0.1.80
+- Guests' order steps restyled: a finished step is a solid green circle with a tick, the next step an empty green ring that pulses gently, later steps a faint ring; the line between steps turns green only when both ends are done. Before, the next step was filled in like a finished one (so a new order looked "Made" already) and the connecting line was drawn over the circles, cutting through the ticks.
