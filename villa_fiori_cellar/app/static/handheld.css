@@ -21,7 +21,7 @@ body.hh-body { margin: 0; background: #000; overscroll-behavior: none; }
 .hh-time { color: var(--label); }
 .hh-barstate .hh-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .hh-barstate.bs-open { color: var(--green); }
-.hh-barstate.bs-shut { color: var(--label3); }
+.hh-barstate.bs-shut { color: var(--red); }
 .hh-batt { color: var(--label); }
 .hh-batt.low { color: var(--red); }
 .hh-bolt { font-size: 10px; color: var(--yellow); }

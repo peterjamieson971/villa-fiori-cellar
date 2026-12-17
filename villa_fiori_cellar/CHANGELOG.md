@@ -286,3 +286,6 @@
 ## 0.1.77
 - Handheld: tonight's summary no longer squashes its cards (the totals' labels and list rows were cut off) and scrolls as a whole; it had its own inner scroll area that shrank everything to fit instead of scrolling.
 - The ✕ on pop-up sheets is a proper circle and only appears on sheets with a title, so it no longer sits on top of questions like "Close the bar?".
+
+## 0.1.78
+- Handheld: the "Bar open" pill on the Orders screens is gone (the status bar shows it), and the status bar's bar state is red when the bar is closed.

@@ -295,7 +295,7 @@
     if (S.ov === "tonight") return viewTonight();
     const orders = S.orders;
     const drinks = orders.reduce((a, o) => a + o.lines.filter(l => !l.made).reduce((b, l) => b + (l.qty || 1), 0), 0);
-    const out = head("Orders", barPill(), orders.length ? `${orders.length} order${orders.length > 1 ? "s" : ""} · ${drinks} drink${drinks === 1 ? "" : "s"} to make` : null);
+    const out = head("Orders", null, orders.length ? `${orders.length} order${orders.length > 1 ? "s" : ""} · ${drinks} drink${drinks === 1 ? "" : "s"} to make` : null);
     out.push(ordersSeg());
     if (!orders.length) {
       out.push(h("div", { class: "hh-empty" }, ic("orders", 44, "rgba(235,235,245,0.3)", 1.6), h("b", {}, "No orders"),
@@ -313,7 +313,7 @@
 
   async function viewGuests() {
     const G = await api("api/guests");
-    const out = head("Orders", barPill(), `${G.online} here on the Wi-Fi now · ${G.drinks} drink${G.drinks === 1 ? "" : "s"} ${G.session.open ? "this session" : "today"}`);
+    const out = head("Orders", null, `${G.online} here on the Wi-Fi now · ${G.drinks} drink${G.drinks === 1 ? "" : "s"} ${G.session.open ? "this session" : "today"}`);
     out.push(ordersSeg());
     if (!G.guests.length) {
       out.push(h("div", { class: "hh-empty" }, ic("phone", 44, "rgba(235,235,245,0.3)", 1.6), h("b", {}, "No guests yet"),
@@ -347,7 +347,7 @@
 
   async function viewTonight() {
     const data = await api("api/sessions");
-    const out = head("Orders", barPill());
+    const out = head("Orders");
     out.push(ordersSeg());
     if (data.current) out.push(journalView(data.current));
     else out.push(h("div", { class: "hh-card pad" }, h("div", { style: "font-size:17px;font-weight:600" }, "The bar's closed"),
