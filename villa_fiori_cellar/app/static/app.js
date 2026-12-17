@@ -259,6 +259,34 @@ function onScan(fn) { scanHandler = fn; }
   }, true);
 })();
 
+/* The "new order" sound: a short rising fanfare (C, E, G) that lands on a ringing bell chord, with a light
+   echo so it fills the room. About two seconds; used by the kitchen screen and the handheld. */
+function orderFanfare(ac) {
+  try {
+    const now = ac.currentTime + 0.02;
+    const out = ac.createGain(); out.gain.value = 1.35;
+    const echo = ac.createDelay(); echo.delayTime.value = 0.18;
+    const fb = ac.createGain(); fb.gain.value = 0.28;
+    const wet = ac.createGain(); wet.gain.value = 0.35;
+    out.connect(ac.destination); out.connect(echo); echo.connect(fb).connect(echo); echo.connect(wet).connect(ac.destination);
+    // A note with a bell-like edge: the main tone plus quieter overtones, each fading at its own rate.
+    const note = (f, at, len, vol) => {
+      [[1, 1, "triangle"], [2, 0.35, "sine"], [3, 0.12, "sine"], [4.2, 0.06, "sine"]].forEach(([m, v, type]) => {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = type; o.frequency.value = f * m;
+        g.gain.setValueAtTime(0.0001, now + at);
+        g.gain.exponentialRampToValueAtTime(vol * v, now + at + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + at + len / (m > 1 ? m * 0.7 : 1));
+        o.connect(g).connect(out); o.start(now + at); o.stop(now + at + len + 0.05);
+      });
+    };
+    note(523.25, 0.00, 0.35, 0.16);     // C5
+    note(659.25, 0.13, 0.35, 0.16);     // E5
+    note(783.99, 0.26, 0.40, 0.17);     // G5
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => note(f, 0.42 + i * 0.012, 1.7, i === 3 ? 0.16 : 0.11));   // the chord, with C6 on top
+  } catch (_) { /* no sound */ }
+}
+
 /* The handheld's scanner types into whatever box has focus, so with nothing focused a scan went nowhere,
    and tapping a box brought up the keyboard. Keep an invisible box focused whenever no real box is: it takes
    scans but never shows the keyboard (inputmode "none"). Tapping a real box still works as normal. */
@@ -1980,7 +2008,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.65";
+const APP_VERSION = "0.1.66";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

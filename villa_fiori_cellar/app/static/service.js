@@ -16,14 +16,7 @@
   function chime() {
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      [[880, 0], [1320, 0.16]].forEach(([f, at]) => {
-        const o = audio.createOscillator(), g = audio.createGain();
-        o.frequency.value = f; o.type = "sine";
-        g.gain.setValueAtTime(0.0001, audio.currentTime + at);
-        g.gain.exponentialRampToValueAtTime(0.25, audio.currentTime + at + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + at + 0.45);
-        o.connect(g).connect(audio.destination); o.start(audio.currentTime + at); o.stop(audio.currentTime + at + 0.5);
-      });
+      orderFanfare(audio);
     } catch (_) { /* no audio */ }
     if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
   }

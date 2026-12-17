@@ -244,3 +244,6 @@
 
 ## 0.1.65
 - For two minutes after the handheld app opens it logs what arrives from the scanner (keys, text, which box has focus), to trace scans that go nowhere.
+
+## 0.1.66
+- Grander "new order" sound on the kitchen screen and the handheld: a rising C–E–G fanfare landing on a ringing bell chord with a light echo, about two seconds.

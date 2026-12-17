@@ -81,7 +81,7 @@
     clearTimeout(bannerTimer);
     bannerTimer = setTimeout(() => b.remove(), action ? 5000 : 2600);
   }
-  function chime() { tone([880, 1320], 0.12); if (navigator.vibrate) navigator.vibrate([120, 60, 120]); }
+  function chime() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); orderFanfare(audio); } catch (_) {} if (navigator.vibrate) navigator.vibrate([120, 60, 120, 60, 260]); }
 
   /* ---------------------------------------------------------------- sheets */
 
