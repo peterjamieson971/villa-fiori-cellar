@@ -145,6 +145,7 @@ async def startup() -> None:
     asyncio.create_task(_offline_watch())
     asyncio.create_task(guest_wifi_follow_bar())
     asyncio.create_task(_pictures_for_new_soft())
+    asyncio.create_task(_ha_role_sync())
     log.info("Cellar started. HA %s, app %s, mock=%s", OPTS["ha_url"], OPTS["app_url"], ha.MOCK)
 
 
@@ -374,6 +375,68 @@ async def apply_role(d: dict) -> None:
     target = role_target(d)
     hub.push(d["key"], {"type": "role", **target})
     await _fully_apply(d, target)
+
+
+def ha_role_entity(name: str) -> str:
+    """The Home Assistant drop-down that mirrors a display's role: input_select.display_role_<name>."""
+    slug = "".join(ch if ch.isalnum() else "_" for ch in (name or "").lower()).strip("_")
+    while "__" in slug:
+        slug = slug.replace("__", "_")
+    return f"input_select.display_role_{slug}" if slug else ""
+
+
+_ha_role_seen: dict[int, str] = {}
+
+
+async def ha_role_sync_once() -> list[str]:
+    """Keep each display's role and its Home Assistant drop-down in step, both ways.
+    A change made in Home Assistant moves the display; a change made here moves the drop-down.
+    The first look at a display trusts the Cellar, so a restart never changes a screen."""
+    done: list[str] = []
+    roles = roles_map()
+    by_name = {r["name"]: k for k, r in roles.items()}
+    for d in db.rows("SELECT * FROM displays WHERE claimed=1 AND phone=0"):
+        ent = ha_role_entity(d["name"])
+        if not ent:
+            continue
+        st = await ha.state(ent)
+        if not st or st.get("state") in (None, "unknown", "unavailable"):
+            continue
+        chosen = st["state"]
+        mine = roles.get(d["role"], {}).get("name", "")
+        seen = _ha_role_seen.get(d["id"])
+        wanted = by_name.get(chosen)
+        if seen is not None and chosen != seen and wanted and wanted != d["role"]:
+            try:
+                await check_role_usable(wanted)
+            except HTTPException as e:
+                log.warning("HA asked for %s on %s but: %s", chosen, d["name"], e.detail)
+                _ha_role_seen[d["id"]] = chosen
+                continue
+            with db.tx() as c:
+                c.execute("UPDATE displays SET role=? WHERE id=?", (wanted, d["id"]))
+            await apply_role(db.row("SELECT * FROM displays WHERE id=?", (d["id"],)))
+            _ha_role_seen[d["id"]] = chosen
+            done.append(f"{d['name']}: {mine} -> {chosen} (from Home Assistant)")
+            log.info("Role of %s set to %s from Home Assistant", d["name"], chosen)
+        elif chosen != mine and mine:
+            await ha.call_service("input_select", "select_option", {"entity_id": ent, "option": mine})
+            _ha_role_seen[d["id"]] = mine
+            done.append(f"{d['name']}: drop-down set to {mine}")
+        else:
+            _ha_role_seen[d["id"]] = chosen
+    return done
+
+
+async def _ha_role_sync() -> None:
+    if ha.MOCK:
+        return
+    while True:
+        try:
+            await ha_role_sync_once()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Role sync with Home Assistant failed: %s", e)
+        await asyncio.sleep(3)
 
 
 async def guest_wifi_follow_bar() -> None:

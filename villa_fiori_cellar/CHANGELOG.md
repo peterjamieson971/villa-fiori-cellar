@@ -309,3 +309,6 @@
 
 ## 0.1.84
 - "Or type a barcode" (handheld and kitchen) and the barcode box when adding a bottle bring up a number pad instead of the full keyboard. Vintage and ABV boxes on the handheld use a number pad with a decimal point.
+
+## 0.1.85
+- Home Assistant can now choose what each tablet does. A drop-down named input_select.display_role_<display name> (for example input_select.display_role_guest_room_tablet) with the role names as options moves that display to the chosen role, and a change made in the Cellar moves the drop-down to match. On restart the Cellar's own setting always wins, so no screen changes by itself.
