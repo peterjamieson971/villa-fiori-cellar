@@ -259,6 +259,49 @@ function onScan(fn) { scanHandler = fn; }
   }, true);
 })();
 
+/* The handheld's scanner types into whatever box has focus, so with nothing focused a scan went nowhere,
+   and tapping a box brought up the keyboard. Keep an invisible box focused whenever no real box is: it takes
+   scans but never shows the keyboard (inputmode "none"). Tapping a real box still works as normal. */
+function scanCatcher() {
+  if (document.getElementById("scan-catcher")) return;
+  const box = document.createElement("input");
+  box.id = "scan-catcher";
+  box.setAttribute("inputmode", "none");
+  box.setAttribute("autocomplete", "off");
+  box.setAttribute("autocorrect", "off");
+  box.setAttribute("autocapitalize", "off");
+  box.setAttribute("spellcheck", "false");
+  box.setAttribute("aria-hidden", "true");
+  box.tabIndex = -1;
+  box.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;pointer-events:none;caret-color:transparent;";
+  document.body.append(box);
+  const take = () => {
+    const code = box.value.replace(/[\r\n]+/g, "").trim();
+    box.value = "";
+    if (code.length >= 3 && scanHandler) scanHandler(code);
+  };
+  // A scanner that sends keys is caught by the shared listener above; one that pastes the text in
+  // ends with a line break or an Enter, caught here.
+  // Nobody types into this box, so text arriving here is a scan: take it at the Enter, or once it stops
+  // arriving if the scanner sends no Enter at all (a text box drops line breaks).
+  let quiet;
+  box.addEventListener("input", () => { clearTimeout(quiet); quiet = setTimeout(take, 250); });
+  box.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(quiet); take(); } });
+  const editable = el => el && el !== box && (el.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !el.disabled && !el.readOnly
+    && !/^(button|checkbox|radio|range|file|submit|color)$/i.test(el.type || "")));
+  const grab = () => {
+    if (document.hidden || editable(document.activeElement)) return;
+    try { box.focus({ preventScroll: true }); } catch (_) {}
+  };
+  const soon = () => setTimeout(grab, 60);
+  document.addEventListener("focusout", soon, true);
+  document.addEventListener("click", soon, true);
+  document.addEventListener("visibilitychange", soon);
+  window.addEventListener("focus", soon);
+  setInterval(grab, 1500);        // pages redrawn under us can drop focus without an event
+  grab();
+}
+
 /* ------------------------------------------------------------------ admin login */
 
 let loginPromise = null;
@@ -1920,7 +1963,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.63";
+const APP_VERSION = "0.1.64";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

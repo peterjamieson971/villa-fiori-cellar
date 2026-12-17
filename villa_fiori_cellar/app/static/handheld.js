@@ -124,6 +124,7 @@
     root = h("div", { class: "hh" }, main, nav);
     app.append(root);
     onScan(handleScan);
+    scanCatcher();                  // ready for the scanner without tapping a box first
     refreshOrders(false).then(() => show(S.tab));
     clearInterval(S.poll);
     S.poll = setInterval(() => refreshOrders(true), 30000);

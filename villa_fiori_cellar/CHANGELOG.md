@@ -238,3 +238,6 @@
 
 ## 0.1.63
 - Every camera the app opens is closed when the page goes away (app closed or reloaded, sent to the background, screen off). A camera left open by a page that had gone kept the handheld's camera system busy until a restart. Same for the camera test.
+
+## 0.1.64
+- Handheld is always ready for the scanner: an invisible box stays focused whenever no real box is, so a scan works straight away without tapping a box first, and no keyboard pops up. Works whether the scanner sends keys or pastes the text, with or without an Enter at the end. Tapping a real box still works as before.
