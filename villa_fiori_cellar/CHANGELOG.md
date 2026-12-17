@@ -210,3 +210,6 @@
 
 ## 0.1.54
 - Label camera: if the camera refuses the standard size it tries again letting the camera choose, then with no preferences at all; if it still can't start, the message says why.
+
+## 0.1.55
+- Label camera picks the rear camera by name ("facing back") rather than by asking for the camera facing the room, which this handheld wouldn't open, so the last fallback was giving the front camera.
