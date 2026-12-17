@@ -259,6 +259,25 @@ function onScan(fn) { scanHandler = fn; }
   }, true);
 })();
 
+/* The new-order sound: your own sound if one has been uploaded in Settings, otherwise the built-in chime.
+   Fetched once per page (again after a change), decoded and played through the page's audio. */
+let orderSoundBuf = null, orderSoundTried = false;
+function orderSoundReset() { orderSoundBuf = null; orderSoundTried = false; }
+async function orderSound(ac) {
+  try {
+    if (!orderSoundTried) {
+      orderSoundTried = true;
+      const r = await fetch("api/order-sound", { cache: "no-store" });
+      if (r.ok) orderSoundBuf = await ac.decodeAudioData(await r.arrayBuffer());
+    }
+  } catch (_) { orderSoundBuf = null; }
+  if (!orderSoundBuf) return orderFanfare(ac);
+  try {
+    const src = ac.createBufferSource(), g = ac.createGain();
+    g.gain.value = 1; src.buffer = orderSoundBuf; src.connect(g).connect(ac.destination); src.start();
+  } catch (_) { orderFanfare(ac); }
+}
+
 /* The "new order" sound: a short rising fanfare (C, E, G) that lands on a ringing bell chord, with a light
    echo so it fills the room. About two seconds; used by the kitchen screen and the handheld. */
 function orderFanfare(ac) {
@@ -1993,6 +2012,35 @@ function setupDisplay(d, roles, fully) {
 
 /* ------------------------------------------------------------------ settings */
 
+/* Settings: the sound the kitchen screen and the handheld play for a new order. */
+function soundCard(s) {
+  const card = h("div", { class: "card stack" });
+  const draw = st => {
+    const file = h("input", { type: "file", accept: "audio/*,.mp3,.wav,.ogg,.m4a", style: "display:none" });
+    file.addEventListener("change", async () => {
+      if (!file.files[0]) return;
+      const fd = new FormData(); fd.append("sound", file.files[0]);
+      try { const ns = await api("api/order-sound", { method: "POST", body: fd }); orderSoundReset(); toast("New order sound saved"); draw(ns); play(); }
+      catch (e) { toast(e.message, true); }
+    });
+    const play = async () => {
+      try { const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume(); await orderSound(ac); } catch (_) {}
+    };
+    card.replaceChildren(h("h3", {}, "New order sound"),
+      h("div", {}, st.order_sound ? `Your sound: ${st.order_sound.name}` : "The built-in chime"),
+      h("div", { class: "muted small" }, "Plays on the kitchen screen and the handheld when an order comes in. A change reaches the screens straight away."),
+      h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" },
+        h("button", { onclick: play }, "Play it"),
+        h("button", { onclick: () => file.click() }, st.order_sound ? "Use a different sound" : "Upload a sound"),
+        st.order_sound ? h("button", { onclick: async () => {
+          try { const ns = await api("api/order-sound", { method: "DELETE" }); orderSoundReset(); toast("Back to the built-in chime"); draw(ns); } catch (e) { toast(e.message, true); }
+        } }, "Use the built-in chime") : null),
+      file);
+  };
+  draw(s);
+  return card;
+}
+
 async function viewSettings() {
   const s = await api("api/settings");
   const { roles } = await api("api/displays");
@@ -2017,6 +2065,7 @@ async function viewSettings() {
         });
         return h("div", { class: "row between" }, h("span", {}, r.name), url);
       })),
+    soundCard(s),
     h("div", { class: "card small muted stack" }, h("h3", {}, "About"),
       h("div", {}, "Home Assistant: ", s.ha_url),
       h("div", {}, "Displays open: ", s.app_url + "/d"),
@@ -2052,7 +2101,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.68";
+const APP_VERSION = "0.1.69";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

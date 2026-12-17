@@ -90,6 +90,7 @@
         let msg; try { msg = JSON.parse(ev.data); } catch (_) { return; }
         if (msg.type === "role") apply(msg);
         else if (msg.type === "reload") location.reload();
+        else if (msg.type === "sound" && window.orderSoundReset) window.orderSoundReset();   // new-order sound changed
         else if ((msg.type === "menu" || msg.type === "order-status") && current === "bar_guest") window.Cellar.menuEvent(msg);
         else if (msg.type === "orders" && current === "bar_service") window.Cellar.serviceEvent(msg);
         else if (msg.type === "removed") { localStorage.removeItem("cellar_display_key"); location.reload(); }

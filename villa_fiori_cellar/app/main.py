@@ -641,7 +641,8 @@ def settings_out() -> dict:
     return {"bar_open": bar_open(), "guest_level": db.get_setting("guest_level", "good"),
             "level_alerts": db.get_setting("level_alerts", "1") == "1",
             "ha_url": OPTS["ha_url"], "app_url": OPTS["app_url"],
-            "pin_set": bool(OPTS["admin_pin"]), "ai_task_entity": OPTS["ai_task_entity"]}
+            "pin_set": bool(OPTS["admin_pin"]), "ai_task_entity": OPTS["ai_task_entity"],
+            "order_sound": order_sound_info()}
 
 
 @app.get("/api/settings")
@@ -664,6 +665,62 @@ async def settings_patch(body: SettingsPatch):
         sessions.on_bar_change(body.bar_open)
         await apply_all(bar_change=True)
         await guest_wifi_follow_bar()
+    return settings_out()
+
+
+# --------------------------------------------------------------------------- new-order sound
+
+# Your own sound for new orders, kept with the add-on's data (never in the app's code). Without one the
+# screens play the built-in chime.
+SOUND_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".aac": "audio/aac"}
+
+
+def _order_sound_path() -> Optional[Path]:
+    for ext in SOUND_TYPES:
+        p = Path(db.DATA_DIR) / ("order-sound" + ext)
+        if p.exists():
+            return p
+    return None
+
+
+def order_sound_info() -> Optional[dict]:
+    p = _order_sound_path()
+    if not p:
+        return None
+    return {"name": db.get_setting("order_sound_name", "") or p.name, "version": str(int(p.stat().st_mtime))}
+
+
+@app.get("/api/order-sound")
+def order_sound_get():
+    p = _order_sound_path()
+    if not p:
+        raise HTTPException(404, "No sound of your own: the screens use the built-in chime.")
+    return FileResponse(p, media_type=SOUND_TYPES[p.suffix], headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/order-sound", dependencies=[Depends(require_admin)])
+async def order_sound_put(sound: UploadFile = File(...)):
+    ext = Path(sound.filename or "").suffix.lower()
+    if ext not in SOUND_TYPES:
+        raise HTTPException(400, "Use an MP3, WAV, OGG or M4A sound.")
+    data = await sound.read()
+    if not data or len(data) > 3 * 1024 * 1024:
+        raise HTTPException(400, "The sound must be under 3 MB (a few seconds is plenty).")
+    old = _order_sound_path()
+    if old:
+        old.unlink()
+    (Path(db.DATA_DIR) / ("order-sound" + ext)).write_bytes(data)
+    db.set_setting("order_sound_name", (sound.filename or "")[:120])
+    hub.push_all({"type": "sound"})
+    return settings_out()
+
+
+@app.delete("/api/order-sound", dependencies=[Depends(require_admin)])
+def order_sound_delete():
+    p = _order_sound_path()
+    if p:
+        p.unlink()
+    hub.push_all({"type": "sound"})
     return settings_out()
 
 

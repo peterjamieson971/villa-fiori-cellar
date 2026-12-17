@@ -109,7 +109,7 @@ async def fully_entity(device_id: str, suffix: str, domain: str) -> str | None:
 
 async def state(entity_id: str) -> dict[str, Any] | None:
     if MOCK:
-        return {"entity_id": entity_id, "state": "87"}
+        return {"entity_id": entity_id, "state": "off" if entity_id.endswith("_screen") else "87"}
     async with httpx.AsyncClient(timeout=10) as client:
         r = await client.get(f"{BASE}/states/{entity_id}", headers=_headers())
         if r.status_code == 404:

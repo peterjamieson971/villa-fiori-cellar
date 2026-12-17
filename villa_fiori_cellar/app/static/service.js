@@ -16,7 +16,7 @@
   function chime() {
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      orderFanfare(audio);
+      orderSound(audio);
     } catch (_) { /* no audio */ }
     if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
   }

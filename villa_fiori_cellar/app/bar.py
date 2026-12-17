@@ -652,11 +652,35 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         from . import sessions
         return {**o, "lines": out_lines, "phone": bool(src and src["phone"]), "via": sessions.via_of(o)}
 
-    def _push_order(o_id: int) -> None:
+    async def _wake_service_screens() -> None:
+        """A new order turns the handheld's screen back on (Fully, through Home Assistant) if it was locked or
+        asleep: a sleeping screen can't chime. Once it's awake, tell it about the order again so it chimes."""
+        woke = False
+        for d in db.rows("SELECT * FROM displays WHERE claimed=1 AND phone=0"):
+            if effective_role(d) != "bar_service" or d["kind"] != "fully" or not d["fully_device"]:
+                continue
+            try:
+                ent = await ha.fully_entity(d["fully_device"], "screen", "switch")
+                if not ent:
+                    continue
+                st = await ha.state(ent)
+                if st and st.get("state") == "off":
+                    await ha.call_service("switch", "turn_on", {"entity_id": ent})
+                    woke = True
+            except Exception as e:  # noqa: BLE001
+                log.info("Couldn't wake %s for a new order: %s", d.get("name"), e)
+        if woke:
+            await asyncio.sleep(2.5)            # the page needs a moment to come back to life
+            push_service({"type": "orders"})
+
+    def _push_order(o_id: int, new: bool = False) -> None:
         o = db.row("SELECT * FROM orders WHERE id=?", (o_id,))
         if not o:
             return
         push_service({"type": "orders"})
+        loop = loop_box.get("loop")
+        if new and loop:
+            asyncio.run_coroutine_threadsafe(_wake_service_screens(), loop)
         if o["display_id"]:
             d = db.row("SELECT key FROM displays WHERE id=?", (o["display_id"],))
             if d:
@@ -684,7 +708,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             for l, name in named:
                 c.execute("INSERT INTO order_lines(order_id, kind, ref_id, name, serve, mixer_id, qty) "
                           "VALUES (?,?,?,?,?,?,?)", (oid, l.kind, l.ref_id, name, l.serve, l.mixer_id, l.qty))
-        _push_order(oid)
+        _push_order(oid, new=True)
         return order_out(db.row("SELECT * FROM orders WHERE id=?", (oid,)))
 
     @app.get("/api/orders")

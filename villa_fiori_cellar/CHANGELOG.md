@@ -255,3 +255,7 @@
 ## 0.1.68
 - Auto-capture tuned for a hand-held device: allows a little more hand movement (7.5, was 4.5) and focus drift (70% of the sharpest seen, was 82%), needs a shorter steady spell (about 0.65 s), and a brief wobble no longer starts the count again from zero.
 - Each go logs what auto-capture saw (movement, sharpness, brightness and what held it back), to tune it further from real use.
+
+## 0.1.69
+- Your own new-order sound: Settings → New order sound → Upload a sound (MP3, WAV, OGG or M4A, under 3 MB). It's kept with the add-on's data, not in the app's code, and reaches the kitchen screen and the handheld straight away. "Use the built-in chime" goes back.
+- A new order wakes the handheld if its screen is locked or asleep (Fully's screen switch through Home Assistant), then tells it about the order again so it chimes.
