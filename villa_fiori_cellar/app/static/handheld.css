@@ -12,11 +12,27 @@ body.hh-body { margin: 0; background: #000; overscroll-behavior: none; }
 .hh button { font-family: inherit; letter-spacing: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .hh button:active { opacity: .7; }
 .hh input, .hh select, .hh textarea { font-family: inherit; user-select: text; -webkit-user-select: text; }
-.hh-main { position: absolute; inset: 0 0 66px 0; overflow-y: auto; padding: 22px 16px 28px; box-sizing: border-box;
+.hh-status { position: absolute; left: 0; right: 0; top: 0; height: 24px; z-index: 6; display: flex; align-items: center;
+  justify-content: space-between; padding: 0 12px; box-sizing: border-box; background: #000; color: var(--label2);
+  font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; border-bottom: 0.5px solid rgba(84,84,88,.35); }
+.hh-status > span { flex: 1; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.hh-status > span:nth-child(2) { justify-content: center; }
+.hh-status > span:last-child { justify-content: flex-end; }
+.hh-time { color: var(--label); }
+.hh-barstate .hh-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.hh-barstate.open { color: var(--green); }
+.hh-barstate.closed { color: var(--label3); }
+.hh-batt { color: var(--label); }
+.hh-batt.low { color: var(--red); }
+.hh-bolt { font-size: 10px; color: var(--yellow); }
+.hh-batt-ico { position: relative; width: 20px; height: 9px; border: 1.2px solid currentColor; border-radius: 3px; padding: 1px; box-sizing: border-box; opacity: .9; }
+.hh-batt-ico::after { content: ""; position: absolute; right: -3.5px; top: 2px; width: 1.6px; height: 3.5px; border-radius: 0 1px 1px 0; background: currentColor; }
+.hh-batt-ico > span { display: block; height: 100%; border-radius: 1px; background: currentColor; }
+.hh-main { position: absolute; inset: 24px 0 66px 0; overflow-y: auto; padding: 22px 16px 28px; box-sizing: border-box;
   display: flex; flex-direction: column; gap: 12px; scrollbar-width: none; }
 .hh-main::-webkit-scrollbar { display: none; }
 .hh-main > * { flex-shrink: 0; }
-.hh.full .hh-main { inset: 0; padding-top: 0; }
+.hh.full .hh-main { inset: 24px 0 0 0; padding-top: 0; }
 .hh.full .hh-nav { display: none; }
 
 .hh h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
@@ -177,7 +193,7 @@ body.hh-body { margin: 0; background: #000; overscroll-behavior: none; }
 .hh-flash.ok { box-shadow: inset 0 0 0 6px var(--green); background: rgba(48,209,88,.12); }
 .hh-flash.bad { box-shadow: inset 0 0 0 6px var(--red); background: rgba(255,69,58,.12); }
 @keyframes hh-flash { to { opacity: 0; } }
-.hh-banner { position: fixed; left: 12px; right: 12px; top: 12px; z-index: 41; border-radius: 16px; padding: 14px 16px; display: flex; align-items: center; gap: 12px;
+.hh-banner { position: fixed; left: 12px; right: 12px; top: 32px; z-index: 41; border-radius: 16px; padding: 14px 16px; display: flex; align-items: center; gap: 12px;
   font-size: 16px; font-weight: 600; box-shadow: 0 12px 30px rgba(0,0,0,.5); animation: hh-drop .3s cubic-bezier(.2,.9,.25,1); }
 .hh-banner.ok { background: #1f3a28; color: #fff; }
 .hh-banner.bad { background: #4a1f1c; color: #fff; }

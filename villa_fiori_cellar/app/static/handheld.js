@@ -121,14 +121,57 @@
     app.innerHTML = "";
     main = h("div", { class: "hh-main" });
     nav = h("nav", { class: "hh-nav" });
-    root = h("div", { class: "hh" }, main, nav);
+    status = h("div", { class: "hh-status" });
+    root = h("div", { class: "hh" }, status, main, nav);
     app.append(root);
+    startStatus();
     onScan(handleScan);
     scanCatcher();                  // ready for the scanner without tapping a box first
     refreshOrders(false).then(() => show(S.tab));
     clearInterval(S.poll);
     S.poll = setInterval(() => refreshOrders(true), 30000);
   }
+  /* A thin status bar across the top (Android's own is hidden in kiosk mode): the time, whether the bar is
+     open and at which guest level, and the handheld's battery. */
+  let status, batt = null;
+  const SHORT_LEVELS = { house: "House", good: "Good", special: "Special" };
+  function drawStatus() {
+    if (!status) return;
+    const now = new Date();
+    const time = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    const lvl = S.barOpen && S.level ? " · " + (SHORT_LEVELS[S.level] || S.level) : "";
+    let right = null;
+    if (batt && batt.level != null) {
+      const pct = Math.round(batt.level * 100);
+      const low = pct <= 20 && !batt.charging;
+      right = h("span", { class: "hh-batt" + (low ? " low" : "") },
+        batt.charging ? h("span", { class: "hh-bolt" }, "⚡") : null,
+        `${pct}%`,
+        h("span", { class: "hh-batt-ico" }, h("span", { style: `width:${Math.max(6, pct)}%` })));
+    }
+    status.replaceChildren(
+      h("span", { class: "hh-time" }, time),
+      h("span", { class: "hh-barstate " + (S.barOpen ? "open" : "closed") }, h("span", { class: "hh-dot" }), (S.barOpen ? "Bar open" : "Bar closed") + lvl),
+      right || h("span"));
+  }
+  async function startStatus() {
+    drawStatus();
+    try {
+      if (navigator.getBattery) {
+        const b = await navigator.getBattery();
+        const upd = () => { batt = { level: b.level, charging: b.charging }; drawStatus(); };
+        ["levelchange", "chargingchange"].forEach(ev => b.addEventListener(ev, upd));
+        upd();
+      } else if (window.fully && fully.getBatteryLevel) {
+        const upd = () => { batt = { level: fully.getBatteryLevel() / 100, charging: !!(fully.isPlugged && fully.isPlugged()) }; drawStatus(); };
+        upd(); setInterval(upd, 60000);
+      }
+    } catch (_) { /* no battery reading: the bar just leaves it out */ }
+    // tick on the minute
+    const tick = () => { drawStatus(); setTimeout(tick, 60000 - (Date.now() % 60000) + 50); };
+    setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+  }
+
   function drawNav() {
     nav.innerHTML = "";
     const n = S.orders.length;
@@ -222,6 +265,8 @@
     let data, st;
     try { [data, st] = await Promise.all([api("api/orders"), api("api/settings")]); } catch (_) { return; }
     S.barOpen = st.bar_open;
+    S.level = st.guest_level;
+    drawStatus();
     const ids = new Set(data.orders.map(o => o.id));
     if (S.seen && notify) {
       const fresh = data.orders.filter(o => !S.seen.has(o.id));

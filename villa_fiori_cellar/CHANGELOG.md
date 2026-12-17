@@ -275,3 +275,6 @@
 
 ## 0.1.74
 - Faster wake-up for a new order: "bring to front" and "screen on" go together, and the handheld's entity names are remembered instead of looked up each time. The log notes how long each wake-up took.
+
+## 0.1.75
+- Handheld: a thin status bar across the top (Android's own is hidden in kiosk mode) with the time, whether the bar is open and at which guest level, and the battery level (with a charging bolt, red at 20% or below when not charging).
