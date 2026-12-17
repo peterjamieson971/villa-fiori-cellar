@@ -514,6 +514,29 @@ async function readBarcode(file) {
    live camera video on a secure page (https, or a Chrome flag for this address), so this is used whenever
    it's allowed and the photo button otherwise. Uses the built-in BarcodeDetector where there is one
    (Chrome on Android), ZXing on video frames where not. */
+/* Every camera this page opens is remembered and closed when the page goes away (app closed, reloaded,
+   sent to the background or the screen turned off). On the handheld a camera left open by a page that
+   has gone keeps the whole camera system busy until the device is restarted. */
+const openStreams = new Set();
+function closeAllCameras() {
+  openStreams.forEach(s => { try { s.getTracks().forEach(t => t.stop()); } catch (_) {} });
+  openStreams.clear();
+}
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && !navigator.mediaDevices.__cellarWrapped) {
+  const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async (c) => {
+    const s = await gum(c);
+    openStreams.add(s);
+    s.getTracks().forEach(t => t.addEventListener("ended", () => { if (!s.getTracks().some(x => x.readyState === "live")) openStreams.delete(s); }));
+    return s;
+  };
+  navigator.mediaDevices.__cellarWrapped = true;
+  window.addEventListener("pagehide", closeAllCameras);
+  window.addEventListener("beforeunload", closeAllCameras);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) closeAllCameras(); });
+  document.addEventListener("freeze", closeAllCameras);
+}
+
 const liveCameraOK = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 
 function beep() {
@@ -1897,7 +1920,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.62";
+const APP_VERSION = "0.1.63";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

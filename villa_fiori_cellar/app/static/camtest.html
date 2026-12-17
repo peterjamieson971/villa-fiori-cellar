@@ -23,6 +23,13 @@
 const key = new URLSearchParams(location.search).get("k") || localStorage.getItem("cellar_display_key") || "";
 const out = document.getElementById("out");
 const log = [];
+// Close any camera still open when this page goes away, so it can't keep the camera system busy.
+const live = new Set();
+{ const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async c => { const s = await gum(c); live.add(s); return s; };
+  const closeAll = () => { live.forEach(s => s.getTracks().forEach(t => t.stop())); live.clear(); };
+  addEventListener("pagehide", closeAll); addEventListener("beforeunload", closeAll);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) closeAll(); }); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function row(html, img) {
   const d = document.createElement("div"); d.className = "r";

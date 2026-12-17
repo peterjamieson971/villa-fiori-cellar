@@ -235,3 +235,6 @@
 ## 0.1.62
 - Live camera no longer sits on "Starting the camera…" for ever when the handheld's camera system is jammed: asking for the camera list gives up after 3 seconds, reports what happened and goes to the camera app.
 - Camera test leaves out the handheld's second back camera, which jams the main one until a restart.
+
+## 0.1.63
+- Every camera the app opens is closed when the page goes away (app closed or reloaded, sent to the background, screen off). A camera left open by a page that had gone kept the handheld's camera system busy until a restart. Same for the camera test.
