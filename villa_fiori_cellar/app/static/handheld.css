@@ -229,3 +229,10 @@ body.hh-body #app-version { bottom: 1px; right: 6px; font-size: 9px; z-index: 6;
 .hh-pics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .hh-pics button { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: none; border-radius: 14px; background: #2c2c2e; color: rgba(235,235,245,.7); font-size: 12px; }
 .hh-pics img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border-radius: 10px; }
+
+/* Find the handheld */
+.hh-find { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; text-align: center; color: #fff; animation: hh-find-flash .6s steps(1) infinite; touch-action: none; }
+.hh-find-big { font-size: 44px; font-weight: 800; letter-spacing: -0.02em; }
+.hh-find-sub { font-size: 18px; font-weight: 600; opacity: .9; }
+@keyframes hh-find-flash { 0% { background: #ff453a; } 50% { background: #0a84ff; } }

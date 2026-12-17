@@ -300,3 +300,6 @@
 
 ## 0.1.81
 - static/find-me.mp3: a 30-second alarm that Home Assistant's "Find handheld" plays on the handheld at full volume.
+
+## 0.1.82
+- Handheld "find me" mode: opened with ?find (Home Assistant's "Find the handheld"), the page flashes red and blue with "Here I am! Tap anywhere to stop the alarm", plays the alarm on a loop and vibrates, and stops on a tap (or after two minutes). Before, the alarm was played by Fully outside the page and its message stayed on screen.

@@ -130,6 +130,7 @@
     onScan(handleScan);
     scanCatcher();                  // ready for the scanner without tapping a box first
     refreshOrders(false).then(() => show(S.tab));
+    if (new URLSearchParams(location.search).has("find")) findMe();
     clearInterval(S.poll);
     S.poll = setInterval(() => refreshOrders(true), 30000);
   }
@@ -172,6 +173,34 @@
     // tick on the minute
     const tick = () => { drawStatus(); setTimeout(tick, 60000 - (Date.now() % 60000) + 50); };
     setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+  }
+
+  /* "Find the handheld" (Home Assistant opens this page with ?find): a full-screen flashing "Here I am" with
+     a loud alarm until someone taps the screen, or for two minutes at most. */
+  function findMe() {
+    history.replaceState(null, "", location.pathname + location.search.replace(/[?&]find(=[^&]*)?/, "").replace(/^&/, "?") + location.hash);
+    const audio = new Audio("static/find-me.mp3");
+    audio.loop = true; audio.volume = 1;
+    let beeper = null;
+    audio.play().catch(() => {
+      // if the page may not play the file, beep with the page's own sound instead
+      try {
+        const ac = new (window.AudioContext || window.webkitAudioContext)();
+        const beep = () => { [0, 0.18, 0.36].forEach(t => { const o = ac.createOscillator(), g = ac.createGain();
+          o.frequency.value = t === 0.18 ? 2900 : 2200; g.gain.value = 0.9; o.connect(g).connect(ac.destination);
+          o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 0.15); }); };
+        beep(); beeper = setInterval(beep, 900);
+      } catch (_) {}
+    });
+    const buzz = setInterval(() => { if (navigator.vibrate) navigator.vibrate([400, 200, 400]); }, 1200);
+    const ov = h("div", { class: "hh-find" },
+      h("div", { class: "hh-find-big" }, "Here I am!"),
+      h("div", { class: "hh-find-sub" }, "Tap anywhere to stop the alarm"));
+    const stop = () => { audio.pause(); audio.src = ""; clearInterval(beeper); clearInterval(buzz); clearTimeout(cap);
+      if (navigator.vibrate) navigator.vibrate(0); ov.remove(); feedback(true, "Found", "Alarm stopped"); };
+    ov.addEventListener("pointerdown", stop, { once: true });
+    const cap = setTimeout(stop, 120000);
+    root.append(ov);
   }
 
   function drawNav() {
