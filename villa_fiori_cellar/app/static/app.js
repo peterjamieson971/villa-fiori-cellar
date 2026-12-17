@@ -624,15 +624,29 @@ async function liveScan(title = "Point the camera at a barcode") {
    Resolves { blob, barcode }, null if cancelled, or undefined if the live camera isn't allowed here. */
 async function liveLabel({ mount = null, title = "Hold the front label inside the frame" } = {}) {
   if (!liveCameraOK()) return undefined;
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false,
-      // A size every phone camera does natively. Asking for more (2560 x 1440) made some handheld cameras
-      // send garbled frames: a grey, striped band down the right of the picture.
-      video: mount ? { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
-                   : { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-  } catch (e) {
-    toast(e.name === "NotAllowedError" ? "Live camera not allowed here, so take a photo instead (Fully: turn on Enable Webcam Access)." : "Couldn't start the live camera, so take a photo instead.", true);
+  // Try a standard size first, then let the camera pick its own. Some handheld cameras send garbled
+  // frames at sizes they don't really do (2560 x 1440 gave a grey striped band) and refuse others outright.
+  const tries = [
+    mount ? { width: { ideal: 1280 }, height: { ideal: 720 } } : { width: { ideal: 1920 }, height: { ideal: 1080 } },
+    {},
+    null,
+  ];
+  let stream, lastErr;
+  for (const size of tries) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+        video: size === null ? true : { facingMode: { ideal: "environment" }, ...size } });
+      break;
+    } catch (e) {
+      lastErr = e;
+      if (e.name === "NotAllowedError") break;
+      await new Promise(r => setTimeout(r, 300));
+    }
+  }
+  if (!stream) {
+    const e = lastErr || {};
+    toast(e.name === "NotAllowedError" ? "Live camera not allowed here, so take a photo instead (Fully: turn on Enable Webcam Access)."
+      : `Couldn't start the live camera (${e.name || "error"}${e.message ? ": " + e.message : ""}), so take a photo instead.`, true);
     return undefined;
   }
   const video = h("video", { playsinline: true, muted: true, autoplay: true, class: "live-video" });
@@ -1817,7 +1831,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.53";
+const APP_VERSION = "0.1.54";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

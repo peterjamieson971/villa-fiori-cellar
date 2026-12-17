@@ -207,3 +207,6 @@
 
 ## 0.1.53
 - Label camera asks for a standard picture size (1280 x 720 on the handheld, 1920 x 1080 on the tablet). Asking for 2560 x 1440 made the handheld's camera send garbled frames, a grey striped band down the right-hand third.
+
+## 0.1.54
+- Label camera: if the camera refuses the standard size it tries again letting the camera choose, then with no preferences at all; if it still can't start, the message says why.
