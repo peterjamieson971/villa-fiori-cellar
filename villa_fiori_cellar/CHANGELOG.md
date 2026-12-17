@@ -259,3 +259,6 @@
 ## 0.1.69
 - Your own new-order sound: Settings → New order sound → Upload a sound (MP3, WAV, OGG or M4A, under 3 MB). It's kept with the add-on's data, not in the app's code, and reaches the kitchen screen and the handheld straight away. "Use the built-in chime" goes back.
 - A new order wakes the handheld if its screen is locked or asleep (Fully's screen switch through Home Assistant), then tells it about the order again so it chimes.
+
+## 0.1.70
+- A new order always sends "screen on" to the handheld, instead of only when Home Assistant last saw its screen off: Home Assistant only checks every 30 seconds or so, so a screen locked just before the order was missed.

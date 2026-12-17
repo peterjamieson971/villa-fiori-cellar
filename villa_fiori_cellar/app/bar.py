@@ -663,10 +663,10 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 ent = await ha.fully_entity(d["fully_device"], "screen", "switch")
                 if not ent:
                     continue
-                st = await ha.state(ent)
-                if st and st.get("state") == "off":
-                    await ha.call_service("switch", "turn_on", {"entity_id": ent})
-                    woke = True
+                # Always send "screen on": Home Assistant only polls Fully every 30 s or so, so a screen
+                # locked a moment ago can still read as on. Turning on a screen that's on does nothing.
+                await ha.call_service("switch", "turn_on", {"entity_id": ent})
+                woke = True
             except Exception as e:  # noqa: BLE001
                 log.info("Couldn't wake %s for a new order: %s", d.get("name"), e)
         if woke:
