@@ -627,7 +627,10 @@ async function liveLabel({ mount = null, title = "Hold the front label inside th
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: false,
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 1440 } } });
+      // A size every phone camera does natively. Asking for more (2560 x 1440) made some handheld cameras
+      // send garbled frames: a grey, striped band down the right of the picture.
+      video: mount ? { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+                   : { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
   } catch (e) {
     toast(e.name === "NotAllowedError" ? "Live camera not allowed here, so take a photo instead (Fully: turn on Enable Webcam Access)." : "Couldn't start the live camera, so take a photo instead.", true);
     return undefined;
@@ -1814,7 +1817,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.52";
+const APP_VERSION = "0.1.53";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
