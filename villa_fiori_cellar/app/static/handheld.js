@@ -591,7 +591,8 @@
       h("span", { class: "grow" }, "Putting away on " + stock.shelf.where),
       h("button", { style: "background:none;border:none;color:#409cff;font-weight:600;font-size:14px;height:32px", onclick: () => { stock.shelf = null; show("scan"); } }, "Stop")));
     if (!S.scan) {
-      const manual = h("input", { placeholder: "Or type a barcode", inputmode: "text", autocomplete: "off" });
+      // Barcodes are digits: a number pad, not the full keyboard.
+      const manual = h("input", { placeholder: "Or type a barcode", inputmode: "numeric", pattern: "[0-9]*", enterkeyhint: "search", autocomplete: "off", autocorrect: "off", spellcheck: "false" });
       manual.addEventListener("keydown", e => { if (e.key === "Enter" && manual.value.trim()) { e.stopPropagation(); scanLookup(manual.value.trim()); } });
       const ring = h("div", { class: "hh-ring" }, h("span", {}, ic("scan", 52, "#0a84ff", 1.8)));
       out.push(h("div", { class: "hh-ready" }, ring,
@@ -850,7 +851,8 @@
       let inp;
       if (key === "colour") {
         inp = h("select", {}, ["", "red", "white", "rosé", "sparkling", "sweet", "fortified"].map(c => h("option", { value: c, selected: (f.colour || "").toLowerCase() === c }, c ? c[0].toUpperCase() + c.slice(1) : "Choose")));
-      } else inp = h("input", { value: f[key] || "", placeholder: key === "style" ? (k.stylePh || "") : "" });
+      } else inp = h("input", { value: f[key] || "", placeholder: key === "style" ? (k.stylePh || "") : "",
+        ...(key === "barcode" ? { inputmode: "numeric", pattern: "[0-9]*" } : key === "vintage" || key === "abv" ? { inputmode: "decimal" } : {}) });
       inp.addEventListener("input", () => { f[key] = inp.value; });
       inp.addEventListener("change", () => { f[key] = inp.value; });
       inputs[key] = inp;

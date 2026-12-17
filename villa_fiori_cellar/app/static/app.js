@@ -1070,7 +1070,7 @@ function shelfScanButton(select, onPick) {
 function viewStock() {
   const modeBtns = [["add", "Add stock"], ["out", "Take out"], ["move", "Move"]].map(([m, l]) =>
     h("button", { class: stock.mode === m ? "primary small" : "small", onclick: () => { stock.mode = m; viewStock(); } }, l));
-  const manual = h("input", { placeholder: "Or type a barcode", inputmode: "text", autocomplete: "off" });
+  const manual = h("input", { placeholder: "Or type a barcode", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off" });
   manual.addEventListener("keydown", e => { if (e.key === "Enter" && manual.value.trim()) { handleScan(manual.value.trim()); manual.value = ""; } });
   const photoBtn = h("button", { onclick: () => newItemFlow("") }, "＋ Add something without a barcode");
   const context = stock.shelf
@@ -2101,7 +2101,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.83";
+const APP_VERSION = "0.1.84";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

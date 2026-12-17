@@ -306,3 +306,6 @@
 
 ## 0.1.83
 - Handheld "Photograph the label" step: just the frame and Take photo. Gone: "Choose a photo" (nothing is kept on the handheld to choose from), "Type it in" (a label that can't be read still goes straight to filling in by hand), and the Camera test link.
+
+## 0.1.84
+- "Or type a barcode" (handheld and kitchen) and the barcode box when adding a bottle bring up a number pad instead of the full keyboard. Vintage and ABV boxes on the handheld use a number pad with a decimal point.
