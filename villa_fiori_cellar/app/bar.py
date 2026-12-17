@@ -665,6 +665,12 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                     continue
                 # Always send "screen on": Home Assistant only polls Fully every 30 s or so, so a screen
                 # locked a moment ago can still read as on. Turning on a screen that's on does nothing.
+                # On the handheld "screen on" alone does nothing once the power button has turned the screen
+                # off; bringing Fully to the front first wakes it, then "screen on" keeps it on.
+                front = await ha.fully_entity(d["fully_device"], "bring_to_foreground", "button")
+                if front:
+                    await ha.call_service("button", "press", {"entity_id": front})
+                    await asyncio.sleep(1.0)
                 await ha.call_service("switch", "turn_on", {"entity_id": ent})
                 woke = True
             except Exception as e:  # noqa: BLE001

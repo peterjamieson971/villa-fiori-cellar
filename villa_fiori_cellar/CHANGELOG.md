@@ -269,3 +269,6 @@
 ## 0.1.72
 - Fixed: looking up a Fully device's "screen" switch picked the screensaver switch (and "battery" could pick the battery temperature). The order wake-up was starting the handheld's screensaver, so the screen lit up blank for a moment; the kitchen tablet's screen on/off by role did the same. Entities now have to end with the name asked for. Screen brightness is looked up as "screen_brightness".
 - The screensaver switch-off after a wake-up (0.1.71) is no longer needed and is gone.
+
+## 0.1.73
+- Waking the handheld for a new order first brings Fully to the front, then turns the screen on: on the handheld "screen on" alone doesn't wake a screen the power button turned off.
