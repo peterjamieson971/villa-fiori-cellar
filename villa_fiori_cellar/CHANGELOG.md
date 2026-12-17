@@ -216,3 +216,6 @@
 
 ## 0.1.56
 - Label camera: "Starting the camera…" straight away, a time limit on each attempt to open the camera (some never answered, so Take photo seemed to do nothing), a pause after the brief camera check, and the rear camera remembered once found.
+
+## 0.1.57
+- The label camera reports which cameras the device has and how each attempt to open one went (to the add-on log), so camera problems on a handheld can be diagnosed. Shorter time limit per attempt.

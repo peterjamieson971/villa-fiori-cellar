@@ -660,6 +660,12 @@ async function rearCameraId() {
 async function liveLabel({ mount = null, title = "Hold the front label inside the frame" } = {}) {
   if (!liveCameraOK()) return undefined;
   toast("Starting the camera…");
+  const diag = [];
+  const report = () => api("api/client-log", { method: "POST", body: { what: "label camera", lines: diag } }).catch(() => {});
+  try {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    diag.push("cameras: " + cams.map(c => `${c.label || "(no name)"} [${c.deviceId.slice(0, 6)}]`).join(" | "));
+  } catch (e) { diag.push("enumerate failed: " + e.name); }
   // Pick the rear camera by name where the browser will tell us (Android calls it "camera2 0, facing back"),
   // then try a standard size, then let that camera choose. Some handheld cameras send garbled frames at sizes
   // they don't really do, refuse others, and won't open at all when asked for "the camera facing the room".
@@ -672,16 +678,22 @@ async function liveLabel({ mount = null, title = "Hold the front label inside th
     true,
   ].filter(Boolean);
   let stream, lastErr;
+  diag.push("rear camera id: " + (rearId ? rearId.slice(0, 6) : "none"));
   for (const video of tries) {
     try {
-      stream = await openCamera(video);
+      stream = await openCamera(video, 5000);
+      const st = stream.getVideoTracks()[0];
+      const set = st.getSettings ? st.getSettings() : {};
+      diag.push(`opened ${JSON.stringify(video)}: ${st.label} ${set.width}x${set.height} ${set.facingMode || ""}`);
       break;
     } catch (e) {
+      diag.push(`failed ${JSON.stringify(video)}: ${e.name} ${e.message || ""}`);
       lastErr = e;
       if (e.name === "NotAllowedError") break;
       await new Promise(r => setTimeout(r, 300));
     }
   }
+  report();
   if (!stream) {
     const e = lastErr || {};
     toast(e.name === "NotAllowedError" ? "Live camera not allowed here, so take a photo instead (Fully: turn on Enable Webcam Access)."
@@ -1870,7 +1882,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.56";
+const APP_VERSION = "0.1.57";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

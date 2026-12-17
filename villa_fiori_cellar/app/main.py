@@ -1391,6 +1391,21 @@ async def enrich(request: Request, body: FieldsIn):
     return {"fields": fields}
 
 
+class ClientLogIn(BaseModel):
+    what: str = ""
+    lines: list[str] = []
+
+
+@app.post("/api/client-log")
+def client_log(body: ClientLogIn, request: Request):
+    """A screen reports what happened (e.g. trying its cameras), so problems on a device can be read here."""
+    d = require_display_or_admin(request)
+    who = d["name"] if d else "admin"
+    for line in body.lines[:40]:
+        log.info("[%s] %s: %s", who, body.what[:40], str(line)[:300])
+    return {"ok": True}
+
+
 @app.post("/api/web-images")
 async def web_images(request: Request, body: FieldsIn):
     """Up to five pictures to choose from."""
