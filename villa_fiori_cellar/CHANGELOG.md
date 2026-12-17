@@ -278,3 +278,7 @@
 
 ## 0.1.75
 - Handheld: a thin status bar across the top (Android's own is hidden in kiosk mode) with the time, whether the bar is open and at which guest level, and the battery level (with a charging bolt, red at 20% or below when not charging).
+
+## 0.1.76
+- Fixed: with the bar closed, the handheld's buttons stopped working. The new status bar's "Bar closed" label used a style name ("closed") that the main stylesheet uses for a full-screen notice, so it became an invisible layer over the whole screen. Renamed.
+- Tonight's summary after closing the bar has a Done button, and every pop-up sheet on the handheld has a close (✕) in the corner. The status bar updates as soon as the bar is opened or closed.

@@ -20,8 +20,8 @@ body.hh-body { margin: 0; background: #000; overscroll-behavior: none; }
 .hh-status > span:last-child { justify-content: flex-end; }
 .hh-time { color: var(--label); }
 .hh-barstate .hh-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.hh-barstate.open { color: var(--green); }
-.hh-barstate.closed { color: var(--label3); }
+.hh-barstate.bs-open { color: var(--green); }
+.hh-barstate.bs-shut { color: var(--label3); }
 .hh-batt { color: var(--label); }
 .hh-batt.low { color: var(--red); }
 .hh-bolt { font-size: 10px; color: var(--yellow); }
@@ -181,6 +181,10 @@ body.hh-body { margin: 0; background: #000; overscroll-behavior: none; }
 .hh-sheet { width: 100%; max-height: 88vh; overflow-y: auto; background: #1c1c1e; border-radius: 18px 18px 0 0; padding: 8px 16px 22px; box-sizing: border-box;
   display: flex; flex-direction: column; gap: 12px; animation: hh-up .28s cubic-bezier(.2,.9,.25,1); }
 .hh-sheet > * { flex-shrink: 0; }
+.hh-sheet { position: relative; }
+.hh-sheet-x { position: absolute; top: 10px; right: 12px; width: 30px; height: 30px; border-radius: 50%; border: none;
+  background: rgba(118,118,128,.24); color: rgba(235,235,245,.7); font-size: 14px; line-height: 30px; padding: 0; z-index: 2; }
+.hh-sheet h3 { padding-right: 36px; }
 .hh-sheet .grab { width: 36px; height: 5px; border-radius: 3px; background: rgba(235,235,245,.3); margin: 0 auto 4px; }
 .hh-sheet h3 { margin: 0; font-size: 20px; font-weight: 700; }
 .hh-sheet .hh-card, .hh-sheet .hh-form, .hh-sheet .split-row { background: var(--card2); }

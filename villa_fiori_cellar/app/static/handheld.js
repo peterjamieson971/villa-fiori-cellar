@@ -88,7 +88,9 @@
   function sheet(heading, ...kids) {
     const bg = h("div", { class: "hh-sheet-bg", onclick: e => { if (e.target === bg) bg.close(); } });
     bg.close = () => bg.remove();
-    bg.append(h("div", { class: "hh-sheet" }, h("div", { class: "grab" }), heading ? h("h3", {}, heading) : null, ...kids));
+    bg.append(h("div", { class: "hh-sheet" }, h("div", { class: "grab" }),
+      h("button", { class: "hh-sheet-x", "aria-label": "Close", onclick: () => bg.close() }, "✕"),
+      heading ? h("h3", {}, heading) : null, ...kids));
     root.append(bg);
     return bg;
   }
@@ -151,7 +153,7 @@
     }
     status.replaceChildren(
       h("span", { class: "hh-time" }, time),
-      h("span", { class: "hh-barstate " + (S.barOpen ? "open" : "closed") }, h("span", { class: "hh-dot" }), (S.barOpen ? "Bar open" : "Bar closed") + lvl),
+      h("span", { class: "hh-barstate " + (S.barOpen ? "bs-open" : "bs-shut") }, h("span", { class: "hh-dot" }), (S.barOpen ? "Bar open" : "Bar closed") + lvl),
       right || h("span"));
   }
   async function startStatus() {
@@ -1029,8 +1031,13 @@
       let level = null;
       if (want) { level = await levelSheet0(st.guest_level, "Open the bar"); if (!level) return; }
       try { const r = await api("api/service/bar", { method: "POST", body: { open: want, guest_level: level } }); S.barOpen = r.bar_open;
+        if (level) S.level = level;
+        drawStatus();
         feedback(true, r.bar_open ? "Bar open" : "Bar closed", r.bar_open ? "Guests: " + LEVELS[level] : "Tonight's journal is saved"); show("bar");
-        if (r.journal) sheet("Tonight at The Stagger Inn", journalView(r.journal, true)); }
+        // Tonight's summary, with a clear way out: before, the only way to close it was to tap the thin
+        // strip above it, so it looked as if every button had stopped working.
+        if (r.journal) { const js = sheet("Tonight at The Stagger Inn", journalView(r.journal, true),
+          h("button", { class: "hh-btn primary big wide", style: "margin-top:6px", onclick: () => js.close() }, "Done")); } }
       catch (e) { feedback(false, e.message); }
     } },
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-size:17px;font-weight:600" }, S.barOpen ? "Bar open" : "Bar closed"),
