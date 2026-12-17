@@ -219,3 +219,6 @@
 
 ## 0.1.57
 - The label camera reports which cameras the device has and how each attempt to open one went (to the add-on log), so camera problems on a handheld can be diagnosed. Shorter time limit per attempt.
+
+## 0.1.58
+- Handheld: Take photo opens the handheld's own camera app again. Its built-in barcode scanner keeps the camera system busy, so the web page can't open any of its three cameras ("Could not start video source"), while the camera app always works. The kitchen tablet keeps the hands-free camera.
