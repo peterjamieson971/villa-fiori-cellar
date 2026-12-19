@@ -1122,7 +1122,31 @@
       try { const r = await api("api/cocktails/generate", { method: "POST", body: { count: 8 } }); feedback(true, r.added ? `${r.added} new cocktails` : "No new cocktails this time"); show("bar"); }
       catch (e) { feedback(false, e.message); gen.disabled = false; gen.textContent = "Ask Claude for new cocktails"; }
     } }, ic("spark", 18, "currentColor", 2.2), "Ask Claude for new cocktails");
-    out.push(gen, h("div", { class: "hh-note" }, "Claude only uses what's in stock right now."));
+    out.push(gen, h("div", { class: "hh-note" }, "Claude only uses what's in stock right now, plus what's ticked below."));
+    // In the kitchen: fruit, juice, eggs and so on. Not counted as stock, but cocktails can use them.
+    const pan = await api("api/pantry").catch(() => null);
+    if (pan) {
+      const have = new Set(pan.have);
+      const save = async () => { try { await api("api/pantry", { method: "PUT", body: { items: [...have] } }); } catch (e) { feedback(false, e.message); } };
+      const chips = h("div", { class: "hh-chips", style: "flex-wrap:wrap" });
+      const draw = () => {
+        chips.innerHTML = "";
+        [...new Set([...pan.suggestions, ...have])].forEach(x => chips.append(h("button", { class: "hh-chip" + (have.has(x) ? " on" : ""), onclick: async () => {
+          have.has(x) ? have.delete(x) : have.add(x); draw(); await save();
+        } }, x[0].toUpperCase() + x.slice(1))));
+        chips.append(h("button", { class: "hh-chip", onclick: () => {
+          const inp = h("input", { placeholder: "e.g. passion fruit", style: "width:100%;height:52px;border-radius:14px;border:none;background:#2c2c2e;color:#fff;font-size:18px;padding:0 14px;outline:none;box-sizing:border-box" });
+          const sh = sheet("Something else in the kitchen", inp, h("button", { class: "hh-btn primary big wide", onclick: async () => {
+            const v = inp.value.trim().toLowerCase(); if (!v) return; sh.close(); have.add(v); if (!pan.suggestions.includes(v)) pan.suggestions.push(v); draw(); await save();
+          } }, "Add"));
+          setTimeout(() => inp.focus(), 100);
+        } }, "+ Add"));
+      };
+      draw();
+      out.push(h("div", { class: "row between", style: "margin-top:6px" }, h("span", { class: "hh-sec", style: "margin:0" }, "In the kitchen"),
+        h("span", { class: "hh-s" }, "Tick what you've got")), h("div", { class: "hh-card pad" }, chips),
+        h("div", { class: "hh-note" }, "Fruit, juice, eggs and so on: not counted, but cocktails can use them. Untick when you run out."));
+    }
     return out;
   }
 

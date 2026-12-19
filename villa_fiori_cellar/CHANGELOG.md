@@ -326,3 +326,6 @@
 
 ## 0.1.89
 - "Write cocktails" works again with a well-stocked bar: Claude is asked for three at a time (with shorter methods) instead of eight at once, which ran past its reply length so nothing came back.
+
+## 0.1.90
+- "In the kitchen" on the handheld Bar tab: tick the fruit, juice, eggs and so on that you have (limes, lemons, oranges, mint, cream, egg white, orange and pineapple juice start ticked; grenadine, sugar syrup, bitters and more to pick from, or add your own). They are not counted as stock, but Claude can use them in cocktails and cocktails needing them show as makeable.

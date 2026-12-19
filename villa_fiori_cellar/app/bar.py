@@ -33,12 +33,27 @@ GUEST_FIELDS = ["id", "category", "producer", "name", "vintage", "style", "colou
 
 # --------------------------------------------------------------------------- stock helpers
 
+PANTRY_SUGGESTIONS = ["lime", "lemon", "orange", "mint", "cream", "egg white", "orange juice", "pineapple juice",
+                      "cranberry juice", "apple juice", "tomato juice", "sugar syrup", "grenadine", "angostura bitters",
+                      "honey", "coconut cream", "strawberries", "raspberries", "cucumber", "ginger", "espresso",
+                      "worcestershire sauce", "tabasco", "milk"]
+
+
+def pantry() -> list[str]:
+    """Kitchen things cocktails can use without counting them (fruit, juice, eggs): ticked on the handheld."""
+    try:
+        got = json.loads(db.get_setting("pantry", "[]"))
+    except Exception:  # noqa: BLE001
+        got = []
+    return [str(x).strip().lower() for x in got if str(x).strip()]
+
+
 def in_stock_types() -> set[str]:
-    """Ingredient types available right now: styles of items with a full or part bottle in."""
+    """Ingredient types available right now: styles of items with a full or part bottle in, plus the kitchen."""
     rows = db.rows(
         "SELECT DISTINCT lower(w.style) AS t FROM wines w JOIN bottles b ON b.wine_id=w.id "
         "WHERE w.style != '' AND w.category != 'keg' AND b.status='in' AND (b.level_ml IS NULL OR b.level_ml > 0)")
-    return {r["t"] for r in rows}
+    return {r["t"] for r in rows} | set(pantry())
 
 
 def _bottles_for(item_ids: list[int]) -> list[dict]:
@@ -200,6 +215,10 @@ class TapIn(BaseModel):
 class LevelIn(BaseModel):
     wine_id: int
     level_ml: float = Field(ge=0)
+
+
+class PantryIn(BaseModel):
+    items: list[str] = Field(default_factory=list)
 
 
 class GenIn(BaseModel):
@@ -540,6 +559,24 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         return {"cocktails": [cocktail_out(c, types) for c in db.rows("SELECT * FROM cocktails ORDER BY special DESC, name")],
                 "types": sorted(types)}
 
+
+    @app.get("/api/pantry")
+    def pantry_get(request: Request):
+        require_stock_role(require_display_or_admin(request))
+        have = pantry()
+        return {"have": have, "suggestions": PANTRY_SUGGESTIONS + [x for x in have if x not in PANTRY_SUGGESTIONS]}
+
+    @app.put("/api/pantry")
+    def pantry_put(request: Request, body: PantryIn):
+        require_stock_role(require_display_or_admin(request))
+        items = []
+        for x in body.items:
+            x = str(x).strip().lower()[:40]
+            if x and x not in items:
+                items.append(x)
+        db.set_setting("pantry", json.dumps(items[:60]))
+        hub.push_all({"type": "menu"})     # cocktails that need these may be makeable now
+        return {"have": items}
 
     @app.post("/api/cocktails/generate")
     async def cocktails_generate(request: Request, body: GenIn):

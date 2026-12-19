@@ -152,6 +152,12 @@ for it, n in ((gin, 1), (tonic, 4), (verm, 1)):
     c.post("api/bottles", headers=A, json={"wine_id": it["id"], "shelf_id": rack["shelves"][0]["id"], "count": n})
 check(c.post("api/wines", headers=A, json={"category": "perry-ish", "producer": "x"}).status_code == 400, "unknown category refused")
 
+pan = c.get("api/pantry", headers=A).json()
+check("lime" in pan["have"] and "pineapple juice" in pan["have"] and "grenadine" in pan["suggestions"], f"kitchen starts with fruit and juice ticked: {pan['have']}")
+check("lime" in c.get("api/cocktails", headers=A).json()["types"], "kitchen things count as ingredients")
+c.put("api/pantry", headers=A, json={"items": ["Lime", "lime", " mint ", "Passion Fruit"]})
+check(c.get("api/pantry", headers=A).json()["have"] == ["lime", "mint", "passion fruit"], "kitchen list saved, tidied")
+check(c.put("api/pantry", headers=D, json={"items": []}).status_code in (401, 403), "guest screens can't change the kitchen list")
 g = c.post("api/cocktails/generate", headers=A, json={"count": 8}).json()
 check(g["added"] == 1, f"only cocktails we can make are kept ({g})")
 cks = {x["name"]: x for x in c.get("api/cocktails", headers=A).json()["cocktails"]}

@@ -229,6 +229,8 @@ DEFAULT_ROLES = [
 DEFAULT_SETTINGS = {
     "bar_open": "1",
     "guest_level": "good",
+    # Kitchen things cocktails can use that aren't counted as stock (fruit, juice, eggs...). Set on the handheld.
+    "pantry": '["lime", "lemon", "orange", "mint", "cream", "egg white", "orange juice", "pineapple juice"]',
 }
 
 
