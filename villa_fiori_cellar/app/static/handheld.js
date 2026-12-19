@@ -466,7 +466,7 @@
   }
 
   function serveText(l) {
-    if (l.kind === "tap") return l.serve === "glass" ? "Frozen · Ninja SLUSHi" : (l.serve === "half" ? "Half pint" : "Pint") + " · PerfectDraft";
+    if (l.kind === "tap") return l.serve === "glass" ? "Glass · Ninja SLUSHi" : (l.serve === "half" ? "Half pint" : "Pint") + " · PerfectDraft";
     if (l.kind === "cocktail") return l.recipe ? `${l.recipe.glass ? l.recipe.glass + " glass" : "Cocktail"} · tap for the recipe` : "Cocktail";
     const s = l.serve ? l.serve.replace(/ · /g, ", ") : (l.category === "wine" ? "Bottle" : "");
     return [s ? s[0].toUpperCase() + s.slice(1) : "", l.mixer ? "with " + l.mixer : ""].filter(Boolean).join(" ");

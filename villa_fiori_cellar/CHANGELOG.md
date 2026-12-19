@@ -320,3 +320,6 @@
 
 ## 0.1.87
 - The slushy machine pours a glass, not a pint: "Glass of Frozen Strawberry Daiquiri" on the handheld's pour messages, Poured tonight list and take-back sheet; "A glass" in the guest basket; "Glass" in the night's journal.
+
+## 0.1.88
+- Handheld order cards say "Glass · Ninja SLUSHi" rather than adding "Frozen": the drink's own name says what it is.
