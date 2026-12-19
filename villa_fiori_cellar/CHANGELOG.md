@@ -317,3 +317,6 @@
 - Handheld Pour: tap a drink under "Poured tonight" to take it back. It goes back on stock (the slushy or PerfectDraft gets its glass back, a bottle goes back on the shelf, a glass goes back in its bottle) and off tonight's list.
 - Scanning no longer leaves the keyboard up: the scan box is focused read-only first, and Fully Kiosk is asked to put the keyboard away after each scan.
 - Quieter log: the Home Assistant checks every 3 seconds are no longer written to it.
+
+## 0.1.87
+- The slushy machine pours a glass, not a pint: "Glass of Frozen Strawberry Daiquiri" on the handheld's pour messages, Poured tonight list and take-back sheet; "A glass" in the guest basket; "Glass" in the night's journal.

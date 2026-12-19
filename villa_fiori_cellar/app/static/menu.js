@@ -375,7 +375,7 @@
 
   function addToBasket(it, choices, qty) {
     let serve = "", mixer_id = null, sv = "";
-    if (it.cat === "slushy") { serve = "glass"; sv = "Frozen"; }
+    if (it.cat === "slushy") { serve = "glass"; sv = "A glass"; }
     else if (it.kind === "item" && optionsOf(it).length) { serve = choices.serve; sv = choices.serve; }
     else if (it.kind === "tap") { serve = choices.serve; sv = choices.serve === "half" ? "Half pint" : "Pint"; }
     else if (it.cat === "wine") { serve = choices.serve; sv = choices.serve === "glass" ? "A glass" : "The bottle"; }

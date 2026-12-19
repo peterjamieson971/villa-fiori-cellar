@@ -95,7 +95,7 @@ def via_of(o: dict, phone_ids: Optional[set] = None, names: Optional[dict] = Non
 
 def _serve_label(l: dict) -> str:
     if l["kind"] == "tap":
-        return "Frozen" if l["serve"] == "glass" else ("Half" if l["serve"] == "half" else "Pint")
+        return "Glass" if l["serve"] == "glass" else ("Half" if l["serve"] == "half" else "Pint")
     if l["kind"] == "cocktail":
         return "Cocktail"
     s = (l["serve"] or "").split(" · ")

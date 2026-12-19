@@ -244,7 +244,7 @@
     try { r = await api("api/orders/scan", { method: "POST", body: { code } }); }
     catch (e) { feedback(false, e.message); return; }
     if (r.served) {
-      const what = r.serve === "half" ? "Half of " + r.title : r.serve === "pint" ? "Pint of " + r.title : r.title;
+      const what = tapWord(r.serve) + r.title;
       feedback(true, `${what} for ${r.guest}`, r.order.status === "ready" ? "Order ready to take over" : "Marked made");
       await refreshOrders(false); show("orders");
       return;
@@ -529,15 +529,18 @@
     out.push(h("button", { class: "hh-btn wide", onclick: chooseSheet }, "Choose without scanning"));
     if (rec.poured.length) {
       out.push(h("div", { class: "hh-sec" }, "Poured tonight · tap one to take it back"), h("div", { class: "hh-card" }, rec.poured.map(p => h("button", { class: "hh-row", onclick: () => undoSheet(p) },
-        h("div", { class: "grow" }, h("div", { class: "hh-t" }, `${p.qty > 1 ? p.qty + " × " : ""}${p.kind === "tap" ? (p.serve === "half" ? "Half of " : "Pint of ") : ""}${p.name}`),
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, `${p.qty > 1 ? p.qty + " × " : ""}${p.kind === "tap" ? tapWord(p.serve) : ""}${p.name}`),
           h("div", { class: "hh-s" }, [p.kind === "item" && p.serve ? p.serve[0].toUpperCase() + p.serve.slice(1) : "", "for " + p.guest].filter(Boolean).join(" · "))),
         h("span", { class: "hh-s" }, ago(p.created_at))))));
     }
     return out;
   }
 
+  // PerfectDraft: a pint or a half. The slushy machine: a glass (nobody wants a pint of frozen daiquiri).
+  function tapWord(serve) { return serve === "half" ? "Half of " : serve === "pint" ? "Pint of " : serve === "glass" ? "Glass of " : ""; }
+
   function undoSheet(p) {
-    const what = `${p.qty > 1 ? p.qty + " × " : ""}${p.kind === "tap" ? (p.serve === "half" ? "Half of " : p.serve === "pint" ? "Pint of " : "") : ""}${p.name}`;
+    const what = `${p.qty > 1 ? p.qty + " × " : ""}${p.kind === "tap" ? tapWord(p.serve) : ""}${p.name}`;
     const sh = sheet("Take this back?",
       h("div", { class: "hh-t", style: "font-size:18px" }, what),
       h("div", { class: "hh-s", style: "margin:4px 0 16px" }, "For " + p.guest + " · " + ago(p.created_at) + ". It goes back on stock and off tonight's list."),
@@ -555,7 +558,7 @@
     try { r = await api("api/pour", { method: "POST", body: Object.assign({ guest: S.who }, body) }); }
     catch (e) { feedback(false, e.message); return; }
     if (r.poured) {
-      const what = r.serve === "half" ? "Half of " + r.title : r.serve === "pint" ? "Pint of " + r.title : r.title;
+      const what = tapWord(r.serve) + r.title;
       feedback(true, (r.qty > 1 ? r.qty + " × " : "") + what, "For " + r.guest + " · off stock");
       if (S.tab === "pour") show("pour");
       return;
