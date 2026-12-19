@@ -295,7 +295,8 @@ async def write_cocktails(types: list[str], existing: list[str], ai_task_entity:
         f"as given: {', '.join(have + ALWAYS_AVAILABLE)}. Every ingredient's type must be one of them. "
         "Include well-known classics that can be made with them, and two or three house specials of your own. "
         f"Don't repeat these existing cocktails: {', '.join(existing) or 'none'}. Measures in ml, UK style "
-        "(25 ml or 50 ml spirit measures). British English. Return the recipes field as a JSON array only."
+        "(25 ml or 50 ml spirit measures). Keep each description to one sentence and the method to two or three "
+        "short sentences. British English. Return the recipes field as a JSON array only."
     )
     out = await _generate("Write cocktails", ai_task_entity, instructions, COCKTAIL_STRUCTURE, timeout=120)
     raw = out.get("recipes", "").strip()

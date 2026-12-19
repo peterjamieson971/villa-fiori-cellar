@@ -323,3 +323,6 @@
 
 ## 0.1.88
 - Handheld order cards say "Glass · Ninja SLUSHi" rather than adding "Frozen": the drink's own name says what it is.
+
+## 0.1.89
+- "Write cocktails" works again with a well-stocked bar: Claude is asked for three at a time (with shorter methods) instead of eight at once, which ran past its reply length so nothing came back.

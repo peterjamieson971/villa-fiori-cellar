@@ -551,10 +551,23 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             raise HTTPException(400, "Add some spirits (with their style) first; Claude builds cocktails from them.")
         existing = [r["name"] for r in db.rows("SELECT name FROM cocktails")]
         t0 = time.time()
-        try:
-            recipes = await ha.write_cocktails(types, existing, opts["ai_task_entity"], body.count)
-        except Exception as e:  # noqa: BLE001
-            log.warning("Cocktail writing failed: %s", e)
+        # A few at a time: asking for eight in one go ran Claude past its reply length and nothing came back.
+        recipes, failed = [], None
+        want = max(1, body.count)
+        while len(recipes) < want:
+            try:
+                got = await ha.write_cocktails(types, existing + [r["name"] for r in recipes], opts["ai_task_entity"],
+                                               min(3, want - len(recipes)))
+            except Exception as e:  # noqa: BLE001
+                log.warning("Cocktail writing failed: %s", e)
+                failed = e
+                break
+            seen = {e.lower() for e in existing} | {r["name"].strip().lower() for r in recipes}
+            new = [r for r in got if r["name"].strip().lower() not in seen]
+            if not new:
+                break       # nothing new came back: that's all Claude can make from what's in stock
+            recipes += new
+        if not recipes and failed is not None:
             raise HTTPException(502, "Claude couldn't write cocktails this time. Try again.")
         added = []
         with db.tx() as c:
