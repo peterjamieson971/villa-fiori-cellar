@@ -900,6 +900,68 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         push_service({"type": "orders"})
         return {"poured": True, "title": name, "serve": body.serve, "qty": body.qty, "guest": body.guest.strip() or "Bar", "order_id": oid}
 
+    def _unpour(c, item_ids: list[int], ml: float) -> None:
+        """Put ml back into the bottle these items were last poured from (reopening it if that emptied it)."""
+        if not item_ids or ml <= 0:
+            return
+        marks = ",".join("?" * len(item_ids))
+        b = db.row(f"SELECT b.*, w.size_ml FROM bottles b JOIN wines w ON w.id=b.wine_id WHERE b.wine_id IN ({marks}) "
+                   f"AND b.last_poured_at IS NOT NULL AND (b.status='in' OR b.removed_at > ?) "
+                   f"ORDER BY b.last_poured_at DESC LIMIT 1", (*item_ids, time.time() - 16 * 3600))
+        if not b:
+            return
+        size = float(b["size_ml"] or 700)
+        level = min(size, (b["level_ml"] or 0) + ml)
+        c.execute("UPDATE bottles SET level_ml=?, status='in', removed_at=NULL WHERE id=?",
+                  (None if level >= size - 1 and not b["opened_at"] else level, b["id"]))
+
+    @app.post("/api/pour/{oid}/undo")
+    def pour_undo(request: Request, oid: int):
+        """Take back a drink poured on the handheld by mistake: put it back on stock and forget it was poured."""
+        require_service(request)
+        o = db.row("SELECT * FROM orders WHERE id=? AND source='bar'", (oid,))
+        if not o:
+            raise HTTPException(404, "That pour isn't there any more")
+        if o["created_at"] < time.time() - 16 * 3600:
+            raise HTTPException(409, "Only tonight's pours can be taken back")
+        lines = db.rows("SELECT * FROM order_lines WHERE order_id=?", (oid,))
+        with db.tx() as c:
+            for l in lines:
+                if not l["made"]:
+                    continue
+                qty = l["qty"] or 1
+                if l["kind"] == "tap":
+                    t = db.row("SELECT * FROM taps WHERE id=?", (l["ref_id"],))
+                    if t:
+                        ml = (SLUSHY_GLASS_ML if t["kind"] == "slushy" else HALF_ML if l["serve"] == "half" else PINT_ML) * qty
+                        c.execute("UPDATE taps SET poured_ml = MAX(0, poured_ml - ?) WHERE id=?", (ml, t["id"]))
+                elif l["kind"] == "cocktail":
+                    ck = db.row("SELECT ingredients FROM cocktails WHERE id=?", (l["ref_id"],))
+                    for i in json.loads(ck["ingredients"]) if ck else []:
+                        t = str(i.get("type", "")).lower()
+                        if i.get("ml") and t not in ha.ALWAYS_AVAILABLE:
+                            _unpour(c, items_of_type(t), float(i["ml"]) * qty)
+                else:
+                    w = db.row("SELECT category, untracked FROM wines WHERE id=?", (l["ref_id"],))
+                    if not w or w["untracked"]:
+                        pass
+                    elif w["category"] == "wine" and l["serve"] == "glass":
+                        _unpour(c, [l["ref_id"]], GLASS_ML * qty)
+                    elif w["category"] == "spirit":
+                        _unpour(c, [l["ref_id"]], (DOUBLE_ML if "double" in (l["serve"] or "") else SINGLE_ML) * qty)
+                        if l["mixer_id"]:
+                            _unpour(c, [l["mixer_id"]], MIXER_ML * qty)
+                    else:
+                        for b in db.rows("SELECT id FROM bottles WHERE wine_id=? AND status='consumed' AND removed_at > ? "
+                                         "ORDER BY removed_at DESC LIMIT ?", (l["ref_id"], o["created_at"] - 5, qty)):
+                            c.execute("UPDATE bottles SET status='in', removed_at=NULL WHERE id=?", (b["id"],))
+            c.execute("DELETE FROM order_lines WHERE order_id=?", (oid,))
+            c.execute("DELETE FROM orders WHERE id=?", (oid,))
+        log.info("Pour %s (%s for %s) taken back", oid, ", ".join(l["name"] for l in lines), o["guest"])
+        hub.push_all({"type": "menu"})
+        push_service({"type": "orders"})
+        return {"ok": True}
+
     @app.get("/api/pour/recent")
     def pour_recent(request: Request):
         require_service(request)

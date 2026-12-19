@@ -30,6 +30,7 @@ from . import barcode, db, ha, phone, printing
 from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)   # the role sync asks Home Assistant every 3 s; keep those lines out of the log
 log = logging.getLogger("cellar")
 
 APP_DIR = Path(__file__).parent

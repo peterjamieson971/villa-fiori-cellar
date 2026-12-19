@@ -528,12 +528,26 @@
       h("div", { class: "hh-pill blue" }, "For " + S.who)));
     out.push(h("button", { class: "hh-btn wide", onclick: chooseSheet }, "Choose without scanning"));
     if (rec.poured.length) {
-      out.push(h("div", { class: "hh-sec" }, "Poured tonight"), h("div", { class: "hh-card" }, rec.poured.map(p => h("div", { class: "hh-row" },
+      out.push(h("div", { class: "hh-sec" }, "Poured tonight · tap one to take it back"), h("div", { class: "hh-card" }, rec.poured.map(p => h("button", { class: "hh-row", onclick: () => undoSheet(p) },
         h("div", { class: "grow" }, h("div", { class: "hh-t" }, `${p.qty > 1 ? p.qty + " × " : ""}${p.kind === "tap" ? (p.serve === "half" ? "Half of " : "Pint of ") : ""}${p.name}`),
           h("div", { class: "hh-s" }, [p.kind === "item" && p.serve ? p.serve[0].toUpperCase() + p.serve.slice(1) : "", "for " + p.guest].filter(Boolean).join(" · "))),
         h("span", { class: "hh-s" }, ago(p.created_at))))));
     }
     return out;
+  }
+
+  function undoSheet(p) {
+    const what = `${p.qty > 1 ? p.qty + " × " : ""}${p.kind === "tap" ? (p.serve === "half" ? "Half of " : p.serve === "pint" ? "Pint of " : "") : ""}${p.name}`;
+    const sh = sheet("Take this back?",
+      h("div", { class: "hh-t", style: "font-size:18px" }, what),
+      h("div", { class: "hh-s", style: "margin:4px 0 16px" }, "For " + p.guest + " · " + ago(p.created_at) + ". It goes back on stock and off tonight's list."),
+      h("button", { class: "hh-btn big wide", style: "background:#ff453a;color:#fff", onclick: async () => {
+        sh.close();
+        try { await api("api/pour/" + p.id + "/undo", { method: "POST" }); feedback(true, "Taken back", what); }
+        catch (e) { feedback(false, e.message); }
+        show("pour");
+      } }, "Take it back"),
+      h("button", { class: "hh-btn wide", style: "margin-top:10px", onclick: () => sh.close() }, "Keep it"));
   }
 
   async function pourIt(body) {

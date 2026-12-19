@@ -312,3 +312,8 @@
 
 ## 0.1.85
 - Home Assistant can now choose what each tablet does. A drop-down named input_select.display_role_<display name> (for example input_select.display_role_guest_room_tablet) with the role names as options moves that display to the chosen role, and a change made in the Cellar moves the drop-down to match. On restart the Cellar's own setting always wins, so no screen changes by itself.
+
+## 0.1.86
+- Handheld Pour: tap a drink under "Poured tonight" to take it back. It goes back on stock (the slushy or PerfectDraft gets its glass back, a bottle goes back on the shelf, a glass goes back in its bottle) and off tonight's list.
+- Scanning no longer leaves the keyboard up: the scan box is focused read-only first, and Fully Kiosk is asked to put the keyboard away after each scan.
+- Quieter log: the Home Assistant checks every 3 seconds are no longer written to it.

@@ -248,6 +248,7 @@ function onScan(fn) { scanHandler = fn; }
         }
         buf = ""; times = [];
         scanHandler(code.trim());
+        if (window.__hideKb) { setTimeout(window.__hideKb, 150); setTimeout(window.__hideKb, 700); }
         return;
       }
       buf = ""; times = [];
@@ -322,10 +323,15 @@ function scanCatcher() {
   box.tabIndex = -1;
   box.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;pointer-events:none;caret-color:transparent;";
   document.body.append(box);
+  // Fully Kiosk (with its JavaScript interface on) can put the keyboard away. A scan into this box should
+  // never leave a keyboard up, whatever the scanner's own keyboard decides to do.
+  const hideKb = () => { try { if (window.fully && fully.hideKeyboard && document.activeElement === box) fully.hideKeyboard(); } catch (_) {} };
+  window.__hideKb = hideKb;
   const take = () => {
     const code = box.value.replace(/[\r\n]+/g, "").trim();
     box.value = "";
     if (code.length >= 3 && scanHandler) scanHandler(code);
+    setTimeout(hideKb, 150); setTimeout(hideKb, 700);
   };
   // A scanner that sends keys is caught by the shared listener above; one that pastes the text in
   // ends with a line break or an Enter, caught here.
@@ -338,7 +344,11 @@ function scanCatcher() {
     && !/^(button|checkbox|radio|range|file|submit|color)$/i.test(el.type || "")));
   const grab = () => {
     if (document.hidden || editable(document.activeElement)) return;
+    if (document.activeElement === box) return;
+    // Focus it read-only first: Android doesn't raise the keyboard for a read-only box, then it takes text again.
+    box.readOnly = true;
     try { box.focus({ preventScroll: true }); } catch (_) {}
+    setTimeout(() => { box.readOnly = false; hideKb(); }, 30);
   };
   const soon = () => setTimeout(grab, 60);
   document.addEventListener("focusout", soon, true);
@@ -2101,7 +2111,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.85";
+const APP_VERSION = "0.1.86";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
