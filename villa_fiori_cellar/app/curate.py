@@ -114,7 +114,7 @@ async def classify_with_claude(entity: str, limit: int = 200) -> dict:
 
 import json
 
-LOCKABLE = ["wine_type", "main_grape", "blend", "grapes", "drink_from", "drink_to", "peak_from", "peak_to",
+LOCKABLE = ["vintage", "wine_type", "main_grape", "blend", "grapes", "drink_from", "drink_to", "peak_from", "peak_to",
             "tasting_notes", "about", "profile", "food_pairing", "description", "abv", "alcohol_free", "region",
             "country", "acclaim"]
 WINDOW_FIELDS = ["drink_from", "drink_to", "peak_from", "peak_to"]
@@ -185,14 +185,27 @@ def apply_research(wid: int, r: dict, source: str) -> dict:
         new_win = {f: _year(r.get(f)) for f in WINDOW_FIELDS}
         have_new = new_win["drink_from"] or new_win["drink_to"]
         cur_basis = w["window_basis"] or ("label" if (w["drink_from"] or w["drink_to"]) else "")
-        rank = {"": 0, "label": 1, "estimated": 2, "researched": 3, "you": 9}
+        rank = {"": 0, "label": 1, "estimated": 2, "style": 2, "researched": 3, "you": 9}
+        # The vintage, read off the label in the photo: a non-vintage guess is worse than the real year.
+        vin = _year(r.get("vintage"))
+        if vin and not w["vintage"] and "vintage" not in lk:
+            _set(c, wid, "vintage", w["vintage"], vin, source)
+            changed += 1
+            w = dict(w) | {"vintage": vin}
+        conf = (r.get("confidence") or "").strip().lower()[:10]
+        if basis == "estimated" or (have_new and not basis):
+            # Nothing specific was found: for an everyday wine, the standard rule for its style is the honest answer.
+            rule = wt.rule_window(dict(w) | {"wine_type": wt.normal_type(r.get("wine_type") or "") or w["wine_type"]})
+            if rule:
+                new_win = {"drink_from": rule[0], "drink_to": rule[1], "peak_from": "", "peak_to": ""}
+                have_new, basis, conf = True, "style", "medium"
         if have_new and not (lk & set(WINDOW_FIELDS)) and rank.get(basis, 1) >= rank.get(cur_basis, 0):
             for f in WINDOW_FIELDS:
                 if new_win[f] != (w[f] or ""):
                     _set(c, wid, f, w[f], new_win[f], source)
                     changed += 1
             c.execute("UPDATE wines SET window_basis=?, window_confidence=?, window_sources=? WHERE id=?",
-                      (basis or "estimated", (r.get("confidence") or "").strip().lower()[:10],
+                      (basis or "estimated", conf,
                        json.dumps([{"title": str(x.get("title", ""))[:120], "url": str(x.get("url", ""))}
                                    for x in _json_list(r.get("sources")) if isinstance(x, dict) and x.get("url")][:3]), wid))
         # Acclaim: scores, awards, producer standing.
@@ -255,25 +268,47 @@ def apply_research(wid: int, r: dict, source: str) -> dict:
     return {"changed": changed, "suggested": suggested, "status_before": before, "status_after": after}
 
 
-def cost_of(usage: dict) -> float:
-    """Estimated cost in US dollars from the rates in Settings (per million tokens, per 1,000 searches)."""
-    p_in = float(db.get_setting("price_in", "3") or 3)
-    p_out = float(db.get_setting("price_out", "15") or 15)
+def cost_of(usage: dict, model: str = "") -> float:
+    """Estimated cost in US dollars: the model's list price, or the rates in Settings for any other model."""
+    p_in, p_out = wt.MODEL_PRICES.get(model or RESEARCH_CFG.get("model") or "", (None, None))
+    if p_in is None:
+        p_in = float(db.get_setting("price_in", "2") or 2)
+        p_out = float(db.get_setting("price_out", "10") or 10)
     p_s = float(db.get_setting("price_search", "10") or 10)
     return round(usage.get("input", 0) / 1e6 * p_in + usage.get("output", 0) / 1e6 * p_out + usage.get("searches", 0) / 1000 * p_s, 4)
 
 
-RESEARCH_CFG = {"api_key": "", "model": ""}
+RESEARCH_CFG = {"api_key": "", "model": "", "label_dir": ""}
 
 
-async def research_one(wid: int, entity: str, source: str = "Research now") -> dict:
+def _photo(w: dict) -> bytes | None:
+    name = (w.get("label_image") or "").strip()
+    if not name or "/" in name or not RESEARCH_CFG.get("label_dir"):
+        return None
+    from pathlib import Path
+    p = Path(RESEARCH_CFG["label_dir"]) / name
+    try:
+        return p.read_bytes() if p.exists() and p.stat().st_size < 12 * 1024 * 1024 else None
+    except OSError:
+        return None
+
+
+def deep_model() -> str:
+    return db.get_setting("research_model_deep", "") or RESEARCH_CFG.get("model") or "claude-sonnet-5-5"
+
+
+async def research_one(wid: int, entity: str, source: str = "Research now", deep: bool = False) -> dict:
     w = db.row("SELECT * FROM wines WHERE id=?", (wid,))
     if not w:
         return {"error": "No such wine"}
-    r = await ha.research_wine(w, entity, RESEARCH_CFG["api_key"], RESEARCH_CFG["model"])
+    model = deep_model() if deep else RESEARCH_CFG["model"]
+    r = await ha.research_wine(w, entity, RESEARCH_CFG["api_key"], model, image=_photo(w), deep=deep)
     out = apply_research(wid, r, source)
+    if deep:
+        with db.tx() as c:
+            c.execute("UPDATE wines SET deep_at=? WHERE id=?", (time.time(), wid))
     out["usage"] = dict(ha.LAST_USAGE)
-    out["cost"] = cost_of(ha.LAST_USAGE) if ha.LAST_USAGE.get("route") == "direct" else None
+    out["cost"] = cost_of(ha.LAST_USAGE, model or "claude-sonnet-5-5") if ha.LAST_USAGE.get("route") == "direct" else None
     log.info("Researched %s %s: %d changed, %d suggested", w["producer"], w["name"], out["changed"], out["suggested"])
     return out
 
@@ -302,7 +337,50 @@ def queue(limit: int) -> list[dict]:
     return [w for _, _, w in scored[:limit]]
 
 
-async def nightly(entity: str, notify_service: str = "", limit: int | None = None, source: str = "Nightly research") -> dict:
+def unsure(w: dict) -> bool:
+    """Researched, but the window is still a guess (not one of the standard style rules)."""
+    return bool(w["researched_at"]) and w["window_basis"] != "style" and (
+        w["window_basis"] == "estimated" or w["window_confidence"] == "low" or not (w["drink_from"] or w["drink_to"]))
+
+
+def deep_queue(limit: int) -> list[dict]:
+    """Wines for the second, harder pass: unsure ones not tried hard in the last 30 days."""
+    rows = db.rows("SELECT w.* FROM wines w WHERE w.category='wine' AND EXISTS "
+                   "(SELECT 1 FROM bottles b WHERE b.wine_id=w.id AND b.status='in')")
+    cut = time.time() - 30 * 86400
+    todo = [w for w in rows if unsure(w) and (w["deep_at"] or 0) < cut and "drink_from" not in locked(w)]
+    todo.sort(key=lambda w: w["researched_at"] or 0)
+    return todo[:limit]
+
+
+def apply_rule_windows() -> int:
+    """Everyday wines with no window at all get their style's usual one straight away; research can improve it."""
+    n = 0
+    rows = db.rows("SELECT w.* FROM wines w WHERE w.category='wine' AND COALESCE(w.drink_from,'')='' AND COALESCE(w.drink_to,'')='' AND EXISTS "
+                   "(SELECT 1 FROM bottles b WHERE b.wine_id=w.id AND b.status='in')")
+    for w in rows:
+        if locked(w) & set(WINDOW_FIELDS):
+            continue
+        rule = wt.rule_window(w)
+        if not rule:
+            continue
+        with db.tx() as c:
+            _set(c, w["id"], "drink_from", "", rule[0], "Rule for its style")
+            _set(c, w["id"], "drink_to", "", rule[1], "Rule for its style")
+            c.execute("UPDATE wines SET window_basis='style', window_confidence='medium' WHERE id=?", (w["id"],))
+        n += 1
+    if n:
+        log.info("Gave %d everyday wines their style's usual drinking window", n)
+    return n
+
+
+async def deep_only(entity: str, limit: int) -> dict:
+    """Just the second, harder pass, from the Run button."""
+    return await nightly(entity, "", limit=0, source="Second pass by hand", deep_limit=limit, force_deep=True)
+
+
+async def nightly(entity: str, notify_service: str = "", limit: int | None = None, source: str = "Nightly research",
+                  deep_limit: int | None = None, force_deep: bool = False) -> dict:
     if _running["busy"]:
         return {"busy": True}
     _running["busy"] = True
@@ -333,6 +411,29 @@ async def nightly(entity: str, notify_service: str = "", limit: int | None = Non
             if r.get("status_after") in ("soon", "past") and r.get("status_before") != r.get("status_after"):
                 summary["soon" if r["status_after"] == "soon" else "past"].append(name)
             await asyncio.sleep(2)
+        # The second pass: wines it's still unsure of get a harder search (more searches, maybe a stronger model).
+        summary["deep"] = 0
+        if (force_deep or db.get_setting("curate_deep", "1") == "1") and summary["errors"] < 3:
+            n_deep = deep_limit if deep_limit is not None else int(db.get_setting("curate_deep_limit", "5") or 5)
+            for w in deep_queue(n_deep):
+                try:
+                    r = await research_one(w["id"], entity, source if force_deep else source + " · second pass", deep=True)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Second pass failed for %s: %s", w["name"], e)
+                    summary["errors"] += 1
+                    continue
+                summary["deep"] += 1
+                summary["checked"] += 1
+                summary["updated"] += 1 if r.get("changed") else 0
+                for k in ("input", "output", "searches"):
+                    summary["usage"][k] += (r.get("usage") or {}).get(k, 0)
+                summary["cost"] = round(summary["cost"] + (r.get("cost") or 0), 4)
+                summary["route"] = (r.get("usage") or {}).get("route", summary["route"])
+                name = " ".join(x for x in (w["producer"], w["name"], w["vintage"]) if x)
+                summary["wines"].append({"id": w["id"], "name": name, "changed": r.get("changed", 0),
+                                         "status": r.get("status_after", ""), "deep": True})
+                await asyncio.sleep(2)
+        apply_rule_windows()
     finally:
         _running["busy"] = False
     summary["took_s"] = round(time.time() - started)
@@ -342,7 +443,7 @@ async def nightly(entity: str, notify_service: str = "", limit: int | None = Non
         runs = json.loads(db.get_setting("curate_runs", "[]") or "[]")
     except Exception:  # noqa: BLE001
         runs = []
-    runs = ([{k: summary[k] for k in ("at", "source", "checked", "updated", "errors", "cost", "usage", "route", "took_s")}] + runs)[:60]
+    runs = ([{k: summary.get(k) for k in ("at", "source", "checked", "updated", "errors", "cost", "usage", "route", "took_s", "deep")}] + runs)[:60]
     db.set_setting("curate_runs", json.dumps(runs))
     log.info("Curation: %d checked, %d updated, %d suggestions, %d errors in %ds",
              summary["checked"], summary["updated"], summary["suggested"], summary["errors"], summary["took_s"])

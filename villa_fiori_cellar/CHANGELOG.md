@@ -372,3 +372,12 @@
 
 ## 0.1.97 — Wine board fix
 - Kitchen Wine board: the list under "Find or pair" showed "[object HTMLDivElement]" instead of the wines. Fixed for the drink-soon list, the filter tiles, search and pairing.
+
+## 0.1.98 — wine types on the menu, inventory, smarter research
+- Ordering screen: under Wine, a row of the types you have in stock (All wine · Champagne · Sparkling · White · Rosé · Red…), with counts. Types you have none of don't appear. On the iPad they also sit under Wine in the side bar.
+- Reports → Inventory: bottles in by category, and by kind within it: wine by type, beer by style (IPA, lager, stout…), spirits by family (gin, rum, whisky…). Tap a wine type to see those wines. The type filter only lists types in stock, with bottle counts.
+- Everyday wines (no strong critic score, under £30, not Special or Private) that nobody publishes a window for get their style's usual one, marked "Standard for its style", and no longer appear in Needs a look. Wines with no window get one straight away; research can still improve it.
+- Research now sends the bottle's picture, so Claude reads the vintage, grapes and ABV off the label. A vintage read off the label is filled in when the wine has none.
+- Second pass: after the nightly run, up to 5 wines it's still unsure of get a harder search (twice the searches, the barcode, shop and importer pages), with Sonnet 5.5 or Opus 5.5. It can also be run by hand. Needs a look now says why each wine is there.
+- Costs use each model's own price (Sonnet 5.5 $2/$10, Opus 5.5 $4/$20 per million tokens); earlier runs, priced at $3/$15, are worked out again.
+- Fixes: a wine whose type was worked out on adding (e.g. Prosecco) now gets its colour; choices like "Plain ,With cream" are tidied when an item is added; always-available colas are offered for barcode linking again. Several tests had silently stopped running; they all run now.

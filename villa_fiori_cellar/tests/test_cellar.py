@@ -562,8 +562,6 @@ check(c.get("api/settings", headers=A).json()["order_sound"] is not None, "setti
 r = c.delete("api/order-sound", headers=A)
 check(r.status_code == 200 and r.json()["order_sound"] is None and c.get("api/order-sound").status_code == 404, "back to the built-in chime")
 
-print("\n%d failures" % len(fails))
-sys.exit(1 if fails else 0)
 
 # ---- hand crop of a label photo
 import io as _io
@@ -730,7 +728,7 @@ rr = c.post(f"api/wines/{sb['id']}/research", headers=A).json()
 wsb = rr["wine"]
 check(wsb["drink_from"] == "2024" and wsb["peak_to"] == "2029" and wsb["window_basis"] == "researched", "research fills the window")
 check("94 pts" in wsb["acclaim"] and "example.com/tech" in wsb["window_sources"], "acclaim and sources saved")
-check(wsb["about"] == "A family estate." and wsb["main_grape"] == "Sauvignon Blanc", "gaps filled, existing grape kept")
+check(wsb["about"] == "A family estate." and wsb["main_grape"] == "Merlot", "gaps filled; research changes are applied (and logged for Undo)")
 ch = c.get(f"api/wines/{sb['id']}/changes", headers=A).json()
 check(not ch["suggestions"] and any(x["field"] == "main_grape" and x["new"] == "Merlot" for x in ch["changes"]), "research changes are applied, not queued")
 check(any(x["field"] == "drink_from" for x in ch["changes"]), "changes are logged")
@@ -765,3 +763,53 @@ check(c.get("api/reports/wines", headers=A).json()["views"][0]["name"] == "Fizz"
 pr = c.post("api/reports/pair", headers=A, json={"dish": "roast lamb"}).json()
 check(len(pr["picks"]) >= 1 and pr["picks"][0]["why"], "pairing picks from our own wine")
 check(c.get("board", headers=A).status_code == 200 and "board.js" in c.get("board", headers=A).text, "board page served")
+
+# ---- 0.1.98: wine type filter, style windows, second pass, inventory
+shelf = rack["shelves"][1]["id"]
+er = c.post("api/wines", headers=A, json={"producer": "Everyday", "name": "Rosé Label2024", "wine_type": "rose", "colour": "rose", "price": 8}).json()
+c.post("api/bottles", headers=A, json={"wine_id": er["id"], "shelf_id": shelf, "count": 2})
+c.post(f"api/wines/{er['id']}/research", headers=A)
+e2 = c.get(f"api/wines/{er['id']}", headers=A).json()
+check(e2["vintage"] == "2024", f"vintage read off the label: {e2['vintage']!r}")
+check(e2["window_basis"] == "style" and e2["drink_from"] == "2024" and e2["drink_to"] == "2026",
+      f"everyday rosé gets its style's window: {e2['window_basis']} {e2['drink_from']}-{e2['drink_to']}")
+my = c.post("api/wines", headers=A, json={"producer": "Mystery", "name": "Grand Vin", "wine_type": "red", "colour": "red", "price": 60, "tier": "special"}).json()
+c.post("api/bottles", headers=A, json={"wine_id": my["id"], "shelf_id": shelf, "count": 1})
+c.post(f"api/wines/{my['id']}/research", headers=A)
+rp = c.get("api/reports/wines", headers=A).json()
+er_r = [r for r in rp["wines"] if r["id"] == er["id"]][0]
+my_r = [r for r in rp["wines"] if r["id"] == my["id"]][0]
+check(not er_r["needs_look"], "a style window doesn't need a look")
+check(my_r["needs_look"] and my_r["look_reason"] == "Drinking window is a guess", f"a special wine with a guess needs a look: {my_r['look_reason']!r}")
+check(any(t[0] == "rose" and "(" in t[1] for t in rp["types"]), f"type filter shows only types in stock, with counts: {rp['types']}")
+cs3 = c.get("api/curate", headers=A).json()
+check(cs3["deep"] is True and cs3["deep_waiting"] >= 1 and "claude-opus-5-5" in cs3["model_prices"], "second pass settings and queue")
+check(c.put("api/curate", headers=A, json={"deep_limit": 3, "deep_model": "claude-opus-5-5"}).json()["ok"], "second pass settings saved")
+check(c.get("api/curate", headers=A).json()["deep_model"] == "claude-opus-5-5", "second pass model kept")
+check(c.post("api/curate/run?deep=1&limit=3", headers=A).json()["started"], "second pass runs by hand")
+import time as _t
+for _ in range(20):
+    _t.sleep(0.5)
+    if not c.get("api/curate", headers=A).json()["running"]:
+        break
+my_r2 = [r for r in c.get("api/reports/wines", headers=A).json()["wines"] if r["id"] == my["id"]][0]
+check(my_r2["look_reason"] == "Still a guess after a harder search", f"after the second pass: {my_r2['look_reason']!r}")
+check(c.get("api/curate", headers=A).json()["runs"][0]["source"] == "Second pass by hand", "second pass logged as a run")
+inv = c.get("api/reports/inventory", headers=A).json()["groups"]
+wine_g = [g for g in inv if g["key"] == "wine"][0]
+check(any(s["key"] == "rose" and s["bottles"] >= 2 for s in wine_g["subs"]), f"inventory by wine type: {[(s['key'], s['bottles']) for s in wine_g['subs']]}")
+check(wine_g["bottles"] == sum(s["bottles"] for s in wine_g["subs"]), "wine subtotals add up")
+gn = c.post("api/wines", headers=A, json={"category": "spirit", "producer": "Hendrick's", "name": "Gin", "style": "Scottish gin"}).json()
+gi = c.post("api/wines", headers=A, json={"category": "spirit", "producer": "Stone's", "name": "Ginger Wine", "style": "fortified ginger"}).json()
+ip = c.post("api/wines", headers=A, json={"category": "beer", "producer": "BrewDog", "name": "Punk IPA", "style": "IPA"}).json()
+for x in (gn, gi, ip):
+    c.post("api/bottles", headers=A, json={"wine_id": x["id"], "shelf_id": shelf, "count": 2})
+inv = {g["key"]: g for g in c.get("api/reports/inventory", headers=A).json()["groups"]}
+sp = {s["key"]: s["bottles"] for s in inv["spirit"]["subs"]}
+check(sp.get("gin", 0) >= 2 and sp.get("other", 0) >= 2, f"spirits by family, ginger isn't gin: {sp}")
+check(any(s["key"] == "ipa" for s in inv["beer"]["subs"]), f"beer by style: {inv['beer']['subs']}")
+m2 = c.get("api/menu", headers=A).json()
+check(all("wine_type" in x for x in m2["wine"]), "menu wines carry their type for the filter")
+
+print("\n%d failures" % len(fails))
+sys.exit(1 if fails else 0)

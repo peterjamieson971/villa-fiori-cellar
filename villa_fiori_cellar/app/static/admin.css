@@ -257,3 +257,23 @@ html.adm .rep-chg-r button.linkish, html.adm button.linkish.linkish { background
 
 .wine-sub { font-size: 14px; opacity: .75; margin: 4px 0 10px; }
 .wine-marks { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 0 0 12px; }
+
+/* Inventory */
+.rep-inv-tot { font-size: 15px; margin: 2px 0 4px; }
+.rep-inv-tot b { font-size: 22px; }
+.rep-inv { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.rep-inv-c.wide { grid-column: 1 / -1; }
+.rep-inv-h { display: flex; justify-content: space-between; align-items: baseline; }
+.rep-inv-h h3 { margin: 0; }
+.rep-inv-n b { font-size: 26px; font-variant-numeric: tabular-nums; }
+.rep-inv-n span { font-size: 13px; opacity: .65; margin-left: 5px; }
+.rep-inv-subs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 18px; margin-top: 10px; }
+.rep-inv-s { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 10px;
+  font-size: 14px; text-align: left; color: #fff; }
+html.adm button.rep-inv-s.go { background: none; border: none; min-height: 0; height: auto; box-shadow: none; padding: 6px 8px; font-weight: 400; font-size: 14px; justify-content: stretch; }
+html.adm button.rep-inv-s.go:hover { background: rgba(255,255,255,0.07); }
+.rep-inv-s .bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.rep-inv-s .bar i { display: block; height: 100%; border-radius: 4px; background: var(--c); }
+.rep-inv-s .c { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rep-inv-s .c b { font-size: 15px; }
+html.adm select.rep-sel { min-height: 38px; padding: 6px 10px; font-size: 14px; border-radius: 10px; width: auto; }

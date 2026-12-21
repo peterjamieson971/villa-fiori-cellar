@@ -5,6 +5,7 @@ opened. Grapes are matched to one standard spelling so "Sauv Blanc" and "Sauvign
 """
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 
@@ -326,3 +327,61 @@ def guest_acclaim(acc: list) -> list[str]:
         if t and t not in out:
             out.append(t)
     return out[:2]
+
+
+# ---------------------------------------------------------------- rules of thumb for everyday wines
+# Nobody publishes a drinking window for a supermarket rosé or a non-vintage Prosecco: the honest answer
+# is the style's usual life. Better wines (a strong critic score, a high price, or kept Special/Private)
+# are left for research or for you.
+
+def _vintage_year(w: dict) -> int | None:
+    m = re.search(r"(19|20)\d\d", str(w.get("vintage") or ""))
+    return int(m.group(0)) if m else None
+
+
+def everyday(w: dict) -> bool:
+    try:
+        acc = json.loads(w.get("acclaim") or "[]")
+    except Exception:  # noqa: BLE001
+        acc = []
+    if any(fair_score(a) and a["points"] >= 92 for a in acc):
+        return False
+    if (w.get("tier") or "") in ("special", "private") or w.get("starred"):
+        return False
+    try:
+        if float(w.get("price") or 0) >= 30:
+            return False
+    except (TypeError, ValueError):
+        pass
+    return True
+
+
+def rule_window(w: dict) -> tuple[str, str, str] | None:
+    """(drink_from, drink_to, words) for an everyday wine, or None if no rule fits.
+    Vintage wines count from the vintage; non-vintage ones from when the bottle came in."""
+    import time as _t
+    t = w.get("wine_type") or ""
+    if t not in TYPES or t in ("dessert", "fortified") or not everyday(w):
+        return None
+    vin = _vintage_year(w)
+    added = _t.localtime(w.get("created_at") or _t.time())
+    a_year = added.tm_year
+    a18 = _t.localtime((w.get("created_at") or _t.time()) + 548 * 86400).tm_year   # 18 months on
+    if t == "sparkling":
+        return (str(a_year), str(a18), "everyday fizz: within about 18 months") if not vin else (str(vin + 1), str(vin + 3), "vintage fizz: up to 3 years")
+    if t == "champagne":
+        return (str(a_year), str(a_year + 3), "non-vintage Champagne: within about 3 years") if not vin else None
+    if t in ("white", "rose", "orange"):
+        return (str(vin), str(vin + 2), "everyday white or rosé: within 2 years of the vintage") if vin else (str(a_year), str(a18), "within about 18 months")
+    if t == "red":
+        return (str(vin), str(vin + 3), "everyday red: within 3 years of the vintage") if vin else (str(a_year), str(a_year + 2), "within about 2 years")
+    return None
+
+
+# ---------------------------------------------------------------- what research costs
+# US dollars per million tokens (input, output) on the Anthropic API. Searches are $10 per 1,000 on every model.
+MODEL_PRICES = {
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-haiku-5-5": (0.1, 0.5),
+}

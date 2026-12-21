@@ -415,6 +415,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             if w["category"] == "wine":
                 ti = wt.type_info(w["wine_type"])
                 item["section"], item["type_label"] = ti["section"], ti["label"]
+                item["wine_type"] = w["wine_type"] or ""
                 item["pours"] = wt.pours_for(w["wine_type"])
                 item["window"], item["window_text"] = wt.window_status(w)
                 try:

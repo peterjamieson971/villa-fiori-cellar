@@ -2153,7 +2153,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.97";
+const APP_VERSION = "0.1.98";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
@@ -2226,7 +2226,7 @@ async function researchCard(w, refresh) {
       h("span", { class: "pill", style: `background:${WIN_COLOURS[st] || "#636366"};color:#fff` }, words),
       w.drink_from || w.drink_to ? h("span", {}, `${w.drink_from || "?"} – ${w.drink_to || "?"}`) : null,
       w.peak_from && w.peak_to ? h("span", { class: "muted" }, `· peak ${w.peak_from}–${w.peak_to}`) : null,
-      w.window_basis ? h("span", { class: "muted small" }, `· ${{ researched: "Researched", estimated: "Estimated", label: "From the label", you: "Set by you" }[w.window_basis] || w.window_basis}${w.window_confidence ? ", " + w.window_confidence + " confidence" : ""}`) : null),
+      w.window_basis ? h("span", { class: "muted small" }, `· ${{ researched: "Researched", estimated: "Estimated", style: "Standard for its style", label: "From the label", you: "Set by you" }[w.window_basis] || w.window_basis}${w.window_confidence ? ", " + w.window_confidence + " confidence" : ""}`) : null),
     badgesOf(w).length || acclaimOf(w).length ? h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" },
       badgesOf(w).map(([t, c]) => h("span", { class: "pill", style: `background:${c}33;color:${c}` }, t)),
       acclaimOf(w).map(a => { const t = String(a.text || "").replace(/\s*\(.*?\)\s*/g, " ").trim();

@@ -252,6 +252,7 @@ MIGRATIONS = [
     ("wines", "acclaim", "TEXT NOT NULL DEFAULT ''"),        # JSON list of {kind: score|award|producer, text, source, url, points}
     ("wines", "starred", "INTEGER NOT NULL DEFAULT 0"),      # your own "Special" mark
     ("wines", "locked", "TEXT NOT NULL DEFAULT ''"),         # fields you typed yourself: the nightly job never overwrites them           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
+    ("wines", "deep_at", "REAL"),                            # when the second, harder research pass last tried this wine
 ]
 
 CATEGORIES = ["wine", "beer", "cider", "keg", "spirit", "mixer", "soft"]
@@ -275,6 +276,9 @@ DEFAULT_SETTINGS = {
     "curate_enabled": "1",       # the nightly wine research job
     "curate_limit": "25",        # wines per night
     "curate_hour": "2",          # when it runs (local time)
+    "curate_deep": "1",          # after the nightly run, try harder on wines it was unsure of
+    "curate_deep_limit": "5",    # how many of those a night
+    "research_model_deep": "",   # model for that second pass ("" = same as the nightly one)
     "curate_notify": "0",        # morning summary to the phone as well as the admin screen
     # Kitchen things cocktails can use that aren't counted as stock (fruit, juice, eggs...). Set on the handheld.
     "pantry": '["lime", "lemon", "orange", "mint", "cream", "egg white", "orange juice", "pineapple juice"]',

@@ -64,6 +64,12 @@ async def call_service(domain: str, service: str, data: dict[str, Any],
                                 "grape_source": "label" if it.get("grapes") else "", "alcohol_free": "no",
                                 "sure": "yes" if sure else "no"})
                 return {"service_response": {"data": {"results": _json.dumps(out)}}}
+            if task == "Research wine" and ("Everyday" in data["instructions"] or "Mystery" in data["instructions"]):
+                # Nothing published: Claude falls back on its estimate, unsure.
+                return {"service_response": {"data": {
+                    "drink_from": "2025", "drink_to": "2026", "window_basis": "estimated", "confidence": "low",
+                    "sources": "[]", "acclaim": "[]", "wine_type": "", "grapes": "", "abv": "12%",
+                    "vintage": "2024" if "Label2024" in data["instructions"] else ""}}}
             if task == "Research wine":
                 return {"service_response": {"data": {
                     "drink_from": "2024", "drink_to": "2032", "peak_from": "2026", "peak_to": "2029",
@@ -362,6 +368,10 @@ RESEARCH_STRUCTURE = {
     "food_pairing": _field("A short list of food that suits it"),
     "about": _field("One short paragraph (2-3 sentences) for guests about the producer, the place and how it's made"),
     "abv": _field("Alcohol by volume, e.g. 13.5%; empty if unknown"),
+    "vintage": _field("The vintage year if the label in the photo shows one, or the retailer's page for this exact "
+                      "bottle states it (4 digits); empty for non-vintage or unknown"),
+    "label_says": _field("If a photo of the bottle was given: one line of what its label actually shows (producer, "
+                         "wine name, vintage, region, grapes, ABV, any 'best drunk within' advice); empty otherwise"),
 }
 
 RESEARCH_RULES = (
@@ -374,12 +384,39 @@ RESEARCH_RULES = (
 LAST_USAGE: dict = {}
 
 
-async def _research_direct(instructions: str, api_key: str, model: str) -> tuple[dict, dict]:
-    """Claude through the Anthropic API with its web search tool. Returns (fields, usage)."""
+def _small_jpeg(data: bytes, edge: int = 1024) -> bytes:
+    """The bottle photo, shrunk so it costs a few hundred tokens rather than thousands."""
+    try:
+        from PIL import Image
+        import io
+        im = Image.open(io.BytesIO(data))
+        im = im.convert("RGB")
+        im.thumbnail((edge, edge))
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=82)
+        return out.getvalue()
+    except Exception:  # noqa: BLE001
+        return b""
+
+
+async def _research_direct(instructions: str, api_key: str, model: str, image: bytes | None = None,
+                           max_uses: int = 6) -> tuple[dict, dict]:
+    """Claude through the Anthropic API with its web search tool (and the bottle photo, if we have one).
+    Returns (fields, usage)."""
+    import base64
     keys = "\n".join(f"- {k}: {v['description']}" for k, v in RESEARCH_STRUCTURE.items())
     prompt = (instructions + "\n\nWhen you have finished searching, reply with ONE JSON object only (no other text), "
               "with exactly these keys, all values as strings (sources and acclaim as JSON-array strings):\n" + keys)
-    messages: list = [{"role": "user", "content": prompt}]
+    content: list = []
+    small = _small_jpeg(image) if image else b""
+    if small:
+        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                    "data": base64.b64encode(small).decode()}})
+        prompt = ("The photo is our own bottle (or the picture we keep for it). Read its label first: the vintage, "
+                  "producer, grapes, region and ABV it shows beat anything a web page says about a different "
+                  "vintage or size. A stock picture from a shop may not show the vintage; then don't assume one.\n\n" + prompt)
+    content.append({"type": "text", "text": prompt})
+    messages: list = [{"role": "user", "content": content}]
     usage = {"input": 0, "output": 0, "searches": 0}
     text = ""
     async with httpx.AsyncClient(timeout=240) as client:
@@ -387,7 +424,7 @@ async def _research_direct(instructions: str, api_key: str, model: str) -> tuple
             r = await client.post("https://api.anthropic.com/v1/messages", headers={
                 "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
                 json={"model": model, "max_tokens": 4000, "messages": messages,
-                      "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 6}]})
+                      "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": max_uses}]})
             if r.status_code >= 400:
                 raise RuntimeError(f"Anthropic API {r.status_code}: {r.text[:300]}")
             d = r.json()
@@ -408,7 +445,8 @@ async def _research_direct(instructions: str, api_key: str, model: str) -> tuple
     return out, usage
 
 
-async def research_wine(w: dict, ai_task_entity: str, api_key: str = "", model: str = "") -> dict[str, str]:
+async def research_wine(w: dict, ai_task_entity: str, api_key: str = "", model: str = "",
+                        image: bytes | None = None, deep: bool = False) -> dict[str, str]:
     """Search the web for one wine: drinking window, peak, acclaim, notes and the rest, with sources.
     With an Anthropic API key the call goes straight to Claude (and its cost is counted in LAST_USAGE);
     without one, or if that fails, it goes through Home Assistant's AI task."""
@@ -421,9 +459,18 @@ async def research_wine(w: dict, ai_task_entity: str, api_key: str = "", model: 
         "(for example Decanter, Jancis Robinson, Wine Spectator, James Suckling, Vinous) and competition results "
         "(Decanter World Wine Awards, IWSC, IWC). Use only facts you found or are sure of; leave a field empty "
         "rather than guess. " + RESEARCH_RULES + " British English. Sources and acclaim are JSON arrays only.")
+    if deep:
+        bc = str(w.get("barcode") or "").strip()
+        instructions += (
+            " A first search found little for this wine, so dig deeper this time: "
+            + (f"search the barcode {bc} on its own and with the shop's name; " if bc else "")
+            + "look for the retailer's own product page (Marks & Spencer, Tesco, Sainsbury's, Waitrose, Aldi, Lidl, "
+            "Majestic, Laithwaites, The Wine Society), the importer or brand owner, and the producer's site in its own "
+            "language. Only set window_basis to 'researched' if one of those pages gives this wine's drinking advice.")
     if api_key and not MOCK:
         try:
-            out, usage = await _research_direct(instructions, api_key, model or "claude-sonnet-5-5")
+            out, usage = await _research_direct(instructions, api_key, model or "claude-sonnet-5-5", image=image,
+                                                max_uses=12 if deep else 6)
             LAST_USAGE.update(usage | {"route": "direct"})
             return out
         except Exception as e:  # noqa: BLE001

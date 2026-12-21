@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import barcode, db, ha, phone, printing
+from . import wine_types as wt
 from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -151,7 +152,8 @@ async def startup() -> None:
     asyncio.create_task(_pictures_for_new_soft())
     asyncio.create_task(_tidy_wine_list())
     from . import curate as _cur
-    _cur.RESEARCH_CFG.update({"api_key": OPTS["anthropic_api_key"], "model": OPTS["research_model"]})
+    _cur.RESEARCH_CFG.update({"api_key": OPTS["anthropic_api_key"], "model": OPTS["research_model"], "label_dir": str(LABEL_DIR)})
+    _reprice_old_runs()
     if not ha.MOCK:
         asyncio.create_task(_cur.scheduler(OPTS["ai_task_entity"], ""))   # morning summary on the admin screen only
     asyncio.create_task(_ha_role_sync())
@@ -392,11 +394,35 @@ async def apply_role(d: dict) -> None:
     await _fully_apply(d, target)
 
 
+def _reprice_old_runs() -> None:
+    """Runs before 0.1.98 were priced at $3/$15, not Sonnet 5.5's $2/$10: work them out again, once."""
+    if db.get_setting("runs_repriced", "") == "1":
+        return
+    from . import curate
+    try:
+        runs = json.loads(db.get_setting("curate_runs", "[]") or "[]")
+        for r in runs:
+            if r.get("route") == "direct" and r.get("usage"):
+                r["cost"] = curate.cost_of(r["usage"], "claude-sonnet-5-5")
+        db.set_setting("curate_runs", json.dumps(runs))
+        last = json.loads(db.get_setting("curate_last", "") or "null")
+        if last and last.get("route") == "direct" and last.get("usage"):
+            last["cost"] = curate.cost_of(last["usage"], "claude-sonnet-5-5")
+            db.set_setting("curate_last", json.dumps(last))
+        if db.get_setting("price_in", "") == "3" and db.get_setting("price_out", "") == "15":
+            db.set_setting("price_in", "2")
+            db.set_setting("price_out", "10")
+        db.set_setting("runs_repriced", "1")
+    except Exception as e:  # noqa: BLE001
+        log.warning("Couldn't re-price old research runs: %s", e)
+
+
 async def _tidy_wine_list() -> None:
     """Wine types and grapes for what's already in the cellar: by rule now, then Claude for the rest."""
     from . import curate
     try:
         curate.classify_by_rule()
+        curate.apply_rule_windows()
         if not ha.MOCK:
             await asyncio.sleep(20)
             await curate.classify_with_claude(OPTS["ai_task_entity"])
@@ -1133,8 +1159,8 @@ def _tidy_wine(data: dict, given: set[str]) -> dict:
     if isinstance(data.get("alcohol_free"), str):
         v = data["alcohol_free"].strip().lower()
         data["alcohol_free"] = None if v == "" else v in ("yes", "true", "1", "y")
-    if data.get("category") == "wine" and data.get("wine_type") and not data.get("colour"):
-        data["colour"] = wt.colour_for(data["wine_type"])
+    if isinstance(data.get("options"), str):
+        data["options"] = ", ".join(o.strip() for o in data["options"].split(",") if o.strip())
     if data.get("wine_type") and data["wine_type"] not in wt.TYPES:
         raise HTTPException(400, "Wine type must be one of: " + ", ".join(wt.TYPES))
     if data.get("category") == "wine":
@@ -1143,6 +1169,8 @@ def _tidy_wine(data: dict, given: set[str]) -> dict:
         elif not data.get("wine_type"):
             t, sure = wt.classify(data)
             data["wine_type"], data["type_checked"] = t, 1 if sure else 0
+        if data.get("wine_type") and not data.get("colour"):
+            data["colour"] = wt.colour_for(data["wine_type"])      # after the type is worked out, so a Prosecco is "sparkling"
         if data.get("blend") is not None and "blend" in given:
             data["blend"] = ", ".join(wt.split_blend(data["blend"]))
         if "main_grape" in given and data.get("main_grape"):
@@ -1186,7 +1214,8 @@ def wines_list(request: Request, q: str = "", stock: str = "any", category: str 
     sql = "SELECT * FROM wines WHERE 1=1"
     args: tuple = ()
     if nobarcode:
-        sql += " AND barcode IS NULL AND untracked=0 AND category != 'keg'"
+        # Always-available colas still have barcodes to link; tea, coffee and the like (items with choices) don't.
+        sql += " AND barcode IS NULL AND NOT (untracked=1 AND options != '') AND category != 'keg'"
     if q.strip():
         like = f"%{q.strip()}%"
         sql += (" AND (producer LIKE ? OR name LIKE ? OR region LIKE ? OR grapes LIKE ? OR vintage LIKE ?"
@@ -1384,6 +1413,9 @@ class CurateSettings(BaseModel):
     price_in: Optional[float] = Field(default=None, ge=0)       # $ per million input tokens
     price_out: Optional[float] = Field(default=None, ge=0)      # $ per million output tokens
     price_search: Optional[float] = Field(default=None, ge=0)   # $ per 1,000 web searches
+    deep: Optional[bool] = None                                 # the second, harder pass on unsure wines
+    deep_limit: Optional[int] = Field(default=None, ge=0, le=50)
+    deep_model: Optional[str] = Field(default=None, max_length=60)
 
 
 @app.get("/api/curate")
@@ -1398,7 +1430,10 @@ def curate_status(request: Request):
             "hour": int(db.get_setting("curate_hour", "2") or 2), "notify": db.get_setting("curate_notify", "0") == "1",
             "running": curate._running["busy"], "last": last, "waiting": len(curate.queue(1000)),
             "route": "direct" if OPTS["anthropic_api_key"] else "home_assistant", "model": OPTS["research_model"],
-            "prices": {k: float(db.get_setting(k, d) or d) for k, d in (("price_in", "3"), ("price_out", "15"), ("price_search", "10"))},
+            "prices": {k: float(db.get_setting(k, d) or d) for k, d in (("price_in", "2"), ("price_out", "10"), ("price_search", "10"))},
+            "model_prices": wt.MODEL_PRICES,
+            "deep": db.get_setting("curate_deep", "1") == "1", "deep_limit": int(db.get_setting("curate_deep_limit", "5") or 5),
+            "deep_model": curate.deep_model(), "deep_waiting": len(curate.deep_queue(1000)),
             "runs": json.loads(db.get_setting("curate_runs", "[]") or "[]")}
 
 
@@ -1415,19 +1450,23 @@ def curate_changes(request: Request, days: int = 7):
 @app.put("/api/curate", dependencies=[Depends(require_admin)])
 def curate_set(body: CurateSettings):
     for k, v in (("curate_enabled", body.enabled), ("curate_limit", body.limit), ("curate_hour", body.hour), ("curate_notify", body.notify),
-                 ("price_in", body.price_in), ("price_out", body.price_out), ("price_search", body.price_search)):
+                 ("price_in", body.price_in), ("price_out", body.price_out), ("price_search", body.price_search),
+                 ("curate_deep", body.deep), ("curate_deep_limit", body.deep_limit), ("research_model_deep", body.deep_model)):
         if v is not None:
             db.set_setting(k, ("1" if v else "0") if isinstance(v, bool) else str(v))
     return {"ok": True}
 
 
 @app.post("/api/curate/run", dependencies=[Depends(require_admin)])
-async def curate_run(limit: int = 5):
-    """Run the nightly job now (a few wines), in the background."""
+async def curate_run(limit: int = 5, deep: bool = False):
+    """Run the nightly job now (a few wines), in the background; deep=1 runs only the second, harder pass."""
     from . import curate
     if curate._running["busy"]:
         return {"started": False, "busy": True}
-    asyncio.create_task(curate.nightly(OPTS["ai_task_entity"], "", limit=max(1, min(limit, 200)), source="Run by hand"))
+    if deep:
+        asyncio.create_task(curate.deep_only(OPTS["ai_task_entity"], max(1, min(limit, 50))))
+    else:
+        asyncio.create_task(curate.nightly(OPTS["ai_task_entity"], "", limit=max(1, min(limit, 200)), source="Run by hand"))
     return {"started": True}
 
 

@@ -97,7 +97,7 @@
     tab = tab || "wines";
     sessionStorage.setItem("rep_back", "#/reports/" + tab);
     const data = await api("api/reports/wines");
-    const tabs = [["wines", "All wines"], ["drink", `Drink now (${data.counts.past + data.counts.soon})`], ["overnight", "Overnight research"],
+    const tabs = [["wines", "All wines"], ["inventory", "Inventory"], ["drink", `Drink now (${data.counts.past + data.counts.soon})`], ["overnight", "Overnight research"],
       ["stock", "Stock"], ["look", `Needs a look (${data.counts.needs_look})`]];
     const bar = h("div", { class: "rep-tabs" }, tabs.map(([k, l]) => h("a", { class: "chip" + (k === tab ? " on" : ""), href: "#/reports/" + k }, l)));
     const body = h("div", { class: "stack" });
@@ -107,6 +107,7 @@
     else if (tab === "overnight") await overnightTab(body);
     else if (tab === "stock") await stockTab(body, data);
     else if (tab === "look") lookTab(body, data);
+    else if (tab === "inventory") await inventoryTab(body);
   }
 
   function counters(d) {
@@ -210,9 +211,23 @@
     const hour = h("input", { value: st.hour, inputmode: "numeric", class: "rep-num" });
     const on = toggle(st.enabled);
     const pIn = h("input", { value: st.prices.price_in, class: "rep-num" }), pOut = h("input", { value: st.prices.price_out, class: "rep-num" }), pS = h("input", { value: st.prices.price_search, class: "rep-num" });
+    const deepOn = toggle(st.deep);
+    const deepN = h("input", { value: st.deep_limit, inputmode: "numeric", class: "rep-num" });
+    const MODELS = [["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-opus-5-5", "Opus 5.5"]];
+    const deepModel = h("select", { class: "rep-sel" }, MODELS.map(([v, l]) => {
+      const p = (st.model_prices || {})[v];
+      return h("option", { value: v, selected: st.deep_model === v }, l + (p ? ` · $${p[0]} / $${p[1]}` : ""));
+    }));
+    const deepBtn = h("button", { class: "small", onclick: async () => {
+      deepBtn.disabled = true;
+      try { const r = await api("api/curate/run?deep=1&limit=" + (parseInt(deepN.value, 10) || 5), { method: "POST" });
+        toast(r.started ? "Second pass started: refresh in a few minutes" : "Already running"); }
+      catch (e) { toast(e.message, true); } deepBtn.disabled = false;
+    } }, "Run it now");
     const saveSet = h("button", { class: "small", onclick: async () => {
       await api("api/curate", { method: "PUT", body: { enabled: on.checked, limit: parseInt(limit.value, 10) || 25, hour: parseInt(hour.value, 10) || 2,
-        price_in: parseFloat(pIn.value) || 0, price_out: parseFloat(pOut.value) || 0, price_search: parseFloat(pS.value) || 0 } });
+        price_in: parseFloat(pIn.value) || 0, price_out: parseFloat(pOut.value) || 0, price_search: parseFloat(pS.value) || 0,
+        deep: deepOn.checked, deep_limit: parseInt(deepN.value, 10) || 0, deep_model: deepModel.value } });
       toast("Saved");
     } }, "Save settings");
     const runs = st.runs || [];
@@ -233,14 +248,16 @@
       h("div", { class: "rep-form" },
         h("label", {}, "Research now"), h("div", { class: "rep-inline" }, h("span", {}, "the next"), runN, h("span", {}, "wines"), runBtn),
         h("label", {}, "Every night"), h("div", { class: "rep-inline" }, on, h("span", {}, "at"), hour, h("span", {}, ":00, up to"), limit, h("span", {}, "wines")),
-        h("label", {}, "Cost rates ($)"), h("div", { class: "rep-inline" }, pIn, h("span", { class: "muted small" }, "per million tokens in"), pOut,
-          h("span", { class: "muted small" }, "out"), pS, h("span", { class: "muted small" }, "per 1,000 searches"))),
+        h("label", {}, "Second pass"), h("div", { class: "stack", style: "gap:6px" },
+          h("div", { class: "rep-inline" }, deepOn, h("span", {}, "then up to"), deepN, h("span", {}, "unsure wines, with"), deepModel),
+          h("div", { class: "rep-inline" }, h("span", { class: "muted small" }, `${st.deep_waiting} waiting · twice the searches, the barcode and shop pages`), deepBtn)),
+        h("label", {}, "Searches ($)"), h("div", { class: "rep-inline" }, pS, h("span", { class: "muted small" }, "per 1,000 · tokens are priced by model"))),
       h("div", { class: "row", style: "justify-content:flex-end" }, saveSet));
     const costs = h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Runs and costs"),
       runs.length ? [h("div", { class: "rep-stats" }, stat(monthWines, "wines in 30 days"), stat(usd(monthCost), "estimated cost"),
           stat(monthWines ? usd(monthCost / monthWines) : "—", "per wine")),
         h("table", { class: "rep-table" }, h("tr", {}, ["When", "Run", "Wines", "Updated", "Searches", "Tokens", "Cost"].map(t => h("th", {}, t))),
-          runs.slice(0, 20).map(r => h("tr", {}, h("td", {}, when(r.at)), h("td", {}, r.source || ""), h("td", {}, r.checked), h("td", {}, r.updated),
+          runs.slice(0, 20).map(r => h("tr", {}, h("td", {}, when(r.at)), h("td", {}, (r.source || "") + (r.deep && !/second pass/i.test(r.source || "") ? ` (+${r.deep} second pass)` : "")), h("td", {}, r.checked), h("td", {}, r.updated),
             h("td", {}, r.usage ? r.usage.searches : ""), h("td", {}, r.usage ? Math.round((r.usage.input + r.usage.output) / 1000) + "k" : ""),
             h("td", {}, r.route === "direct" ? usd(r.cost) : "via HA")))) ] : h("div", { class: "muted" }, "No runs yet."));
     // What changed: one block per wine per run, newest first.
@@ -288,8 +305,38 @@
 
   function lookTab(body, data) {
     const rows = data.wines.filter(r => r.needs_look);
-    body.append(h("div", { class: "muted" }, "Wines whose type Claude wasn't sure of, or whose drinking window is a low-confidence guess. Open one to check it; saving it marks it as yours."));
-    body.append(rows.length ? h("div", { class: "rep-list" }, rows.map(r => row(r, data.year))) : h("div", { class: "card muted" }, "Nothing needs a look."));
+    body.append(h("div", { class: "muted" }, "Wines in stock whose type isn't confirmed, or whose drinking window is still a guess after research. " +
+      "Everyday wines get their style's usual window and don't appear here. Open one to check it; saving it marks it as yours."));
+    const groups = {};
+    rows.forEach(r => (groups[r.look_reason] = groups[r.look_reason] || []).push(r));
+    Object.entries(groups).forEach(([why, rs]) => body.append(h("h3", { class: "rep-h" }, `${why} (${rs.length})`), h("div", { class: "rep-list" }, rs.map(r => row(r, data.year)))));
+    if (!rows.length) body.append(h("div", { class: "card muted" }, "Nothing needs a look."));
+  }
+
+  // What's in: bottles by category, and by kind within each (reds, whites, Champagne; IPA, lager; gin, rum…).
+  async function inventoryTab(body) {
+    const inv = (await api("api/reports/inventory")).groups;
+    const total = inv.reduce((a, g) => a + g.bottles, 0);
+    const COL = { champagne: "#ffd60a", sparkling: "#e5c07b", white: "#f2e6b0", rose: "#ff8fab", orange: "#ff9f0a", red: "#c0392b", dessert: "#d4a017", fortified: "#8e3b46" };
+    const unit = k => k === "keg" ? ["keg", "kegs"] : ["bottle", "bottles"];
+    body.append(h("div", { class: "rep-inv-tot" }, h("b", {}, total), h("span", {}, " bottles, cans and kegs in"),
+      h("span", { class: "muted" }, " · " + inv.map(g => `${g.bottles} ${g.label.toLowerCase()}`).join(" · "))));
+    const grid = h("div", { class: "rep-inv" });
+    inv.forEach(g => {
+      const [one, many] = unit(g.key);
+      const max = Math.max(...g.subs.map(x => x.bottles), 1);
+      grid.append(h("div", { class: "card rep-inv-c" + (g.key === "wine" ? " wide" : "") },
+        h("div", { class: "rep-inv-h" }, h("h3", {}, g.label), h("div", { class: "rep-inv-n" }, h("b", {}, g.bottles), h("span", {}, g.bottles === 1 ? one : many))),
+        h("div", { class: "muted small" }, `${g.items} different` + (g.open ? ` · ${g.open} open` : "")),
+        g.subs.length ? h("div", { class: "rep-inv-subs" }, g.subs.map(x => {
+          const go = g.key === "wine" && x.key !== "unset" ? () => {
+            sessionStorage.setItem("rep_filters", JSON.stringify(Object.assign({}, BLANK, { type: x.key }))); location.hash = "#/reports/wines"; } : null;
+          return h(go ? "button" : "div", { class: "rep-inv-s" + (go ? " go" : ""), onclick: go, style: `--c:${COL[x.key] || "#8e8e93"}` },
+            h("span", { class: "l" }, x.label), h("span", { class: "bar" }, h("i", { style: `width:${Math.round(x.bottles / max * 100)}%` })),
+            h("span", { class: "c" }, h("b", {}, x.bottles), x.items !== x.bottles ? h("span", { class: "muted" }, ` · ${x.items} kinds`) : null));
+        })) : null));
+    });
+    body.append(grid);
   }
 
   W.viewReports = viewReports;

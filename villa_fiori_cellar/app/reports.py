@@ -31,6 +31,93 @@ def badges(w: dict) -> list[str]:
     return out
 
 
+def look_reason(w: dict) -> str:
+    """Why a wine is on the Needs a look list, in a few words; "" if it isn't."""
+    if w["category"] != "wine":
+        return ""
+    if not w["wine_type"] or not w["type_checked"]:
+        return "Type not confirmed"
+    if w["window_basis"] in ("style", "you", "researched") and w["window_confidence"] != "low":
+        return ""
+    if w["researched_at"] and (w["window_basis"] == "estimated" or w["window_confidence"] == "low"):
+        return "Still a guess after a harder search" if w["deep_at"] else "Drinking window is a guess"
+    return ""
+
+
+# ---------------------------------------------------------------- inventory: what's in, by kind
+SPIRIT_FAMILIES = [
+    ("gin", "Gin", ("gin",)), ("vodka", "Vodka", ("vodka",)), ("rum", "Rum", ("rum", "rhum", "cachaça", "cachaca")),
+    ("whisky", "Whisky", ("whisky", "whiskey", "bourbon", "scotch", "rye", "single malt")),
+    ("tequila", "Tequila & mezcal", ("tequila", "mezcal")), ("brandy", "Brandy & cognac", ("brandy", "cognac", "armagnac", "calvados")),
+    ("aperitif", "Vermouth & aperitifs", ("vermouth", "aperol", "campari", "aperitif", "apéritif", "amaro", "bitter")),
+    ("liqueur", "Liqueurs", ("liqueur", "cream", "schnapps", "triple sec", "cointreau", "amaretto", "limoncello", "kahlua", "baileys", "sambuca")),
+]
+BEER_STYLES = [
+    ("af", "Alcohol-free", ()), ("ipa", "IPA & pale ale", ("ipa", "pale ale", "apa", "neipa")),
+    ("lager", "Lager & pilsner", ("lager", "pils", "helles")), ("stout", "Stout & porter", ("stout", "porter")),
+    ("wheat", "Wheat beer", ("wheat", "weiss", "weizen", "witbier", "hefe")), ("sour", "Sour", ("sour", "gose", "lambic")),
+    ("ale", "Ale & bitter", ("ale", "bitter", "amber", "red", "brown")),
+]
+CAT_LABEL = {"wine": "Wine", "beer": "Beer", "cider": "Cider", "keg": "PerfectDraft kegs", "spirit": "Spirits & liqueurs",
+             "mixer": "Mixers & juices", "soft": "Soft drinks"}
+
+
+def _family(w: dict) -> tuple[str, str]:
+    import re
+    cat = w["category"]
+    text = " ".join(str(w.get(k) or "") for k in ("style", "name") + (("producer",) if cat == "spirit" else ())).lower()
+
+    def has(words) -> bool:
+        return any(re.search(r"\b" + re.escape(x) + r"s?\b", text) for x in words)
+    if cat == "wine":
+        if not w["wine_type"]:
+            return "unset", "Type not set"
+        return w["wine_type"], wt.type_info(w["wine_type"])["label"]
+    if cat == "spirit":
+        for key, label, words in SPIRIT_FAMILIES:
+            if has(words):
+                return key, label
+        return "other", "Other spirits"
+    if cat == "beer":
+        if w["alcohol_free"]:
+            return "af", "Alcohol-free"
+        for key, label, words in BEER_STYLES[1:]:
+            if has(words):
+                return key, label
+        return "other", "Other beer"
+    return cat, CAT_LABEL.get(cat, cat.title())
+
+
+def inventory() -> list[dict]:
+    """Bottles (cans, kegs) in, by category and by kind within it: reds, whites, Champagne; IPA, lager; gin, rum."""
+    rows = db.rows("SELECT w.*, (SELECT COUNT(*) FROM bottles b WHERE b.wine_id=w.id AND b.status='in') AS n, "
+                   "(SELECT COUNT(*) FROM bottles b WHERE b.wine_id=w.id AND b.status='in' AND b.level_ml IS NOT NULL "
+                   "AND b.level_ml > 0) AS n_open FROM wines w WHERE w.untracked=0")
+    cats: dict[str, dict] = {}
+    for w in rows:
+        if not w["n"]:
+            continue
+        c = cats.setdefault(w["category"], {"key": w["category"], "label": CAT_LABEL.get(w["category"], w["category"].title()),
+                                            "bottles": 0, "items": 0, "open": 0, "subs": {}})
+        k, label = _family(w)
+        sub = c["subs"].setdefault(k, {"key": k, "label": label, "bottles": 0, "items": 0, "open": 0})
+        for d in (c, sub):
+            d["bottles"] += w["n"]
+            d["items"] += 1
+            d["open"] += w["n_open"]
+    order = list(CAT_LABEL)
+    wine_order = list(wt.TYPES) + ["unset"]
+    out = []
+    for c in sorted(cats.values(), key=lambda c: order.index(c["key"]) if c["key"] in order else 99):
+        subs = list(c["subs"].values())
+        if c["key"] == "wine":
+            subs.sort(key=lambda s: wine_order.index(s["key"]) if s["key"] in wine_order else 99)
+        else:
+            subs.sort(key=lambda s: (s["key"] == "other", -s["bottles"]))
+        out.append(c | {"subs": subs if len(subs) > 1 or c["key"] in ("wine", "beer", "spirit") else []})
+    return out
+
+
 def wine_rows(category: str = "wine") -> list[dict]:
     where = "w.category='wine'" if category == "wine" else "1=1"
     rows = db.rows(f"SELECT w.* FROM wines w WHERE {where} AND w.untracked=0")
@@ -69,8 +156,7 @@ def wine_rows(category: str = "wine") -> list[dict]:
             "in_stock": st["n"], "open": st["open"], "opened_at": st["opened_at"],
             "where": [f"{k} ({v})" if v > 1 else k for k, v in st["where"].items()],
             "value": round((w["price"] or 0) * st["n"], 2), "researched_at": w["researched_at"], "created_at": w["created_at"],
-            "needs_look": w["category"] == "wine" and (not w["type_checked"] or not w["wine_type"]
-                                                    or (w["researched_at"] and w["window_confidence"] == "low")),
+            "needs_look": bool(st["n"]) and bool(look_reason(w)), "look_reason": look_reason(w) if st["n"] else "",
             "urgency": URGENCY.get(status, 4),
         })
     return out
@@ -123,12 +209,21 @@ def register(app: FastAPI, *, require_display_or_admin, opts: dict) -> None:
         counts["unknown"] = sum(1 for r in in_stock if not r["window"])
         counts["open"] = sum(1 for r in in_stock if r["open"])
         counts["needs_look"] = sum(1 for r in rows if r["needs_look"])
+        by_type: dict = {}
+        for r in in_stock:
+            by_type[r["wine_type"] or ""] = by_type.get(r["wine_type"] or "", 0) + r["in_stock"]
         try:
             views = json.loads(db.get_setting("report_views", "[]") or "[]")
         except Exception:  # noqa: BLE001
             views = []
         return {"wines": rows, "drink_now": drink_now(rows), "tonight": tonight(rows), "counts": counts,
-                "types": [[k, v["label"]] for k, v in wt.TYPES.items()], "views": views, "year": time.localtime().tm_year}
+                "types": [[k, v["label"] + (f" ({by_type[k]})" if by_type.get(k) else "")] for k, v in wt.TYPES.items() if by_type.get(k)],
+                "views": views, "year": time.localtime().tm_year}
+
+    @app.get("/api/reports/inventory")
+    def report_inventory(request: Request):
+        require_display_or_admin(request)
+        return {"groups": inventory()}
 
     @app.put("/api/reports/views")
     def report_views(request: Request, body: ViewsIn):
