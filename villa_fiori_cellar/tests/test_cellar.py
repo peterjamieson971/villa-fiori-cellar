@@ -818,5 +818,8 @@ from app import wine_types as _wt
 check(_wt.rule_window({"wine_type": "champagne", "vintage": "", "created_at": 1797800000,
       "acclaim": '[{"kind":"score","points":95,"text":"95 pts Decanter"}]'}) is not None, "non-vintage Champagne gets the style rule even when acclaimed")
 check(_wt.rule_window({"wine_type": "red", "vintage": "2019", "price": 60}) is None, "a £60 red is left for research")
+check(_wt.rule_window({"wine_type": "red", "vintage": "2010", "name": "Gran Reserva"}) is None, "a vintage red is never given the style rule")
+check(_wt.rule_window({"wine_type": "white", "vintage": "2022", "name": "Chablis Premier Cru"}) is None, "a Premier Cru white is left for research")
+check(_wt.rule_window({"wine_type": "white", "vintage": "2025", "name": "Picpoul de Pinet"}) == ("2025", "2027", "everyday white or rosé: within 2 years of the vintage"), "an everyday white still gets it")
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

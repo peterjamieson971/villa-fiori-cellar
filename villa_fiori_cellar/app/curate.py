@@ -353,9 +353,36 @@ def deep_queue(limit: int) -> list[dict]:
     return todo[:limit]
 
 
+def undo_wrong_rules() -> int:
+    """Put back windows the style rule set on wines it no longer covers (vintage reds, in 0.1.98-0.1.99)."""
+    n = 0
+    for w in db.rows("SELECT * FROM wines WHERE window_basis='style' AND category='wine'"):
+        if wt.rule_window(w):
+            continue
+        ch = db.rows("SELECT * FROM wine_changes WHERE wine_id=? AND source='Rule for its style' AND undone=0 ORDER BY at", (w["id"],))
+        if not ch:
+            continue
+        first = {}
+        for c_ in ch:
+            first.setdefault(c_["field"], c_["old"] or "")
+        with db.tx() as c:
+            for f, old in first.items():
+                if f in WINDOW_FIELDS:
+                    c.execute(f"UPDATE wines SET {f}=? WHERE id=?", (old, w["id"]))
+            c.execute("UPDATE wine_changes SET undone=1 WHERE wine_id=? AND source='Rule for its style'", (w["id"],))
+            had = first.get("drink_from", w["drink_from"]) or first.get("drink_to", w["drink_to"])
+            c.execute("UPDATE wines SET window_basis=?, window_confidence=? WHERE id=?",
+                      ("estimated" if had and w["researched_at"] else "", "low" if had and w["researched_at"] else "", w["id"]))
+        n += 1
+    if n:
+        log.info("Put back the drinking window on %d wines the style rule shouldn't have touched", n)
+    return n
+
+
 def apply_rule_windows() -> int:
     """Everyday wines with no window at all get their style's usual one straight away; research can improve it."""
     n = 0
+    undo_wrong_rules()
     # No window at all, or Claude's own estimate (nothing published was found): both become the style's rule.
     rows = db.rows("SELECT w.* FROM wines w WHERE w.category='wine' AND (COALESCE(w.window_basis,'')='estimated' "
                    "OR (COALESCE(w.drink_from,'')='' AND COALESCE(w.drink_to,'')='')) AND EXISTS "

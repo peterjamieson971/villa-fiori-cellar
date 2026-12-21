@@ -356,6 +356,10 @@ def everyday(w: dict) -> bool:
     return True
 
 
+AGEING_WORDS = re.compile(r"grand cru|premier cru|1er cru|reserva|riserva|réserve spéciale|spätlese|auslese|grosses gew|"
+                          r"meursault|montrachet|corton|vouvray|savennières|hunter valley semillon", re.I)
+
+
 def rule_window(w: dict) -> tuple[str, str, str] | None:
     """(drink_from, drink_to, words) for an everyday wine, or None if no rule fits.
     Vintage wines count from the vintage; non-vintage ones from when the bottle came in."""
@@ -375,9 +379,12 @@ def rule_window(w: dict) -> tuple[str, str, str] | None:
     if t == "champagne":
         return (str(a_year), str(a_year + 3), "non-vintage Champagne: within about 3 years") if not vin else None
     if t in ("white", "rose", "orange"):
+        if vin and AGEING_WORDS.search(" ".join(str(w.get(k) or "") for k in ("name", "producer", "region", "style"))):
+            return None    # a Grand Cru Chablis or a Riesling Spätlese can age: leave it to research
         return (str(vin), str(vin + 2), "everyday white or rosé: within 2 years of the vintage") if vin else (str(a_year), str(a18), "within about 18 months")
     if t == "red":
-        return (str(vin), str(vin + 3), "everyday red: within 3 years of the vintage") if vin else (str(a_year), str(a_year + 2), "within about 2 years")
+        # A vintage red may be built to age (Gran Reserva, Châteauneuf…): only research or you can say. Non-vintage ones don't keep.
+        return None if vin else (str(a_year), str(a_year + 2), "within about 2 years")
     return None
 
 
