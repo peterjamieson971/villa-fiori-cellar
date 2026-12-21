@@ -369,3 +369,6 @@
 - Guests see the best critic score and the best medal, two lines at most.
 - Wines with only a "drink by" year show "to 2026" in the reports.
 - The Undo links in Overnight research are small text links rather than big buttons.
+
+## 0.1.97 — Wine board fix
+- Kitchen Wine board: the list under "Find or pair" showed "[object HTMLDivElement]" instead of the wines. Fixed for the drink-soon list, the filter tiles, search and pairing.

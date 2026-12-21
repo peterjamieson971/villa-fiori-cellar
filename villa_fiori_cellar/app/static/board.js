@@ -31,7 +31,9 @@
     h("div", { class: "t" }, title(r), r.badges.slice(0, 1).map(b => h("span", { class: "badge" }, BADGE[b]))), h("div", { class: "s" }, sub(r))), pill(r));
 
   let data, filter = "", list;
-  function showList(rows, empty) { list.innerHTML = ""; list.append(rows.length ? rows.slice(0, 30).map(item) : h("div", { class: "empty glass" }, empty)); }
+  // Element.append() does not take an array: spread it, or the page shows "[object HTMLDivElement]".
+  const fill = (el, kids) => { el.innerHTML = ""; el.append(...[kids].flat(Infinity).filter(Boolean)); };
+  function showList(rows, empty) { fill(list, rows.length ? rows.slice(0, 30).map(item) : h("div", { class: "empty glass" }, empty)); }
 
   async function load() {
     if (!KEY && !TOKEN) { app.innerHTML = ""; app.append(h("div", { class: "empty glass" }, "Open this on a screen paired with the Cellar.")); return; }
@@ -52,9 +54,9 @@
       if (dish.value.trim().length < 2) return;
       pairBtn.disabled = true; pairBtn.textContent = "Thinking…";
       try { const r = await api("reports/pair", { method: "POST", body: { dish: dish.value.trim() } });
-        list.innerHTML = ""; list.append(r.picks.length ? r.picks.map(p => h("div", { class: "item glass" }, pic(p), h("div", { class: "grow" },
+        fill(list, r.picks.length ? r.picks.map(p => h("div", { class: "item glass" }, pic(p), h("div", { class: "grow" },
           h("div", { class: "t" }, title(p)), h("div", { class: "s" }, sub(p)), h("div", { class: "why" }, p.why)), pill(p))) : h("div", { class: "empty glass" }, "Nothing in the cellar suits that."));
-      } catch (e) { list.innerHTML = ""; list.append(h("div", { class: "empty glass" }, e.message)); }
+      } catch (e) { fill(list, h("div", { class: "empty glass" }, e.message)); }
       pairBtn.disabled = false; pairBtn.textContent = "Pair";
     } }, "Pair");
     function render() {
