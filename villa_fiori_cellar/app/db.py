@@ -182,6 +182,31 @@ CREATE TABLE IF NOT EXISTS order_lines (
     qty       INTEGER NOT NULL DEFAULT 1,
     made      INTEGER NOT NULL DEFAULT 0
 );
+
+-- Every change the curation job (or "Research now") makes to a wine, so any of them can be undone.
+CREATE TABLE IF NOT EXISTS wine_changes (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    wine_id  INTEGER NOT NULL REFERENCES wines(id) ON DELETE CASCADE,
+    field    TEXT NOT NULL,
+    old      TEXT NOT NULL DEFAULT '',
+    new      TEXT NOT NULL DEFAULT '',
+    source   TEXT NOT NULL DEFAULT '',
+    at       REAL NOT NULL,
+    undone   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS wine_changes_wine ON wine_changes(wine_id, at);
+
+-- Changes to something already filled in wait here for a yes or no on the admin screen.
+CREATE TABLE IF NOT EXISTS wine_suggestions (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    wine_id   INTEGER NOT NULL REFERENCES wines(id) ON DELETE CASCADE,
+    field     TEXT NOT NULL,
+    current   TEXT NOT NULL DEFAULT '',
+    proposed  TEXT NOT NULL DEFAULT '',
+    reason    TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    status    TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'accepted', 'rejected'))
+);
 """
 
 # Columns added after the first release. SQLite has no ADD COLUMN IF NOT EXISTS.
@@ -247,6 +272,10 @@ DEFAULT_ROLES = [
 DEFAULT_SETTINGS = {
     "bar_open": "1",
     "guest_level": "good",
+    "curate_enabled": "1",       # the nightly wine research job
+    "curate_limit": "25",        # wines per night
+    "curate_hour": "2",          # when it runs (local time)
+    "curate_notify": "0",        # morning summary to the phone as well as the admin screen
     # Kitchen things cocktails can use that aren't counted as stock (fruit, juice, eggs...). Set on the handheld.
     "pantry": '["lime", "lemon", "orange", "mint", "cream", "egg white", "orange juice", "pineapple juice"]',
 }

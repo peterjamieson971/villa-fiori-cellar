@@ -64,6 +64,15 @@ async def call_service(domain: str, service: str, data: dict[str, Any],
                                 "grape_source": "label" if it.get("grapes") else "", "alcohol_free": "no",
                                 "sure": "yes" if sure else "no"})
                 return {"service_response": {"data": {"results": _json.dumps(out)}}}
+            if task == "Research wine":
+                return {"service_response": {"data": {
+                    "drink_from": "2024", "drink_to": "2032", "peak_from": "2026", "peak_to": "2029",
+                    "window_basis": "researched", "confidence": "high",
+                    "sources": '[{"title": "Producer tech sheet", "url": "https://example.com/tech"}]',
+                    "acclaim": '[{"kind": "score", "text": "94 pts Decanter 2025", "points": 94, "source": "Decanter", "url": "https://example.com/d"}]',
+                    "wine_type": "", "grapes": "Merlot, Cabernet Sauvignon", "grape_source": "label",
+                    "tasting_notes": "Plum and cedar.", "profile": "4,1,3,3,0", "food_pairing": "Lamb",
+                    "about": "A family estate.", "abv": "14%"}}}
             if task == "Find wine image":
                 return {"service_response": {"data": {"image_url": "", "source_page": "", "web_search_used": "no"}}}
             return {"service_response": {"data": _mock_wine()}}
@@ -321,6 +330,49 @@ async def classify_wines(items: list[dict], ai_task_entity: str) -> list[dict]:
         log.warning("Classification reply wasn't JSON: %s", raw[:300])
         return []
     return [d for d in data if isinstance(d, dict) and d.get("id")]
+
+
+RESEARCH_STRUCTURE = {
+    "drink_from": _field("Year the drinking window opens (4 digits); empty if unknown"),
+    "drink_to": _field("Year the drinking window closes (4 digits); empty if unknown"),
+    "peak_from": _field("Year the wine starts drinking at its best (4 digits); empty if no source says"),
+    "peak_to": _field("Year it stops being at its best (4 digits); empty if no source says"),
+    "window_basis": _field("'researched' if the window comes from the producer or critics for this wine and vintage, "
+                           "'estimated' if you used a rule for the style because nothing specific was found"),
+    "confidence": _field("high (producer and at least one critic agree), medium (one good source) or low"),
+    "sources": _field("A JSON array of up to 3 objects {title, url} for the pages actually used; [] if none"),
+    "acclaim": _field("A JSON array of critic scores, awards and producer standing found, each {kind: 'score' or "
+                      "'award' or 'producer', text: short words such as '94 pts Decanter 2025' or 'Gold, IWSC 2024' or "
+                      "'Grand Cru Classé', points: a number for scores out of 100 else null, source, url}; [] if none"),
+    "wine_type": _field("Exactly one of: champagne, sparkling, white, rose, orange, red, dessert, fortified"),
+    "grapes": _field("Grape varieties, main grape first, comma separated"),
+    "grape_source": _field("'label' if the producer states the grapes, 'region' if worked out from the appellation"),
+    "tasting_notes": _field("Two or three sentences of tasting notes, from the producer or critics, in your own words"),
+    "profile": _field("Five whole numbers 0-5, comma separated: body, sweetness, acidity, tannin, bubbles (0 where "
+                      "it doesn't apply)"),
+    "food_pairing": _field("A short list of food that suits it"),
+    "about": _field("One short paragraph (2-3 sentences) for guests about the producer, the place and how it's made"),
+    "abv": _field("Alcohol by volume, e.g. 13.5%; empty if unknown"),
+}
+
+RESEARCH_RULES = (
+    "If nothing specific to this wine and vintage can be found, use these rules and set window_basis to "
+    "'estimated': non-vintage Prosecco, Cava and other everyday fizz: drink within 18 months of today; "
+    "non-vintage Champagne: within 3 years; everyday white or rosé: vintage year to vintage + 2; everyday red: "
+    "vintage to vintage + 3; better reds, whites and vintage Champagne: from producer or critic guidance only.")
+
+
+async def research_wine(w: dict, ai_task_entity: str) -> dict[str, str]:
+    """Search the web for one wine: drinking window, peak, acclaim, notes and the rest, with sources."""
+    desc = _wine_desc(w) or w.get("name", "")
+    known = {k: w.get(k) for k in ("wine_type", "grapes", "abv", "drink_from", "drink_to") if w.get(k)}
+    instructions = (
+        f"Research this wine using web search: {desc}. Known so far: {json.dumps(known, ensure_ascii=False)}. "
+        "Look for the producer's own technical sheet first, then critics' reviews and published drinking windows "
+        "(for example Decanter, Jancis Robinson, Wine Spectator, James Suckling, Vinous) and competition results "
+        "(Decanter World Wine Awards, IWSC, IWC). Use only facts you found or are sure of; leave a field empty "
+        "rather than guess. " + RESEARCH_RULES + " British English. Sources and acclaim are JSON arrays only.")
+    return await _generate("Research wine", ai_task_entity, instructions, RESEARCH_STRUCTURE, timeout=180)
 
 
 COCKTAIL_STRUCTURE = {

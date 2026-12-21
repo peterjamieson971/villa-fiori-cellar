@@ -343,3 +343,9 @@
 - Tapping a wine on the guest menu opens a full card: type, grapes, region and country; whether it's at its best (from its drinking window); critic scores and awards once researched; tasting notes; a "How it tastes" profile (body, sweetness, acidity, tannin, bubbles); food pairing; a short "About this wine"; ABV and alcohol-free.
 - Label reading now also writes the taste profile and the "About" paragraph. Both can be edited on the admin screen, which also has a "Special: one of ours" tick.
 - Open wine on the handheld shows how long each bottle has been open, amber on its last good day and red after (fizz: "probably flat").
+
+## 0.1.93 — researched drinking windows and the nightly curation job (release 3)
+- Claude researches each wine on the web: drinking window and peak years, how confident it is and the pages it used, critic scores, awards and producer standing, plus the type, grapes, tasting notes, taste profile, food and "About" text.
+- The nightly job (02:00, 25 wines a night) works through new or edited wines first, then wines with gaps, then shaky research, then anything not checked for a year.
+- Guard rails: empty fields are filled straight away; a change to anything already there becomes a suggestion (Use this / Keep mine). Anything you type on the admin screen is never overwritten, and your own drinking window always wins. Every change is logged with its source and can be undone; undoing it also tells the job to leave that field alone.
+- The admin wine page has a "Drinking window & research" card with the status, sources, acclaim and badges (Special, Critically acclaimed at 92+ points, Award winner, Notable producer), a Research now button, suggestions and the change history.

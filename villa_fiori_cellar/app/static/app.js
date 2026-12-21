@@ -1795,6 +1795,7 @@ async function viewWine(id) {
     wineCard(w, h("div", { class: "row", style: "margin-top:12px" },
       h("button", { class: "primary", onclick: () => stockEditor(w, () => viewWine(id)) }, "✏️ Adjust quantities & locations"))),
     await window.Cellar.locationsCard(w),
+    w.category === "wine" ? await researchCard(w, () => viewWine(id)) : null,
     h("div", { class: "card stack" },
       pictureEditor(w, fields),
       fields,
@@ -1804,7 +1805,7 @@ async function viewWine(id) {
           await api("api/wines/" + id, { method: "DELETE" }); toast("Deleted"); location.hash = "#/wines";
         } }, "Delete"),
         h("button", { class: "primary", onclick: async () => {
-          try { await api("api/wines/" + id, { method: "PATCH", body: fields.read() }); toast("Saved"); viewWine(id); }
+          try { await api("api/wines/" + id + "?by=you", { method: "PATCH", body: fields.read() }); toast("Saved"); viewWine(id); }
           catch (e) { toast(e.message, true); }
         } }, "Save changes"))));
   onScan(handleScanFromAnywhere);
@@ -2137,7 +2138,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.92";
+const APP_VERSION = "0.1.93";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
@@ -2159,3 +2160,66 @@ setInterval(checkVersion, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
 
 window.Cellar = { C, api, h, toast, liveLabel, cropEditor, pickPicture, liveCameraOK, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, printLabels, shrink, mode: C.mode };
+
+
+/* ------------------------------------------------------------------ research, acclaim and the change log */
+
+const WIN_COLOURS = { young: "#0a84ff", ready: "#30d158", peak: "#1f9d55", soon: "#ff9f0a", past: "#ff453a" };
+function windowStatus(w) {
+  const y = new Date().getFullYear(), yr = v => { const m = String(v || "").match(/(19|20)\d\d/); return m ? +m[0] : null; };
+  const f = yr(w.drink_from), t = yr(w.drink_to), pf = yr(w.peak_from), pt = yr(w.peak_to);
+  if (!f && !t) return ["", "No drinking window yet"];
+  if (f && y < f) return ["young", `Too young: from ${f}`];
+  if (t && y > t) return ["past", `Past its best (closed ${t})`];
+  if (t && t - y <= 1) return ["soon", `Drink soon: until ${t}`];
+  if (pf && pt && pf <= y && y <= pt) return ["peak", "At its peak"];
+  return ["ready", "Ready"];
+}
+function acclaimOf(w) { try { return JSON.parse(w.acclaim || "[]"); } catch (_) { return []; } }
+function badgesOf(w) {
+  const a = acclaimOf(w), out = [];
+  if (w.starred) out.push(["Special", "#bf5af2"]);
+  if (a.some(x => x.kind === "score" && +x.points >= 92)) out.push(["Critically acclaimed", "#ffd60a"]);
+  if (a.some(x => x.kind === "award" && /gold|trophy|platinum|best in show/i.test(x.text))) out.push(["Award winner", "#ff9f0a"]);
+  if (a.some(x => x.kind === "producer")) out.push(["Notable producer", "#64d2ff"]);
+  return out;
+}
+window.windowStatus = windowStatus; window.badgesOf = badgesOf; window.acclaimOf = acclaimOf;
+
+async function researchCard(w, refresh) {
+  const { changes, suggestions } = await api(`api/wines/${w.id}/changes`).catch(() => ({ changes: [], suggestions: [] }));
+  const [st, words] = windowStatus(w);
+  let sources = [];
+  try { sources = JSON.parse(w.window_sources || "[]"); } catch (_) { sources = []; }
+  const FIELD = { drink_from: "Drink from", drink_to: "Drink until", peak_from: "Peak from", peak_to: "Peak until", wine_type: "Type",
+    main_grape: "Main grape", blend: "Blend", grapes: "Grapes", tasting_notes: "Tasting notes", about: "About", profile: "Taste profile",
+    food_pairing: "Food", abv: "ABV", acclaim: "Acclaim", alcohol_free: "Alcohol-free" };
+  const short = v => { const t = String(v || "—"); return t.length > 60 ? t.slice(0, 57) + "…" : t; };
+  const btn = h("button", { class: "primary", onclick: async () => {
+    btn.disabled = true; btn.textContent = "Claude is researching… (up to a minute)";
+    try { const r = await api(`api/wines/${w.id}/research`, { method: "POST" });
+      toast(r.changed || r.suggested ? `${r.changed} updated${r.suggested ? `, ${r.suggested} to look at` : ""}` : "Nothing new found"); refresh(); }
+    catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "Research now"; }
+  } }, "Research now");
+  return h("div", { class: "card stack" },
+    h("div", { class: "row between" }, h("h3", { style: "margin:0" }, "Drinking window & research"), btn),
+    h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;align-items:center" },
+      h("span", { class: "pill", style: `background:${WIN_COLOURS[st] || "#636366"};color:#fff` }, words),
+      w.drink_from || w.drink_to ? h("span", {}, `${w.drink_from || "?"} – ${w.drink_to || "?"}`) : null,
+      w.peak_from && w.peak_to ? h("span", { class: "muted" }, `· peak ${w.peak_from}–${w.peak_to}`) : null,
+      w.window_basis ? h("span", { class: "muted small" }, `· ${{ researched: "Researched", estimated: "Estimated", label: "From the label", you: "Set by you" }[w.window_basis] || w.window_basis}${w.window_confidence ? ", " + w.window_confidence + " confidence" : ""}`) : null),
+    badgesOf(w).length || acclaimOf(w).length ? h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" },
+      badgesOf(w).map(([t, c]) => h("span", { class: "pill", style: `background:${c}33;color:${c}` }, t)),
+      acclaimOf(w).map(a => a.url ? h("a", { class: "pill", href: a.url, target: "_blank", rel: "noopener" }, a.text) : h("span", { class: "pill" }, a.text))) : null,
+    sources.length ? h("div", { class: "muted small" }, "Sources: ", sources.map((x, i) => [i ? " · " : "", h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.title || x.url)])) : null,
+    w.researched_at ? h("div", { class: "muted small" }, "Last researched " + new Date(w.researched_at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })) : h("div", { class: "muted small" }, "Not researched yet: the nightly job will get to it, or press Research now."),
+    suggestions.length ? [h("h4", { style: "margin:8px 0 0" }, "Suggested changes"), suggestions.map(sg => h("div", { class: "split-row", style: "align-items:center" },
+      h("div", { class: "grow" }, h("b", {}, FIELD[sg.field] || sg.field), `: ${short(sg.current)} → ${short(sg.proposed)}`, h("div", { class: "muted small" }, sg.reason)),
+      h("button", { class: "small", onclick: async () => { await api(`api/suggestions/${sg.id}/reject`, { method: "POST" }); refresh(); } }, "Keep mine"),
+      h("button", { class: "small primary", onclick: async () => { await api(`api/suggestions/${sg.id}/accept`, { method: "POST" }); refresh(); } }, "Use this")))] : null,
+    changes.length ? h("details", {}, h("summary", { class: "muted" }, `Change history (${changes.length})`),
+      h("div", { class: "stack", style: "margin-top:8px" }, changes.slice(0, 40).map(ch => h("div", { class: "split-row", style: "align-items:center" },
+        h("div", { class: "grow small" }, h("b", {}, FIELD[ch.field] || ch.field), `: ${short(ch.old)} → ${short(ch.new)}`,
+          h("div", { class: "muted small" }, `${ch.source} · ${new Date(ch.at * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${ch.undone ? " · undone" : ""}`)),
+        ch.undone ? null : h("button", { class: "small ghost", onclick: async () => { await api(`api/changes/${ch.id}/undo`, { method: "POST" }); toast("Undone, and left alone from now on"); refresh(); } }, "Undo"))))) : null);
+}

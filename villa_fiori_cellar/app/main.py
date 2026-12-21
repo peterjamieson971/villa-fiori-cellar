@@ -147,6 +147,9 @@ async def startup() -> None:
     asyncio.create_task(guest_wifi_follow_bar())
     asyncio.create_task(_pictures_for_new_soft())
     asyncio.create_task(_tidy_wine_list())
+    if not ha.MOCK:
+        from . import curate as _cur
+        asyncio.create_task(_cur.scheduler(OPTS["ai_task_entity"], OPTS["notify_service"]))
     asyncio.create_task(_ha_role_sync())
     log.info("Cellar started. HA %s, app %s, mock=%s", OPTS["ha_url"], OPTS["app_url"], ha.MOCK)
 
@@ -1240,8 +1243,22 @@ def wine_create(request: Request, body: WineIn):
 @app.patch("/api/wines/{wine_id}")
 def wine_patch(request: Request, wine_id: int, body: dict):
     _require_stock_role(require_display_or_admin(request))   # the handheld adds pictures and notes after saving too
-    if not db.row("SELECT 1 FROM wines WHERE id=?", (wine_id,)):
+    before = db.row("SELECT * FROM wines WHERE id=?", (wine_id,))
+    if not before:
         raise HTTPException(404, "No such wine")
+    if request.query_params.get("by") == "you":
+        # Typed on the admin screen: the nightly job never overwrites these.
+        from . import curate
+        def differs(f):
+            if f == "alcohol_free":
+                return (str(body[f]).lower() in ("yes", "true", "1")) != bool(before.get(f))
+            return str(body[f] or "").strip() != str(before.get(f) or "").strip()
+        mine = [f for f in curate.LOCKABLE if f in body and differs(f)]
+        if any(f in body and str(body[f] or "") != str(before.get(f) or "") for f in ("drink_from", "drink_to")):
+            mine += ["drink_from", "drink_to", "peak_from", "peak_to"]
+            body = dict(body) | {"window_basis_you": True}
+        if mine:
+            curate.lock_fields(wine_id, mine)
     sets, args = [], []
     for f in WINE_FIELDS:
         if f in body:
@@ -1283,6 +1300,9 @@ def wine_patch(request: Request, wine_id: int, body: dict):
                 v = ", ".join(o.strip() for o in str(v or "").split(",") if o.strip())
             sets.append(f"{f}=?")
             args.append(v)
+    if body.get("window_basis_you"):
+        sets.append("window_basis=?")
+        args.append("you")
     if "abv" in body and "alcohol_free" not in body:
         from . import wine_types as wt
         sets.append("alcohol_free=?")
@@ -1301,6 +1321,87 @@ def wine_patch(request: Request, wine_id: int, body: dict):
             c.execute(f"UPDATE wines SET {', '.join(sets)} WHERE id=?", (*args, wine_id))
     hub.push_all({"type": "menu"})
     return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (wine_id,)))
+
+
+# --------------------------------------------------------------------------- research and curation
+
+@app.post("/api/wines/{wine_id}/research")
+async def wine_research(request: Request, wine_id: int):
+    """Research one wine now (the nightly job does the same for many)."""
+    _require_stock_role(require_display_or_admin(request))
+    from . import curate
+    if not db.row("SELECT 1 FROM wines WHERE id=?", (wine_id,)):
+        raise HTTPException(404, "No such wine")
+    try:
+        out = await curate.research_one(wine_id, OPTS["ai_task_entity"], "Research now")
+    except Exception as e:  # noqa: BLE001
+        log.warning("Research failed: %s", e)
+        raise HTTPException(502, "Claude couldn't research this wine just now. Try again.")
+    hub.push_all({"type": "menu"})
+    return out | {"wine": _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (wine_id,)))}
+
+
+@app.get("/api/wines/{wine_id}/changes")
+def wine_changes(request: Request, wine_id: int):
+    require_display_or_admin(request)
+    return {"changes": db.rows("SELECT * FROM wine_changes WHERE wine_id=? ORDER BY at DESC LIMIT 100", (wine_id,)),
+            "suggestions": db.rows("SELECT * FROM wine_suggestions WHERE wine_id=? AND status='open'", (wine_id,))}
+
+
+@app.post("/api/changes/{cid}/undo", dependencies=[Depends(require_admin)])
+def change_undo(cid: int):
+    from . import curate
+    out = curate.undo_change(cid)
+    hub.push_all({"type": "menu"})
+    return out
+
+
+@app.post("/api/suggestions/{sid}/{answer}", dependencies=[Depends(require_admin)])
+def suggestion_answer(sid: int, answer: str):
+    from . import curate
+    if answer not in ("accept", "reject"):
+        raise HTTPException(400, "accept or reject")
+    out = curate.answer_suggestion(sid, answer == "accept")
+    hub.push_all({"type": "menu"})
+    return out
+
+
+class CurateSettings(BaseModel):
+    enabled: Optional[bool] = None
+    limit: Optional[int] = Field(default=None, ge=1, le=200)
+    hour: Optional[int] = Field(default=None, ge=0, le=23)
+    notify: Optional[bool] = None
+
+
+@app.get("/api/curate")
+def curate_status(request: Request):
+    require_display_or_admin(request)
+    from . import curate
+    try:
+        last = json.loads(db.get_setting("curate_last", "") or "null")
+    except Exception:  # noqa: BLE001
+        last = None
+    return {"enabled": db.get_setting("curate_enabled", "1") == "1", "limit": int(db.get_setting("curate_limit", "25") or 25),
+            "hour": int(db.get_setting("curate_hour", "2") or 2), "notify": db.get_setting("curate_notify", "0") == "1",
+            "running": curate._running["busy"], "last": last, "waiting": len(curate.queue(1000))}
+
+
+@app.put("/api/curate", dependencies=[Depends(require_admin)])
+def curate_set(body: CurateSettings):
+    for k, v in (("curate_enabled", body.enabled), ("curate_limit", body.limit), ("curate_hour", body.hour), ("curate_notify", body.notify)):
+        if v is not None:
+            db.set_setting(k, ("1" if v else "0") if isinstance(v, bool) else str(v))
+    return {"ok": True}
+
+
+@app.post("/api/curate/run", dependencies=[Depends(require_admin)])
+async def curate_run(limit: int = 5):
+    """Run the nightly job now (a few wines), in the background."""
+    from . import curate
+    if curate._running["busy"]:
+        return {"started": False, "busy": True}
+    asyncio.create_task(curate.nightly(OPTS["ai_task_entity"], OPTS["notify_service"], limit=max(1, min(limit, 200)), source="Run by hand"))
+    return {"started": True}
 
 
 @app.delete("/api/wines/{wine_id}", dependencies=[Depends(require_admin)])

@@ -721,3 +721,30 @@ import json as _j
 check(_j.loads(pw["profile"])["bubbles"] == 4 and pw["about"] == "Made near Treviso.", "profile and about reach the guest card")
 check(pw["window"] in ("soon", "past") and pw["window_text"], f"drinking window status: {pw['window']}")
 check(pw["open"] and pw["open_state"] == "ok" and pw["open_days"] < 1, "open fizz shows opened today")
+
+# ---- research and curation
+cs = c.get("api/curate", headers=A).json()
+check(cs["enabled"] and cs["limit"] == 25 and cs["waiting"] >= 1, f"curation waiting list: {cs['waiting']}")
+rr = c.post(f"api/wines/{sb['id']}/research", headers=A).json()
+wsb = rr["wine"]
+check(wsb["drink_from"] == "2024" and wsb["peak_to"] == "2029" and wsb["window_basis"] == "researched", "research fills the window")
+check("94 pts" in wsb["acclaim"] and "example.com/tech" in wsb["window_sources"], "acclaim and sources saved")
+check(wsb["about"] == "A family estate." and wsb["main_grape"] == "Sauvignon Blanc", "gaps filled, existing grape kept")
+ch = c.get(f"api/wines/{sb['id']}/changes", headers=A).json()
+sug = [x for x in ch["suggestions"] if x["field"] == "main_grape"]
+check(sug and sug[0]["proposed"] == "Merlot", "a different grape becomes a suggestion, not a change")
+check(any(x["field"] == "drink_from" for x in ch["changes"]), "changes are logged")
+c.post(f"api/suggestions/{sug[0]['id']}/reject", headers=A)
+check(c.get(f"api/wines/{sb['id']}", headers=A).json()["main_grape"] == "Sauvignon Blanc", "rejected suggestion leaves it")
+ab = [x for x in ch["changes"] if x["field"] == "about"][0]
+c.post(f"api/changes/{ab['id']}/undo", headers=A)
+w2 = c.get(f"api/wines/{sb['id']}", headers=A).json()
+check(w2["about"] == "" and "about" in w2["locked"], "undo puts it back and locks the field")
+c.post(f"api/wines/{sb['id']}/research", headers=A)
+check(c.get(f"api/wines/{sb['id']}", headers=A).json()["about"] == "", "locked field not refilled")
+c.patch(f"api/wines/{gsm['id']}?by=you", headers=A, json={"drink_from": "2030", "drink_to": "2040"})
+c.post(f"api/wines/{gsm['id']}/research", headers=A)
+g2 = c.get(f"api/wines/{gsm['id']}", headers=A).json()
+check(g2["drink_from"] == "2030" and g2["window_basis"] == "you", "your own window always wins")
+m = c.get("api/menu", headers=A).json()
+check([x for x in m["wine"] if x["id"] == sb["id"]][0]["acclaim"] == ["94 pts Decanter 2025"], "guests see acclaim")
