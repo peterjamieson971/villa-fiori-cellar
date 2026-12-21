@@ -861,11 +861,26 @@
   }
   function wiz3(z) {
     const k = K(z.kind), f = z.fields;
-    const LABEL = { producer: k.producer, name: k.name, vintage: k.vintage || "Vintage", style: "Style", colour: "Colour", region: "Region", country: "Country", grapes: "Grapes", abv: "ABV", drink_from: "Drink from", drink_to: "Drink until" };
+    const LABEL = { producer: k.producer, name: k.name, vintage: k.vintage || "Vintage", style: "Style", colour: "Colour", wine_type: "Type", main_grape: "Main grape", alcohol_free: "Alcohol-free", region: "Region", country: "Country", grapes: "Grapes", abv: "ABV", drink_from: "Drink from", drink_to: "Drink until" };
     const inputs = {};
     const field = key => {
       if (key === "size_ml") return null;
       let inp;
+      if (key === "wine_type") {
+        if (!f.wine_type && f.colour) f.wine_type = { red: "red", white: "white", "rosé": "rose", rose: "rose", sparkling: "sparkling", sweet: "dessert", fortified: "fortified" }[(f.colour || "").toLowerCase()] || "";
+        inp = h("select", {}, [["", "Choose"], ...window.WINE_TYPES].map(([t, l]) => h("option", { value: t, selected: f.wine_type === t }, l)));
+        inp.addEventListener("change", () => { f.wine_type = inp.value; f.colour = window.WT_COLOUR[inp.value] || f.colour; });
+        inputs[key] = inp;
+        return h("label", { class: "hh-field" }, h("span", {}, "Type"), inp);
+      }
+      if (key === "alcohol_free") {
+        const on = f.alcohol_free === true || f.alcohol_free === "yes" || /^0([.,]0+)?\s*%?$/.test((f.abv || "").trim());
+        f.alcohol_free = on ? "yes" : "no";
+        inp = h("select", {}, [["no", "No"], ["yes", "Yes: 0.5% or less"]].map(([t, l]) => h("option", { value: t, selected: f.alcohol_free === t }, l)));
+        inp.addEventListener("change", () => { f.alcohol_free = inp.value; });
+        inputs[key] = inp;
+        return h("label", { class: "hh-field" }, h("span", {}, "Alcohol-free"), inp);
+      }
       if (key === "colour") {
         inp = h("select", {}, ["", "red", "white", "rosé", "sparkling", "sweet", "fortified"].map(c => h("option", { value: c, selected: (f.colour || "").toLowerCase() === c }, c ? c[0].toUpperCase() + c.slice(1) : "Choose")));
       } else inp = h("input", { value: f[key] || "", placeholder: key === "style" ? (k.stylePh || "") : "",
@@ -1103,7 +1118,7 @@
       h("span", { class: "hh-s" }, openW.length ? "Guests see these first" : "")));
     out.push(openW.length ? h("div", { class: "hh-card" }, openW.map(w => h("div", { class: "hh-row" },
       h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)),
-        h("div", { class: "hh-s" }, `${(w.colour || "wine").replace(/^./, c => c.toUpperCase())} · about ${w.glasses_left} glass${w.glasses_left === 1 ? "" : "es"} left`)),
+        h("div", { class: "hh-s" }, `${w.type_label || (w.colour || "wine").replace(/^./, c => c.toUpperCase())}${w.main_grape ? " · " + w.main_grape : ""} · about ${w.glasses_left} ${w.section === "fizz" ? "flute" : "glass"}${w.glasses_left === 1 ? "" : w.section === "fizz" ? "s" : "es"} left`)),
       h("button", { class: "hh-btn", onclick: async () => {
         if (!(await ask(`Finished with ${title(w)}? It comes off the open list and out of stock.`, "Finished"))) return;
         try { await api("api/bottles/level", { method: "POST", body: { wine_id: w.id, level_ml: 0 } }); feedback(true, title(w), "Bottle finished"); show("bar"); }

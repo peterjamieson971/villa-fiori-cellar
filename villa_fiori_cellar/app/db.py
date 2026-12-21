@@ -208,7 +208,14 @@ MIGRATIONS = [
     ("wines", "untracked", "INTEGER NOT NULL DEFAULT 0"),    # always available, not counted (coffee, tea, water)
     ("wines", "also_mixer", "INTEGER NOT NULL DEFAULT 0"),   # a soft drink that's also offered as a mixer (cola)   # phone alert if it's gone 10 minutes
     ("cocktails", "image", "TEXT NOT NULL DEFAULT ''"),      # a picture of the drink, found online or uploaded
-    ("taps", "image", "TEXT NOT NULL DEFAULT ''"),           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
+    ("taps", "image", "TEXT NOT NULL DEFAULT ''"),
+    ("wines", "wine_type", "TEXT NOT NULL DEFAULT ''"),      # champagne, sparkling, white, rose, orange, red, dessert, fortified
+    ("wines", "main_grape", "TEXT NOT NULL DEFAULT ''"),     # standard spelling, e.g. Sauvignon Blanc
+    ("wines", "blend", "TEXT NOT NULL DEFAULT ''"),          # a blend's grapes in order, comma separated
+    ("wines", "grape_source", "TEXT NOT NULL DEFAULT ''"),   # label, region (worked out from the appellation) or you
+    ("wines", "alcohol_free", "INTEGER NOT NULL DEFAULT 0"), # 0.5% ABV or less: any category
+    ("wines", "type_checked", "INTEGER NOT NULL DEFAULT 0"), # 1 once the type is sure (rule, Claude or you); 0 = needs a look
+    ("wines", "curated_at", "REAL"),                         # when Claude last went over this wine           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
 ]
 
 CATEGORIES = ["wine", "beer", "cider", "keg", "spirit", "mixer", "soft"]

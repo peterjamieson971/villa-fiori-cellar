@@ -13,7 +13,8 @@ from typing import Any, Optional
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import db, ha
+from . import db
+from . import wine_types as wt, ha
 
 log = logging.getLogger("cellar.bar")
 
@@ -28,7 +29,8 @@ TIERS = ["house", "good", "special", "private"]
 
 GUEST_FIELDS = ["id", "category", "producer", "name", "vintage", "style", "colour", "region", "country",
                 "grapes", "abv", "description", "tasting_notes", "food_pairing", "label_image",
-                "drink_from", "drink_to", "options", "untracked", "also_mixer"]
+                "drink_from", "drink_to", "options", "untracked", "also_mixer",
+                "wine_type", "main_grape", "blend", "grape_source", "alcohol_free"]
 
 
 # --------------------------------------------------------------------------- stock helpers
@@ -408,7 +410,11 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             if w["n"] <= 0 and not w["untracked"]:
                 continue
             item = {k: w[k] for k in GUEST_FIELDS}
+            item["alcohol_free"] = bool(w["alcohol_free"])
             if w["category"] == "wine":
+                ti = wt.type_info(w["wine_type"])
+                item["section"], item["type_label"] = ti["section"], ti["label"]
+                item["pours"] = wt.pours_for(w["wine_type"])
                 try:
                     item["ready"] = int(w["drink_from"] or 0) <= year <= int(w["drink_to"] or 9999)
                 except ValueError:
@@ -427,14 +433,15 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
         open_wines = []
         for it in groups["wine"]:
             ml = opened.get(it["id"]) or 0
-            glasses = int(ml // GLASS_ML)
+            glasses = int(ml // wt.glass_ml(it.get("wine_type") or ""))
             it["open"] = glasses > 0
             it["glasses_left"] = glasses
             if glasses > 0:
                 open_wines.append(it["id"])
-        rank = {"white": 0, "red": 1, "rosé": 2, "rose": 2, "sparkling": 3}
+        rank = {k: n for n, (k, _) in enumerate(wt.SECTIONS)}
         by_id = {it["id"]: it for it in groups["wine"]}
-        open_wines.sort(key=lambda i: (rank.get((by_id[i].get("colour") or "").lower(), 4), by_id[i].get("producer") or ""))
+        open_wines.sort(key=lambda i: (rank.get(by_id[i].get("section"), 9), by_id[i].get("producer") or ""))
+        groups["wine"].sort(key=lambda it: (rank.get(it.get("section"), 9), not it.get("open"), it.get("producer") or ""))
         types = in_stock_types()
         cocktails = [cocktail_out(c, types) for c in db.rows("SELECT * FROM cocktails WHERE active=1 ORDER BY special DESC, name")]
         taps = [tap_out(t) for t in db.rows("SELECT * FROM taps ORDER BY id")]
@@ -443,7 +450,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 "cocktails": [c for c in cocktails if c["available"]],
                 "wine": groups["wine"], "beer": groups["beer"], "cider": groups["cider"], "spirit": groups["spirit"],
                 "soft": groups["soft"], "taps": taps, "mixers": mixers, "open_wines": open_wines,
-                "glass_ml": GLASS_ML}
+                "glass_ml": GLASS_ML, "wine_sections": [{"key": k, "name": n} for k, n in wt.SECTIONS]}
 
     # ----------------------------------------------------------------- tap
 
@@ -819,12 +826,12 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 if before >= low > after:
                     keg_alert(t, max(0, after))
             return
-        w = db.row("SELECT category, untracked FROM wines WHERE id=?", (l["ref_id"],))
+        w = db.row("SELECT category, untracked, wine_type FROM wines WHERE id=?", (l["ref_id"],))
         if w and w["untracked"]:
             return          # coffee, tea, water: always available, nothing to count
         cat = w["category"] if w else ""
-        if cat == "wine" and l["serve"] == "glass":
-            pour(c, [l["ref_id"]], GLASS_ML * qty)
+        if cat == "wine" and wt.is_glass(l["serve"]):
+            pour(c, [l["ref_id"]], wt.serve_ml(l["serve"], w["wine_type"]) * qty)
         elif cat == "spirit":
             pour(c, [l["ref_id"]], (DOUBLE_ML if "double" in l["serve"] else SINGLE_ML) * qty)
             if l["mixer_id"] and not (db.row("SELECT untracked FROM wines WHERE id=?", (l["mixer_id"],)) or {}).get("untracked"):
@@ -931,8 +938,13 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 return {"poured": False, "reason": "none_left", "title": _title_of(w)}
             name = " ".join(x for x in (w["producer"], w["name"] if w["name"] != w["producer"] else "", w["vintage"]) if x)
             opts = [o.strip() for o in (w["options"] or "").split(",") if o.strip()]
-            choices = [[o, o] for o in opts] or {"wine": [["glass", "Glass"], ["bottle", "Bottle"]],
-                       "spirit": [["single", "Single"], ["double", "Double"]]}.get(w["category"], [])
+            choices = [[o, o] for o in opts] or (
+                [[p[0], p[1]] for p in wt.pours_for(w["wine_type"])] if w["category"] == "wine" else
+                {"spirit": [["single", "Single"], ["double", "Double"]]}.get(w["category"], []))
+        if kind == "item" and w["category"] == "wine" and body.serve.split(" · ")[0].lower() == "glass":
+            # An older screen asking for "a glass": the medium glass, or this wine's usual pour (a flute of fizz).
+            keys = [c[0] for c in choices]
+            body.serve = "175 ml" if "175 ml" in keys else keys[0]
         if choices and body.serve.split(" · ")[0] not in [c[0] for c in choices]:
             return {"poured": False, "reason": "choose", "kind": kind, "ref_id": ref, "title": name, "choices": choices}
         t0 = time.time()
@@ -992,11 +1004,11 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                         if i.get("ml") and t not in ha.ALWAYS_AVAILABLE:
                             _unpour(c, items_of_type(t), float(i["ml"]) * qty)
                 else:
-                    w = db.row("SELECT category, untracked FROM wines WHERE id=?", (l["ref_id"],))
+                    w = db.row("SELECT category, untracked, wine_type FROM wines WHERE id=?", (l["ref_id"],))
                     if not w or w["untracked"]:
                         pass
-                    elif w["category"] == "wine" and l["serve"] == "glass":
-                        _unpour(c, [l["ref_id"]], GLASS_ML * qty)
+                    elif w["category"] == "wine" and wt.is_glass(l["serve"]):
+                        _unpour(c, [l["ref_id"]], wt.serve_ml(l["serve"], w["wine_type"]) * qty)
                     elif w["category"] == "spirit":
                         _unpour(c, [l["ref_id"]], (DOUBLE_ML if "double" in (l["serve"] or "") else SINGLE_ML) * qty)
                         if l["mixer_id"]:

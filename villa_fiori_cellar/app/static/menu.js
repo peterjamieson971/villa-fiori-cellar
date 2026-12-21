@@ -79,7 +79,7 @@
     if (it.kind === "tap") return it.style || "On the PerfectDraft";
     if (it.cat === "wine") {
       if (it.open) return `Open · about ${words(it.glasses_left)} glass${it.glasses_left === 1 ? "" : "es"} left`;
-      return [it.vintage, it.region || it.style].filter(Boolean).join(" · ");
+      return [it.vintage, it.main_grape, it.region || it.style].filter(Boolean).join(" · ");
     }
     const own = optionsOf(it);
     if (own.length) return own.join(" or ").replace(/ or (?=.* or )/g, ", ");
@@ -95,7 +95,8 @@
   }
   const openWines = () => (state.data.open_wines || []).map(id => state.items.find(i => i.kind === "item" && i.ref === id)).filter(Boolean);
   function matches(it, q) {
-    const hay = [it.title, it.style, it.region, it.country, it.grapes, it.description, it.colour,
+    const hay = [it.title, it.style, it.region, it.country, it.grapes, it.main_grape, it.blend, it.type_label, it.description, it.colour,
+      it.alcohol_free ? "alcohol-free alcohol free 0.0 non-alcoholic" : "",
       ...(it.ingredients || []).map(i => i.type)].join(" ").toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
   }
@@ -172,17 +173,32 @@
           h("div", { class: "sg-row" }, open.map(openCard)));
       }
       if (!state.cat) { body.append(h("div", { class: "sg-empty" }, "The menu is being got ready.")); return; }
-      body.append(h("div", { class: "sg-chips" }, cats.map(([k, l]) => h("button", { class: "sg-chip" + (state.cat === k ? " on" : ""),
-        onclick: () => { state.cat = k; drawBody(); } }, l))));
+      const anyAF = state.items.some(i => i.alcohol_free);
+      body.append(h("div", { class: "sg-chips" }, cats.map(([k, l]) => h("button", { class: "sg-chip" + (state.cat === k && !state.af ? " on" : ""),
+        onclick: () => { state.cat = k; state.af = false; drawBody(); } }, l)),
+        anyAF ? h("button", { class: "sg-chip" + (state.af ? " on" : ""), onclick: () => { state.af = !state.af; drawBody(); } }, "Alcohol-free") : null));
+      if (state.af) {
+        // Every alcohol-free drink, whatever it is, grouped as on the menu.
+        const af = state.items.filter(i => i.alcohol_free);
+        body.append(h("h2", { class: "sg-h2" }, "Alcohol-free"));
+        CATS.forEach(([k, l]) => {
+          const these = af.filter(i => i.cat === k);
+          if (these.length) body.append(h("div", { class: "sg-sec" }, l), h("div", { class: "sg-grid" }, these.map(card)));
+        });
+        return;
+      }
       const label = (CATS.find(([k]) => k === state.cat) || [])[1];
       const these = state.items.filter(i => i.cat === state.cat);
       if (wide()) body.append(h("h2", { class: "sg-h2" }, label));
       if (state.cat === "cocktails" && these.some(i => i.special) && these.some(i => !i.special)) {
         body.append(h("div", { class: "sg-sec" }, "House specials"), h("div", { class: "sg-grid" }, these.filter(i => i.special).map(card)),
           h("div", { class: "sg-sec" }, "Classics"), h("div", { class: "sg-grid" }, these.filter(i => !i.special).map(card)));
-      } else if (state.cat === "wine" && these.some(i => i.open) && these.some(i => !i.open)) {
-        body.append(h("div", { class: "sg-sec" }, "Already open"), h("div", { class: "sg-grid" }, these.filter(i => i.open).map(card)),
-          h("div", { class: "sg-sec" }, "Opens a new bottle"), h("div", { class: "sg-grid" }, these.filter(i => !i.open).map(card)));
+      } else if (state.cat === "wine") {
+        // Champagne & fizz, White, Rosé, Red, Dessert & fortified: open bottles first in each.
+        (d.wine_sections || [{ key: "", name: "" }]).forEach(sec => {
+          const inSec = these.filter(i => !sec.key || (i.section || "red") === sec.key);
+          if (inSec.length) body.append(h("div", { class: "sg-sec" }, sec.name), h("div", { class: "sg-grid" }, inSec.map(card)));
+        });
       } else {
         body.append(h("div", { class: "sg-grid" }, these.map(card)));
       }
@@ -237,7 +253,7 @@
 
   function card(it) {
     const pic = picture(it, "sg-pic");
-    const tag = it.cat === "slushy" ? ["Frozen", true] : it.kind === "tap" ? ["On draught", true] : it.special ? ["House special"] : it.open ? ["Open", true] : null;
+    const tag = it.alcohol_free ? ["0.0%", true] : it.cat === "slushy" ? ["Frozen", true] : it.kind === "tap" ? ["On draught", true] : it.special ? ["House special"] : it.open ? ["Open", true] : null;
     if (tag) pic.append(h("span", { class: "sg-tag" + (tag[1] ? " live" : "") }, tag[0]));
     const sub = subOf(it);
     return h("button", { class: "sg-card g-card", onclick: () => openItem(it) }, pic,
@@ -289,7 +305,7 @@
     const own = it.kind === "item" ? optionsOf(it) : [];
     if (own.length) return [{ key: "serve", label: own.length > 3 ? "Which one?" : "", list: own.length > 3, opts: own.map(o => [o, o]) }];
     if (it.kind === "tap") return [{ key: "serve", opts: [["pint", "Pint"], ["half", "Half pint"]] }];
-    if (it.cat === "wine") return [{ key: "serve", opts: [["glass", "A glass"], ["bottle", "The bottle"]] }];
+    if (it.cat === "wine") return [{ key: "serve", opts: (it.pours && it.pours.length ? it.pours : [["glass", "A glass"], ["bottle", "The bottle"]]).map(p => [p[0], p[1]]) }];
     if (it.cat === "spirit") {
       const how = [["neat", "Neat", ""], ["ice", "Over ice", ""]].concat(state.data.mixers.map(m => ["mixer:" + m.id, "With " + m.name, m.brand]));
       return [{ key: "measure", label: "Measure", opts: [["single", "Single"], ["double", "Double"]] },
@@ -331,7 +347,7 @@
           return;
         }
         const open = openWines();
-        if (choices.serve === "glass" && open.length) {
+        if (choices.serve && choices.serve !== "bottle" && open.length) {
           nudge.append(h("div", { class: "sg-nudge g-card" },
             h("div", { class: "h" }, "This one opens a new bottle"),
             h("div", { class: "p" }, "Happy to open it. Or try one that's already open:"),
@@ -378,7 +394,7 @@
     if (it.cat === "slushy") { serve = "glass"; sv = "A glass"; }
     else if (it.kind === "item" && optionsOf(it).length) { serve = choices.serve; sv = choices.serve; }
     else if (it.kind === "tap") { serve = choices.serve; sv = choices.serve === "half" ? "Half pint" : "Pint"; }
-    else if (it.cat === "wine") { serve = choices.serve; sv = choices.serve === "glass" ? "A glass" : "The bottle"; }
+    else if (it.cat === "wine") { serve = choices.serve; sv = ((it.pours || []).find(p => p[0] === choices.serve) || [0, choices.serve === "bottle" ? "The bottle" : "A glass"])[1]; }
     else if (it.cat === "spirit") {
       const how = choices.how || "neat";
       serve = choices.measure + (how === "ice" ? " · ice" : how === "neat" ? " · neat" : "");

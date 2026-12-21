@@ -1,0 +1,226 @@
+"""Wine types, the pours each one offers, and a tidy list of grapes.
+
+A wine's type decides where it sits on the guest menu, which pours are offered and how long a bottle keeps once
+opened. Grapes are matched to one standard spelling so "Sauv Blanc" and "Sauvignon" both become Sauvignon Blanc.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+
+# key: (label, menu section, pours [(serve, label, ml)], keeps once open (days))
+TYPES: dict[str, dict] = {
+    "champagne": {"label": "Champagne", "section": "fizz", "keeps": 2,
+                  "pours": [("flute", "A flute (125 ml)", 125)]},
+    "sparkling": {"label": "Sparkling", "section": "fizz", "keeps": 2,
+                  "pours": [("flute", "A flute (125 ml)", 125)]},
+    "white": {"label": "White", "section": "white", "keeps": 4,
+              "pours": [("125 ml", "Small (125 ml)", 125), ("175 ml", "Medium (175 ml)", 175), ("250 ml", "Large (250 ml)", 250)]},
+    "rose": {"label": "Rosé", "section": "rose", "keeps": 4,
+             "pours": [("125 ml", "Small (125 ml)", 125), ("175 ml", "Medium (175 ml)", 175), ("250 ml", "Large (250 ml)", 250)]},
+    "orange": {"label": "Orange", "section": "white", "keeps": 4,
+               "pours": [("125 ml", "Small (125 ml)", 125), ("175 ml", "Medium (175 ml)", 175)]},
+    "red": {"label": "Red", "section": "red", "keeps": 4,
+            "pours": [("125 ml", "Small (125 ml)", 125), ("175 ml", "Medium (175 ml)", 175), ("250 ml", "Large (250 ml)", 250)]},
+    "dessert": {"label": "Dessert", "section": "sweet", "keeps": 14,
+                "pours": [("75 ml", "A small glass (75 ml)", 75)]},
+    "fortified": {"label": "Fortified", "section": "sweet", "keeps": 28,
+                  "pours": [("50 ml", "A measure (50 ml)", 50)]},
+}
+SECTIONS = [("fizz", "Champagne & fizz"), ("white", "White"), ("rose", "Rosé"), ("red", "Red"),
+            ("sweet", "Dessert & fortified")]
+LEGACY_GLASS_ML = 175
+
+
+def type_info(key: str) -> dict:
+    return TYPES.get(key or "") or {"label": "Wine", "section": "red", "keeps": 4, "pours": TYPES["red"]["pours"]}
+
+
+def normal_type(v: str) -> str:
+    """'Rosé', 'Sparkling wine', 'sweet' and so on to our keys."""
+    k = (v or "").strip().lower().replace("é", "e")
+    k = {"sweet": "dessert", "fizz": "sparkling", "sparkling wine": "sparkling", "port": "fortified",
+         "sherry": "fortified", "rose wine": "rose", "red wine": "red", "white wine": "white"}.get(k, k)
+    return k
+
+
+COLOUR = {"champagne": "sparkling", "sparkling": "sparkling", "white": "white", "rose": "rosé", "orange": "white",
+          "red": "red", "dessert": "sweet", "fortified": "fortified"}
+
+
+def colour_for(wine_type: str) -> str:
+    return COLOUR.get(wine_type, "")
+
+
+def pours_for(wine_type: str) -> list[list]:
+    """The pours a guest can pick for this wine, plus the bottle."""
+    return [[s, l, ml] for s, l, ml in type_info(wine_type)["pours"]] + [["bottle", "The bottle", None]]
+
+
+def glass_ml(wine_type: str) -> float:
+    """The usual glass for counting what's left: a medium glass of still wine, a flute of fizz, a small dessert pour."""
+    pours = type_info(wine_type)["pours"]
+    return next((ml for _, _, ml in pours if ml == 175), pours[0][2])
+
+
+def serve_ml(serve: str, wine_type: str = "") -> float | None:
+    """How much a serve takes from the bottle. None means the whole bottle."""
+    s = (serve or "").split(" · ")[0].strip().lower()
+    if s in ("bottle", "the bottle"):
+        return None
+    if s == "flute":
+        return 125
+    m = re.match(r"(\d+)\s*ml", s)
+    if m:
+        return float(m.group(1))
+    if s in ("glass", "a glass"):
+        return LEGACY_GLASS_ML
+    return float(type_info(wine_type)["pours"][0][2])
+
+
+def is_glass(serve: str) -> bool:
+    return serve_ml(serve) is not None
+
+
+def serve_label(serve: str) -> str:
+    s = (serve or "").split(" · ")[0].strip()
+    return {"flute": "Flute", "glass": "Glass", "bottle": "Bottle"}.get(s.lower(), s)
+
+
+# --------------------------------------------------------------------------- classification by rule
+
+_WORDS = {
+    "champagne": ["champagne"],
+    "sparkling": ["prosecco", "cava", "crémant", "cremant", "sparkling", "spumante", "franciacorta", "sekt", "fizz",
+                  "brut", "frizzante", "pet nat", "pét-nat", "lambrusco", "asti", "methode", "méthode", "blanc de blancs",
+                  "blanc de noirs", "english sparkling"],
+    "fortified": ["port", "porto", "sherry", "fino", "manzanilla", "amontillado", "oloroso", "pedro ximénez", "pedro ximenez",
+                  "madeira", "marsala", "tawny", "lbv", "late bottled vintage", "vermouth", "banyuls", "maury"],
+    "dessert": ["sauternes", "barsac", "tokaji", "tokay", "late harvest", "vendanges tardives", "icewine", "ice wine",
+                "eiswein", "beerenauslese", "trockenbeerenauslese", "passito", "vin santo", "recioto", "muscat de beaumes",
+                "dessert", "sweet wine", "noble rot", "botrytis", "moscato"],
+    "rose": ["rosé", "rose", "rosado", "rosato", "blush"],
+    "orange": ["orange wine", "skin contact", "skin-contact", "amber wine"],
+    "white": ["white", "blanc", "bianco", "blanco", "weiss"],
+    "red": ["red", "rouge", "rosso", "tinto"],
+}
+
+
+def _norm(s: str) -> str:
+    return " " + re.sub(r"[^a-z0-9éèêàâôûçíóáú]+", " ", (s or "").lower()) + " "
+
+
+def classify(w: dict) -> tuple[str, bool]:
+    """Best guess at a wine's type from what we already know. Returns (type, sure)."""
+    colour = _norm(w.get("colour", "")).strip()
+    text = _norm(" ".join(str(w.get(k) or "") for k in ("style", "name", "producer", "region", "colour", "description")))
+    for t in ("champagne", "sparkling", "fortified", "dessert", "orange"):
+        if any(f" {x} " in text for x in _WORDS[t]):
+            if t == "champagne" and "ratafia" in text:
+                continue
+            return t, True
+    for t in ("rose", "white", "red"):
+        if any(f" {x} " in f" {colour} " for x in _WORDS[t]):
+            return t, True
+    grape = canonical_grape(w.get("main_grape") or (w.get("grapes") or "").split(",")[0])
+    if grape and grape in GRAPE_COLOUR:
+        return GRAPE_COLOUR[grape], False
+    for t in ("rose", "white", "red"):
+        if any(f" {x} " in text for x in _WORDS[t]):
+            return t, False
+    return "", False
+
+
+def alcohol_free_from_abv(abv) -> bool | None:
+    m = re.search(r"(\d+(?:[.,]\d+)?)", str(abv or ""))
+    if not m:
+        return None
+    return float(m.group(1).replace(",", ".")) <= 0.5
+
+
+# --------------------------------------------------------------------------- grapes
+
+_W, _R = "white", "red"
+GRAPES: list[tuple[str, str, list[str]]] = [
+    # (standard name, colour, other spellings)
+    ("Albariño", _W, ["albarino", "alvarinho"]), ("Aligoté", _W, ["aligote"]), ("Arneis", _W, []),
+    ("Assyrtiko", _W, []), ("Bacchus", _W, []), ("Chardonnay", _W, ["chard"]), ("Chenin Blanc", _W, ["chenin", "steen"]),
+    ("Colombard", _W, []), ("Cortese", _W, ["gavi"]), ("Fiano", _W, []), ("Furmint", _W, []),
+    ("Garganega", _W, ["soave"]), ("Gewürztraminer", _W, ["gewurztraminer", "gewurz", "traminer"]),
+    ("Godello", _W, []), ("Grecanico", _W, []), ("Greco", _W, []), ("Grillo", _W, []),
+    ("Grüner Veltliner", _W, ["gruner veltliner", "gruner", "grüner"]), ("Macabeo", _W, ["viura", "macabeu"]),
+    ("Marsanne", _W, []), ("Melon de Bourgogne", _W, ["muscadet", "melon"]), ("Moscato", _W, ["muscat", "moscatel", "muskateller", "muscat blanc à petits grains"]),
+    ("Palomino", _W, []), ("Parellada", _W, []), ("Pecorino", _W, []), ("Pedro Ximénez", _W, ["pedro ximenez", "px"]),
+    ("Petit Manseng", _W, []), ("Picpoul", _W, ["piquepoul", "picpoul de pinet"]), ("Pinot Blanc", _W, ["pinot bianco", "weissburgunder"]),
+    ("Pinot Grigio", _W, ["pinot gris", "grauburgunder"]), ("Riesling", _W, []), ("Roussanne", _W, []),
+    ("Sauvignon Blanc", _W, ["sauvignon", "sauv blanc", "sauv", "fumé blanc", "fume blanc"]), ("Sémillon", _W, ["semillon"]),
+    ("Silvaner", _W, ["sylvaner"]), ("Torrontés", _W, ["torrontes"]), ("Trebbiano", _W, ["ugni blanc"]),
+    ("Verdejo", _W, []), ("Verdicchio", _W, []), ("Vermentino", _W, ["rolle"]), ("Viognier", _W, []),
+    ("Xarel·lo", _W, ["xarello", "xarel-lo", "xarel lo"]), ("Glera", _W, ["prosecco grape"]), ("Müller-Thurgau", _W, ["muller thurgau", "müller thurgau", "rivaner"]),
+    ("Seyval Blanc", _W, ["seyval"]), ("Ortega", _W, []), ("Malvasia", _W, ["malvazia"]), ("Falanghina", _W, []),
+    ("Carricante", _W, []), ("Catarratto", _W, []), ("Inzolia", _W, ["ansonica"]), ("Loureiro", _W, []),
+    ("Hárslevelű", _W, ["harslevelu"]), ("Rkatsiteli", _W, []), ("Savagnin", _W, []), ("Gros Manseng", _W, []),
+    ("Encruzado", _W, []), ("Arinto", _W, []), ("Treixadura", _W, []), ("Hondarrabi Zuri", _W, []),
+    ("Aglianico", _R, []), ("Barbera", _R, []), ("Blaufränkisch", _R, ["blaufrankisch", "lemberger", "kékfrankos", "kekfrankos"]),
+    ("Bonarda", _R, []), ("Cabernet Franc", _R, ["cab franc", "bouchet"]), ("Cabernet Sauvignon", _R, ["cabernet", "cab sauv", "cab sav", "cab"]),
+    ("Carignan", _R, ["cariñena", "carinena", "mazuelo", "carignano"]), ("Carmenère", _R, ["carmenere"]),
+    ("Cinsault", _R, ["cinsaut"]), ("Corvina", _R, []), ("Dolcetto", _R, []), ("Gamay", _R, ["beaujolais"]),
+    ("Grenache", _R, ["garnacha", "cannonau", "garnatxa"]), ("Lagrein", _R, []), ("Malbec", _R, ["côt", "cot", "auxerrois"]),
+    ("Mencía", _R, ["mencia", "jaen"]), ("Merlot", _R, []), ("Montepulciano", _R, []), ("Mourvèdre", _R, ["mourvedre", "monastrell", "mataro"]),
+    ("Nebbiolo", _R, ["spanna", "chiavennasca"]), ("Negroamaro", _R, []), ("Nero d'Avola", _R, ["nero d avola", "calabrese"]),
+    ("Petit Verdot", _R, []), ("Petite Sirah", _R, ["durif"]), ("Pinot Meunier", _R, ["meunier"]),
+    ("Pinot Noir", _R, ["pinot nero", "spätburgunder", "spatburgunder", "blauburgunder"]), ("Pinotage", _R, []),
+    ("Primitivo", _R, ["zinfandel", "zin"]), ("Sangiovese", _R, ["brunello", "prugnolo gentile", "morellino", "sangiovese grosso"]),
+    ("Syrah", _R, ["shiraz"]), ("Tannat", _R, []), ("Tempranillo", _R, ["tinta roriz", "aragonez", "tinto fino", "tinta del país", "cencibel", "ull de llebre"]),
+    ("Touriga Nacional", _R, []), ("Touriga Franca", _R, []), ("Tinta Barroca", _R, []), ("Tinto Cão", _R, ["tinto cao"]),
+    ("Xinomavro", _R, []), ("Zweigelt", _R, []), ("Nerello Mascalese", _R, []), ("Frappato", _R, []),
+    ("Rondinella", _R, []), ("Molinara", _R, []), ("Teroldego", _R, []), ("Sagrantino", _R, []), ("Graciano", _R, []),
+    ("Baga", _R, []), ("Castelão", _R, ["castelao", "periquita"]), ("Alicante Bouschet", _R, []), ("Saperavi", _R, []),
+    ("Agiorgitiko", _R, []), ("Plavac Mali", _R, []), ("Mavrud", _R, []), ("Païs", _R, ["pais", "mission", "criolla"]),
+    ("Bobal", _R, []), ("Prieto Picudo", _R, []), ("Refosco", _R, []), ("Schiava", _R, ["vernatsch", "trollinger"]),
+    ("Freisa", _R, []), ("Grignolino", _R, []), ("Ruché", _R, ["ruche"]), ("Rondo", _R, []), ("Regent", _R, []),
+    ("Dornfelder", _R, []), ("Saint Laurent", _R, ["st laurent", "sankt laurent"]), ("Mondeuse", _R, []), ("Poulsard", _R, ["ploussard"]),
+    ("Trousseau", _R, ["bastardo"]), ("Négrette", _R, ["negrette"]), ("Fer Servadou", _R, ["mansois", "braucol"]),
+]
+GRAPE_COLOUR = {g: c for g, c, _ in GRAPES}
+_ALIASES: dict[str, str] = {}
+
+
+def _key(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+for _g, _c, _alts in GRAPES:
+    _ALIASES[_key(_g)] = _g
+    for _a in _alts:
+        _ALIASES.setdefault(_key(_a), _g)
+
+
+def canonical_grape(name: str) -> str:
+    """The standard spelling of a grape, or the tidied original if it isn't on the list."""
+    k = _key(name)
+    if not k:
+        return ""
+    if k in _ALIASES:
+        return _ALIASES[k]
+    return " ".join(p[:1].upper() + p[1:] for p in (name or "").strip().split())
+
+
+def split_blend(grapes: str) -> list[str]:
+    """'Grenache/Syrah & Mourvèdre (10%)' → ['Grenache', 'Syrah', 'Mourvèdre']."""
+    parts = re.split(r"[,/&+;]| and ", re.sub(r"\(.*?\)|\d+\s*%", "", grapes or ""))
+    out = []
+    for p in parts:
+        g = canonical_grape(p)
+        if g and g not in out:
+            out.append(g)
+    return out
+
+
+def known_grape(name: str) -> bool:
+    return _key(name) in _ALIASES
+
+
+def grape_names() -> list[str]:
+    return sorted(GRAPE_COLOUR)

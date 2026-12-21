@@ -53,6 +53,17 @@ async def call_service(domain: str, service: str, data: dict[str, Any],
                     {"name": "Moon Unicorn", "description": "Made up", "glass": "Coupe", "method": "Shake",
                      "garnish": "", "special": True, "ingredients": [{"type": "unicorn tears", "ml": 50}]},
                 ])}}}
+            if task == "Classify wines":
+                import json as _json
+                from . import wine_types as _wt
+                items = _json.loads(data["instructions"].split("WINES:", 1)[1])
+                out = []
+                for it in items:
+                    t, sure = _wt.classify(it)
+                    out.append({"id": it["id"], "wine_type": t or "red", "grapes": it.get("grapes") or "",
+                                "grape_source": "label" if it.get("grapes") else "", "alcohol_free": "no",
+                                "sure": "yes" if sure else "no"})
+                return {"service_response": {"data": {"results": _json.dumps(out)}}}
             if task == "Find wine image":
                 return {"service_response": {"data": {"image_url": "", "source_page": "", "web_search_used": "no"}}}
             return {"service_response": {"data": _mock_wine()}}
@@ -147,6 +158,10 @@ QUICK_STRUCTURE = {
                     "'orange liqueur'; for mixers e.g. 'tonic water', 'ginger beer', 'lime juice'; for beer e.g. "
                     "'IPA', 'pilsner', 'stout'; for wine e.g. 'Prosecco', 'Rioja', 'Champagne'"),
     "colour": _field("For wine only, one of: red, white, rosé, sparkling, sweet, fortified; empty otherwise"),
+    "wine_type": _field("For wine only, exactly one of: champagne (only genuine Champagne from France), sparkling "
+                        "(Prosecco, Cava, Crémant, English sparkling and other fizz), white, rose, orange, red, dessert "
+                        "(sweet wines such as Sauternes or Tokaji), fortified (port, sherry, Madeira); empty otherwise"),
+    "alcohol_free": _field("yes if the label says alcohol-free, non-alcoholic, de-alcoholised or 0.0%, otherwise no"),
     "country": _field("Country"),
     "region": _field("Region or appellation, if shown"),
     "size_ml": _field("Bottle or can size in millilitres as a whole number, e.g. 750, 700, 330; empty if not shown"),
@@ -168,7 +183,10 @@ QUICK_INSTRUCTIONS = (
 # Step 2: fill in the rest from knowledge, text only, while the person carries on.
 ENRICH_STRUCTURE = {
     "description": _field("One short line for a bar menu, under 12 words, e.g. 'Crisp, citrusy and dry'"),
-    "grapes": _field("Wine only: grape varieties, comma separated; empty for other drinks"),
+    "grapes": _field("Wine only: grape varieties, main grape first, comma separated. If the label names only the "
+                     "place (Chablis, Sancerre, Rioja), give the grapes that appellation uses. Empty for other drinks"),
+    "grape_source": _field("Wine only: 'label' if the grapes are printed on the label, 'region' if you worked them "
+                           "out from the appellation; empty for other drinks"),
     "tasting_notes": _field("Two or three sentences of tasting notes"),
     "food_pairing": _field("A short list of food that suits it; empty for mixers"),
     "drink_from": _field("Wine only: year the drinking window opens; empty otherwise"),
@@ -273,6 +291,32 @@ async def find_image(fields: dict, ai_task_entity: str) -> dict[str, str]:
         "Some sites block downloads, so also give more_images and more_pages from different websites "
         "(Wikimedia Commons, recipe sites and retailers usually work). Answer web_search_used with yes or no only.",
         IMAGE_STRUCTURE, timeout=90)
+
+
+CLASSIFY_STRUCTURE = {
+    "results": _field(
+        "A JSON array, one object per wine given, with: id (copied), wine_type (exactly one of: champagne, "
+        "sparkling, white, rose, orange, red, dessert, fortified; champagne only for genuine French Champagne), "
+        "grapes (main grape first, comma separated; if only the place is known, the grapes that appellation uses), "
+        "grape_source ('label' if the grapes were given, 'region' if worked out from the place, '' if unknown), "
+        "alcohol_free ('yes' or 'no'), sure ('yes' if you are confident of the type, 'no' if guessing)."),
+}
+
+
+async def classify_wines(items: list[dict], ai_task_entity: str) -> list[dict]:
+    """Wine type, grapes and alcohol-free for a batch of wines already in the cellar."""
+    import json as _json
+    instructions = ("Classify these wines from a UK home cellar. Use what's given plus your knowledge of the "
+                    "producer and wine. British English. Return the results field as a JSON array only. WINES:"
+                    + _json.dumps(items, ensure_ascii=False))
+    out = await _generate("Classify wines", ai_task_entity, instructions, CLASSIFY_STRUCTURE, timeout=120)
+    raw = (out.get("results") or "").strip()
+    try:
+        data = _json.loads(raw[raw.index("["): raw.rindex("]") + 1])
+    except Exception:  # noqa: BLE001
+        log.warning("Classification reply wasn't JSON: %s", raw[:300])
+        return []
+    return [d for d in data if isinstance(d, dict) and d.get("id")]
 
 
 COCKTAIL_STRUCTURE = {

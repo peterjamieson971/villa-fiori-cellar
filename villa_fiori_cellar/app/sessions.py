@@ -284,7 +284,7 @@ def open_now() -> dict:
     now = time.time()
     rows = db.rows(
         "SELECT b.id, b.level_ml, b.opened_at, b.last_poured_at, b.added_at, w.id AS wine_id, w.producer, w.name, "
-        "w.category, w.colour, w.style, w.size_ml, s.name AS shelf, d.name AS depot FROM bottles b "
+        "w.category, w.colour, w.style, w.size_ml, w.wine_type, s.name AS shelf, d.name AS depot FROM bottles b "
         "JOIN wines w ON w.id=b.wine_id LEFT JOIN shelves s ON s.id=b.shelf_id LEFT JOIN depots d ON d.id=s.depot_id "
         "WHERE b.status='in' AND b.level_ml IS NOT NULL AND b.level_ml > 0 ORDER BY w.category, b.opened_at")
     bottles = []
@@ -292,13 +292,21 @@ def open_now() -> dict:
         size = float(r["size_ml"] or db.DEFAULT_SIZE.get(r["category"], 750))
         left = float(r["level_ml"])
         unit, word = SERVE.get(r["category"], (0, ""))
+        if r["category"] == "wine" and r["wine_type"]:
+            from . import wine_types as wt
+            unit = wt.glass_ml(r["wine_type"])
+            word = "flute" if r["wine_type"] in ("champagne", "sparkling") else "glass"
         days = (now - r["opened_at"]) / 86400 if r["opened_at"] else None
         flag = ""
         if days is not None:
             if r["category"] == "wine":
-                lim = OPEN_FLAGS.get((r["colour"] or "").lower(), 4)
+                from . import wine_types as wt
+                fizzy = r["wine_type"] in ("champagne", "sparkling") or (r["colour"] or "").lower() == "sparkling"
+                lim = wt.TYPES[r["wine_type"]]["keeps"] if r["wine_type"] in wt.TYPES else OPEN_FLAGS.get((r["colour"] or "").lower(), 4)
                 if days >= lim:
-                    flag = "Open a while: taste before pouring" if (r["colour"] or "").lower() != "sparkling" else "Probably lost its fizz"
+                    flag = "Probably lost its fizz" if fizzy else "Open a while: taste before pouring"
+                elif days >= lim - 1:
+                    flag = "Last good day: pour it first" if fizzy else "Drink it up: last good day"
             elif r["category"] == "mixer" and days >= MIXER_FLAT_DAYS and "water" in (r["style"] or "").lower() + (r["name"] or "").lower():
                 flag = "Might be flat"
         if left / size < 0.15 and not flag:

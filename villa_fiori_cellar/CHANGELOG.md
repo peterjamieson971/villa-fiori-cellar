@@ -329,3 +329,12 @@
 
 ## 0.1.90
 - "In the kitchen" on the handheld Bar tab: tick the fruit, juice, eggs and so on that you have (limes, lemons, oranges, mint, cream, egg white, orange and pineapple juice start ticked; grenadine, sugar syrup, bitters and more to pick from, or add your own). They are not counted as stock, but Claude can use them in cocktails and cocktails needing them show as makeable.
+
+## 0.1.91 — wine types, grapes and alcohol-free (release 1 of the wine redesign)
+- Every wine has a type: Champagne, Sparkling, White, Rosé, Orange, Red, Dessert or Fortified. Label reading fills it in; the admin and handheld forms have a Type list instead of Colour.
+- Grapes are tidied to standard spellings (about 130 grapes): a main grape, plus the blend in order. Where only the place is known (Chablis, Sancerre), Claude fills the grapes in and marks them "from the region".
+- Alcohol-free is a flag on any drink, set from an ABV of 0.5% or less or from the label. Guests get an "Alcohol-free" filter and a 0.0% tag.
+- Guest menu wine is split into Champagne & fizz, White, Rosé, Red, and Dessert & fortified, with open bottles first in each.
+- Pours by type: a 125 ml flute of fizz; 125, 175 or 250 ml of still wine; 75 ml of dessert wine; 50 ml of port or sherry; or the bottle. Stock comes off by the right amount, and taking a pour back puts the right amount back.
+- Open bottles use each type's "keeps for" days (fizz 2, still 4, dessert 14, fortified 28) and warn on the last good day.
+- Wines already in the cellar are classified once at start-up: by rule straight away, then Claude for the ones the rule isn't sure about.

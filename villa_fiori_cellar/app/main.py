@@ -146,6 +146,7 @@ async def startup() -> None:
     asyncio.create_task(_offline_watch())
     asyncio.create_task(guest_wifi_follow_bar())
     asyncio.create_task(_pictures_for_new_soft())
+    asyncio.create_task(_tidy_wine_list())
     asyncio.create_task(_ha_role_sync())
     log.info("Cellar started. HA %s, app %s, mock=%s", OPTS["ha_url"], OPTS["app_url"], ha.MOCK)
 
@@ -376,6 +377,18 @@ async def apply_role(d: dict) -> None:
     target = role_target(d)
     hub.push(d["key"], {"type": "role", **target})
     await _fully_apply(d, target)
+
+
+async def _tidy_wine_list() -> None:
+    """Wine types and grapes for what's already in the cellar: by rule now, then Claude for the rest."""
+    from . import curate
+    try:
+        curate.classify_by_rule()
+        if not ha.MOCK:
+            await asyncio.sleep(20)
+            await curate.classify_with_claude(OPTS["ai_task_entity"])
+    except Exception as e:  # noqa: BLE001
+        log.warning("Tidying the wine list failed: %s", e)
 
 
 def ha_role_entity(name: str) -> str:
@@ -1081,11 +1094,57 @@ class WineIn(BaseModel):
     options: str = ""
     untracked: bool = False
     also_mixer: bool = False
+    wine_type: str = ""
+    main_grape: str = ""
+    blend: str = ""
+    grape_source: str = ""
+    alcohol_free: Optional[Any] = None      # None: worked out from the ABV; Claude may send "yes" / "no"
 
 
 WINE_FIELDS = ["barcode", "producer", "name", "vintage", "colour", "country", "region", "grapes", "abv",
                "tasting_notes", "food_pairing", "drink_from", "drink_to", "price", "tier", "label_image",
-               "category", "style", "size_ml", "description", "options", "untracked", "also_mixer"]
+               "category", "style", "size_ml", "description", "options", "untracked", "also_mixer",
+               "wine_type", "main_grape", "blend", "grape_source", "alcohol_free", "type_checked"]
+
+
+def _tidy_wine(data: dict, given: set[str]) -> dict:
+    """Wine type, grapes and alcohol-free: standard spellings, and sensible values when not given."""
+    from . import wine_types as wt
+    data["wine_type"] = wt.normal_type(data.get("wine_type") or "")
+    if isinstance(data.get("alcohol_free"), str):
+        v = data["alcohol_free"].strip().lower()
+        data["alcohol_free"] = None if v == "" else v in ("yes", "true", "1", "y")
+    if data.get("category") == "wine" and data.get("wine_type") and not data.get("colour"):
+        data["colour"] = wt.colour_for(data["wine_type"])
+    if data.get("wine_type") and data["wine_type"] not in wt.TYPES:
+        raise HTTPException(400, "Wine type must be one of: " + ", ".join(wt.TYPES))
+    if data.get("category") == "wine":
+        if "wine_type" in given and data.get("wine_type"):
+            data["type_checked"] = 1
+        elif not data.get("wine_type"):
+            t, sure = wt.classify(data)
+            data["wine_type"], data["type_checked"] = t, 1 if sure else 0
+        if data.get("blend") is not None and "blend" in given:
+            data["blend"] = ", ".join(wt.split_blend(data["blend"]))
+        if "main_grape" in given and data.get("main_grape"):
+            data["main_grape"] = wt.canonical_grape(data["main_grape"])
+        if not data.get("main_grape") and data.get("grapes"):
+            g = wt.split_blend(data["grapes"])
+            if g:
+                data["main_grape"] = g[0]
+                if len(g) > 1 and not data.get("blend"):
+                    data["blend"] = ", ".join(g)
+                data.setdefault("grape_source", "label")
+                if not data.get("grape_source"):
+                    data["grape_source"] = "label"
+    if "alcohol_free" not in given or data.get("alcohol_free") is None:
+        data["alcohol_free"] = bool(wt.alcohol_free_from_abv(data.get("abv")))
+    data["alcohol_free"] = 1 if data.get("alcohol_free") else 0
+    data.setdefault("type_checked", 0)
+    data["type_checked"] = data.get("type_checked") or 0
+    for f in ("wine_type", "main_grape", "blend", "grape_source"):
+        data[f] = data.get(f) or ""
+    return data
 
 
 def tier_for_price(price: Optional[float]) -> str:
@@ -1140,7 +1199,8 @@ def _check_wine(body: WineIn) -> dict:
         data["tier"] = tier_for_price(data.get("price"))
     if data["tier"] not in TIERS:
         raise HTTPException(400, "Tier must be house, good, special or private")
-    return data
+    given = {k for k, v in body.model_dump(exclude_unset=True).items()}
+    return _tidy_wine(data, given)
 
 
 @app.post("/api/wines")
@@ -1186,12 +1246,41 @@ def wine_patch(request: Request, wine_id: int, body: dict):
                 raise HTTPException(400, "Category must be one of: " + ", ".join(db.CATEGORIES))
             if f == "size_ml":
                 v = int(v) if v not in ("", None) else None
-            if f in ("untracked", "also_mixer"):
+            if f == "alcohol_free" and isinstance(v, str):
+                v = v.strip().lower() in ("yes", "true", "1", "y")
+            if f in ("untracked", "also_mixer", "alcohol_free", "type_checked"):
                 v = 1 if v else 0
+            if f == "grape_source" and v not in ("label", "region", "you", ""):
+                v = ""
+            if f == "wine_type":
+                from . import wine_types as wt
+                v = wt.normal_type(v or "")
+                if v and v not in wt.TYPES:
+                    raise HTTPException(400, "Wine type must be one of: " + ", ".join(wt.TYPES))
+                if v and "type_checked" not in body:
+                    sets.append("type_checked=?")
+                    args.append(1)
+            if f == "main_grape" and v:
+                from . import wine_types as wt
+                v = wt.canonical_grape(v)
+            if f == "blend":
+                from . import wine_types as wt
+                v = ", ".join(wt.split_blend(v or ""))
             if f == "options":
                 v = ", ".join(o.strip() for o in str(v or "").split(",") if o.strip())
             sets.append(f"{f}=?")
             args.append(v)
+    if "abv" in body and "alcohol_free" not in body:
+        from . import wine_types as wt
+        sets.append("alcohol_free=?")
+        args.append(1 if wt.alcohol_free_from_abv(body["abv"]) else 0)
+    if "grapes" in body and "main_grape" not in body:
+        from . import wine_types as wt
+        cur = db.row("SELECT main_grape, category FROM wines WHERE id=?", (wine_id,))
+        g = wt.split_blend(body["grapes"] or "")
+        if cur["category"] == "wine" and g and not cur["main_grape"]:
+            sets += ["main_grape=?", "blend=?", "grape_source=?"]
+            args += [g[0], ", ".join(g) if len(g) > 1 else "", "label"]
     if sets:
         sets.append("updated_at=?")
         args.append(time.time())

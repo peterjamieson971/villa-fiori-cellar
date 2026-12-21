@@ -1343,18 +1343,24 @@ function moveFlow(w) {
 
 /* ------------------------------------------------------------------ what kind of thing */
 
+const WINE_TYPES = [["champagne", "Champagne"], ["sparkling", "Sparkling (Prosecco, Cava…)"], ["white", "White"], ["rose", "Rosé"],
+  ["orange", "Orange"], ["red", "Red"], ["dessert", "Dessert"], ["fortified", "Fortified (port, sherry)"]];
+const WT_COLOUR = { champagne: "sparkling", sparkling: "sparkling", white: "white", rose: "rosé", orange: "white", red: "red", dessert: "sweet", fortified: "fortified" };
+const wineTypeLabel = t => ((WINE_TYPES.find(x => x[0] === t) || [0, ""])[1]).replace(/ \(.*\)$/, "");
+window.WINE_TYPES = WINE_TYPES; window.WT_COLOUR = WT_COLOUR; window.wineTypeLabel = wineTypeLabel;
+
 const KINDS = {
   wine:   { label: "Wine", sub: "Red, white, rosé, sparkling, sweet", icon: "🍷", one: "bottle", many: "bottles",
             producer: "Producer", name: "Wine", vintage: "Vintage",
-            fields: ["producer", "name", "vintage", "colour", "region", "country", "grapes", "abv", "size_ml", "drink_from", "drink_to"],
+            fields: ["producer", "name", "vintage", "wine_type", "region", "country", "grapes", "main_grape", "abv", "alcohol_free", "size_ml", "drink_from", "drink_to"],
             sizes: [[750, "75 cl"], [1500, "Magnum"], [375, "Half"]], notes: true, food: true, enrich: true },
   beer:   { label: "Beer", sub: "Bottles and cans", icon: "🍺", one: "bottle or can", many: "bottles or cans",
             producer: "Brewery", name: "Beer", stylePh: "IPA, lager, stout",
-            fields: ["producer", "name", "style", "country", "abv", "size_ml"],
+            fields: ["producer", "name", "style", "country", "abv", "alcohol_free", "size_ml"],
             sizes: [[330, "330 ml"], [440, "440 ml"], [500, "500 ml"], [568, "Pint"]], notes: true, enrich: true },
   cider:  { label: "Cider", sub: "Bottles and cans, perry too", icon: "🍏", one: "bottle or can", many: "bottles or cans",
             producer: "Cider maker", name: "Cider", stylePh: "Apple, cloudy, fruit cider, perry",
-            fields: ["producer", "name", "style", "country", "abv", "size_ml"],
+            fields: ["producer", "name", "style", "country", "abv", "alcohol_free", "size_ml"],
             sizes: [[500, "500 ml"], [440, "440 ml"], [330, "330 ml"], [568, "Pint"]], notes: true, enrich: true },
   keg:    { label: "PerfectDraft keg", sub: "6 litre draught keg", icon: "🛢️", one: "keg", many: "kegs",
             producer: "Brewery", name: "Beer", stylePh: "Lager, pale ale, stout",
@@ -1363,7 +1369,7 @@ const KINDS = {
             producer: "Brand", name: "Name", vintage: "Age or edition",
             stylePh: "London dry gin, Islay single malt whisky, sweet vermouth",
             styleHelp: "Claude's cocktails use this, so call it what a bartender would.",
-            fields: ["producer", "name", "style", "vintage", "region", "country", "abv", "size_ml"],
+            fields: ["producer", "name", "style", "vintage", "region", "country", "abv", "alcohol_free", "size_ml"],
             sizes: [[700, "70 cl"], [1000, "1 L"], [500, "50 cl"], [350, "35 cl"]], notes: true, enrich: true },
   mixer:  { label: "Mixer, juice or syrup", sub: "Tonic, soda, lime juice…", icon: "🧃", one: "bottle", many: "bottles",
             producer: "Brand", name: "Name", stylePh: "tonic water, soda water, lime juice, sugar syrup",
@@ -1498,7 +1504,7 @@ async function shrink(file, max = 1600) {
 }
 
 /* The form adapts to the kind: a keg doesn't need a vintage, a mixer doesn't go on the menu. */
-const FIELD_LABELS = { colour: "Colour", region: "Region", country: "Country", grapes: "Grapes", abv: "ABV",
+const FIELD_LABELS = { colour: "Colour", wine_type: "Type", main_grape: "Main grape", alcohol_free: "Alcohol-free", region: "Region", country: "Country", grapes: "Grapes", abv: "ABV",
   size_ml: "Size (ml)", drink_from: "Drink from", drink_to: "Drink until", style: "Style" };
 
 function wineFields(w) {
@@ -1518,6 +1524,19 @@ function wineFields(w) {
       if (k === "colour") {
         inputs[k] = h("select", {}, ["", "red", "white", "rosé", "sparkling", "sweet", "fortified"].map(c => h("option", { value: c, selected: String(v).toLowerCase() === c }, c ? c[0].toUpperCase() + c.slice(1) : "—")));
         return box(k, "Colour", inputs[k]);
+      }
+      if (k === "wine_type") {
+        const cur = v || "";
+        inputs[k] = h("select", {}, [["", "—"], ...WINE_TYPES].map(([t, l]) => h("option", { value: t, selected: cur === t }, l)));
+        return box(k, "Type", inputs[k]);
+      }
+      if (k === "alcohol_free") {
+        inputs[k] = h("select", {}, [["no", "No"], ["yes", "Yes: 0.5% or less"]].map(([t, l]) => h("option", { value: t, selected: (v === true || v === 1 || v === "yes") === (t === "yes") }, l)));
+        return box(k, "Alcohol-free", inputs[k]);
+      }
+      if (k === "main_grape") {
+        inputs[k] = h("input", { value: v, placeholder: "e.g. Sauvignon Blanc, or the first grape of a blend" });
+        return box(k, "Main grape", inputs[k]);
       }
       if (k === "size_ml") {
         inputs[k] = h("input", { value: v, inputmode: "numeric" });
@@ -1578,6 +1597,7 @@ function wineFields(w) {
     for (const [k, inp] of Object.entries(inputs)) out[k] = inp.type === "checkbox" ? inp.checked : inp.value.trim();
     out.price = out.price === "" ? null : parseFloat(out.price);
     out.size_ml = KINDS[kind].fixedSize || (out.size_ml ? parseInt(out.size_ml, 10) : null);
+    if (out.wine_type && WT_COLOUR[out.wine_type]) out.colour = WT_COLOUR[out.wine_type];
     if (!out.tier) delete out.tier;
     return out;
   };
@@ -2111,7 +2131,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.90";
+const APP_VERSION = "0.1.91";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
