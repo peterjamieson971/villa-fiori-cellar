@@ -418,7 +418,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 item["pours"] = wt.pours_for(w["wine_type"])
                 item["window"], item["window_text"] = wt.window_status(w)
                 try:
-                    item["acclaim"] = [a.get("text", "") for a in json.loads(w["acclaim"] or "[]")][:3]
+                    item["acclaim"] = wt.guest_acclaim(json.loads(w["acclaim"] or "[]"))
                 except Exception:  # noqa: BLE001
                     item["acclaim"] = []
                 try:

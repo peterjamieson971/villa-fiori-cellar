@@ -298,3 +298,31 @@ def notable(text: str) -> bool:
     """A producer standing worth a badge: a classification, not a marketing line."""
     t = (text or "").lower()
     return any(w in t for w in NOTABLE_WORDS)
+
+
+# Scores that are not on the usual 100-point critics' scale, or that read like it but are not.
+ODD_SCALES = ("luca maroni", "maroni", "piacevolezza", "/99", "gambero", "bicchieri", "stars", "/20", "/5")
+
+
+def fair_score(a: dict) -> bool:
+    """A critic's 100-point score we can show as "pts"."""
+    if (a or {}).get("kind") != "score":
+        return False
+    p = a.get("points")
+    if not isinstance(p, (int, float)) or not 80 <= p <= 100:
+        return False
+    t = ((a.get("text") or "") + " " + (a.get("source") or "")).lower()
+    return not any(x in t for x in ODD_SCALES)
+
+
+def guest_acclaim(acc: list) -> list[str]:
+    """Up to two short lines for guests: best fair scores first, then medals."""
+    scores = sorted((a for a in acc if fair_score(a)), key=lambda a: -a["points"])
+    medals = [a for a in acc if a.get("kind") == "award" and any(x in (a.get("text") or "").lower() for x in ("gold", "trophy", "platinum", "best in show", "silver"))]
+    out = []
+    for a in scores[:1] + medals[:1] + scores[1:2]:
+        t = re.sub(r"\s*\(.*?\)\s*", " ", a.get("text") or "").strip()
+        t = re.sub(r"\s*\([^)]*$", "", t).strip()
+        if t and t not in out:
+            out.append(t)
+    return out[:2]

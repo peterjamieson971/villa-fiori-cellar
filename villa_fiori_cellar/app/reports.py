@@ -22,7 +22,7 @@ def badges(w: dict) -> list[str]:
     out = []
     if w.get("starred"):
         out.append("special")
-    if any(a.get("kind") == "score" and (a.get("points") or 0) >= 92 for a in acc):
+    if any(wt.fair_score(a) and a["points"] >= 92 for a in acc):
         out.append("acclaimed")
     if any(a.get("kind") == "award" and any(x in (a.get("text") or "").lower() for x in ("gold", "trophy", "platinum", "best in show")) for a in acc):
         out.append("award")
@@ -56,7 +56,7 @@ def wine_rows(category: str = "wine") -> list[dict]:
             srcs = json.loads(w["window_sources"] or "[]")
         except Exception:  # noqa: BLE001
             srcs = []
-        score = max([a.get("points") or 0 for a in acc if isinstance(a.get("points"), (int, float))] or [0])
+        score = max([a["points"] for a in acc if wt.fair_score(a)] or [0])
         out.append({
             "id": w["id"], "category": w["category"], "producer": w["producer"], "name": w["name"], "vintage": w["vintage"],
             "wine_type": w["wine_type"], "type_label": wt.type_info(w["wine_type"])["label"] if w["wine_type"] else "",

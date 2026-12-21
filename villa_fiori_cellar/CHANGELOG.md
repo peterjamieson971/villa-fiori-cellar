@@ -363,3 +363,9 @@
 - Guest card: at most two acclaim lines, without bracketed notes.
 - Research: stricter rules for acclaim (scores from named critics, real medals, and "Notable producer" only for formal classifications such as Grand Cru Classé); more grape spellings matched (Garnatxa Negra, Grenache Noir, Piquepoul Blanc, Samsó…), applied to existing wines at start-up.
 - The Wine board also opens for an admin, so it can be checked on the Mac.
+
+## 0.1.96 — fairer scores
+- Scores on other scales (Luca Maroni's 99-point "pleasantness index", Gambero Rosso glasses, stars, marks out of 20) no longer count as "pts" or make a wine "Critically acclaimed".
+- Guests see the best critic score and the best medal, two lines at most.
+- Wines with only a "drink by" year show "to 2026" in the reports.
+- The Undo links in Overnight research are small text links rather than big buttons.

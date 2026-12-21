@@ -2153,7 +2153,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.95";
+const APP_VERSION = "0.1.96";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
@@ -2190,11 +2190,15 @@ function windowStatus(w) {
   if (pf && pt && pf <= y && y <= pt) return ["peak", "At its peak"];
   return ["ready", "Ready"];
 }
+function fairScore(a) {
+  if (!a || a.kind !== "score" || typeof a.points !== "number" || a.points < 80 || a.points > 100) return false;
+  return !/maroni|piacevolezza|\/99|gambero|bicchieri|stars|\/20\b|\/5\b/i.test((a.text || "") + " " + (a.source || ""));
+}
 function acclaimOf(w) { try { return JSON.parse(w.acclaim || "[]"); } catch (_) { return []; } }
 function badgesOf(w) {
   const a = acclaimOf(w), out = [];
   if (w.starred) out.push(["Special", "#bf5af2"]);
-  if (a.some(x => x.kind === "score" && +x.points >= 92)) out.push(["Critically acclaimed", "#ffd60a"]);
+  if (a.some(x => fairScore(x) && +x.points >= 92)) out.push(["Critically acclaimed", "#ffd60a"]);
   if (a.some(x => x.kind === "award" && /gold|trophy|platinum|best in show/i.test(x.text))) out.push(["Award winner", "#ff9f0a"]);
   if (a.some(x => x.kind === "producer" && /grand cru|premier cru|1er cru|classified growth|cru class|first growth|second growth|third growth|grande marque|grosses gew|vdp|premier grand cru/i.test(x.text || ""))) out.push(["Notable producer", "#64d2ff"]);
   return out;

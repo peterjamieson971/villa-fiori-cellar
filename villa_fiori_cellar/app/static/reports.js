@@ -15,6 +15,7 @@
   const yr = v => { const m = String(v || "").match(/(19|20)\d\d/); return m ? +m[0] : null; };
   function windowBar(r, year) {
     const f = yr(r.drink_from), t = yr(r.drink_to);
+    if (!f && t) return h("div", { class: "rep-wcell" }, h("div", { class: "rep-wbar empty" }), h("span", { class: "rep-yrs" }, `to ${t}`));
     if (!f || !t || t < f) return h("div", { class: "rep-wcell" }, h("div", { class: "rep-wbar empty" }), h("span", { class: "rep-yrs" }, "—"));
     const lo = Math.min(f, year) - 1, hi = Math.max(t, year) + 1, span = hi - lo, pc = y => ((y - lo) / span) * 100;
     const pf = yr(r.peak_from), pt = yr(r.peak_to);
