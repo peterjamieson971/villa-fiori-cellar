@@ -849,5 +849,13 @@ check(_m.get(2, {}).get("verdict") == "PASS" and not _m[2]["sure"] and "2021" in
 check(5 not in _m, "a different Penfolds wine isn't matched")
 tm = c.post("api/reports/tom-match", headers=A, json={"text": _txt})
 check(tm.status_code == 200 and "matches" in tm.json() and tm.json()["checked"] >= 1, f"match endpoint: {tm.text[:100]}")
+
+_ws2 = [{"id": 11, "producer": "Veuve Clicquot", "name": "Brut", "vintage": ""},
+        {"id": 12, "producer": "Veuve Clicquot", "name": "Rosé", "vintage": ""},
+        {"id": 13, "producer": "Veuve Clicquot", "name": "Rich Rosé", "vintage": ""},
+        {"id": 14, "producer": "Tempus Two", "name": "Shiraz", "vintage": ""},
+        {"id": 15, "producer": "Tempus Two", "name": "Copper Series", "vintage": "2021"}]
+_m2 = {x["wine_id"]: x for x in _tom.match("Veuve Clicquot Rosé NV\nPASS\nTempus Two Copper Series 2021\nCLASS", _ws2)}
+check(set(_m2) == {12, 15}, f"general names must match too (Brut, Rich Rosé, Shiraz stay out): {sorted(_m2)}")
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

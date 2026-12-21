@@ -1,4 +1,8 @@
 
+## 0.1.103
+
+- Match Tom's list: every word of a wine's name now has to appear, so "Veuve Clicquot Rosé" no longer also matches our Brut, Demi-Sec and Rich Rosé. A dated entry against a non-vintage bottle of ours is shown to check, not pre-ticked.
+
 ## 0.1.102
 
 - Tom Gilbey verdicts: each wine can carry his Wine Club verdict (CLASS, PASS or ARSE) and a link to his page. It shows on the wine page and in the wine report (with a filter), and stays off the guest menu.
