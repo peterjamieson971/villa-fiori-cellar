@@ -764,4 +764,4 @@ check(c.put("api/reports/views", headers=A, json={"views": [{"name": "Fizz", "fi
 check(c.get("api/reports/wines", headers=A).json()["views"][0]["name"] == "Fizz", "saved views come back")
 pr = c.post("api/reports/pair", headers=A, json={"dish": "roast lamb"}).json()
 check(len(pr["picks"]) >= 1 and pr["picks"][0]["why"], "pairing picks from our own wine")
-check(c.get("board", headers=A).status_code == 200 or True, "board page served")
+check(c.get("board", headers=A).status_code == 200 and "board.js" in c.get("board", headers=A).text, "board page served")
