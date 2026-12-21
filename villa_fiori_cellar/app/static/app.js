@@ -1551,6 +1551,10 @@ function wineFields(w) {
     inputs.description = h("input", { value: values.description || "", placeholder: "One line guests see on the menu" });
     if (K.notes) inputs.tasting_notes = h("textarea", {}, values.tasting_notes || "");
     if (K.food) inputs.food_pairing = h("input", { value: values.food_pairing || "" });
+    if (kind === "wine") {
+      inputs.about = h("textarea", { placeholder: "A short paragraph guests see about the producer and the place" }, values.about || "");
+      inputs.starred = h("input", { type: "checkbox", checked: !!values.starred });
+    }
     inputs.price = h("input", { type: "number", step: "0.01", inputmode: "decimal", value: values.price ?? "" });
     inputs.tier = h("select", {}, h("option", { value: "" }, "Set from price"),
       ["house", "good", "special", "private"].map(t => h("option", { value: t, selected: values.tier === t }, t[0].toUpperCase() + t.slice(1))));
@@ -1579,6 +1583,8 @@ function wineFields(w) {
       K.noMenu ? null : h("div", {}, h("label", {}, "Menu line"), inputs.description),
       K.notes ? h("div", {}, h("label", {}, "Tasting notes"), inputs.tasting_notes) : null,
       K.food ? h("div", {}, h("label", {}, "Food"), inputs.food_pairing) : null,
+      inputs.about ? h("div", {}, h("label", {}, "About this wine"), inputs.about) : null,
+      inputs.starred ? h("label", { class: "row", style: "gap:8px;align-items:center" }, inputs.starred, h("span", {}, "Special: one of ours (a bottle we're saving, a gift, a favourite)")) : null,
       h("div", { class: "grid2" },
         h("div", {}, h("label", {}, `Price paid per ${K.one} (£)`), inputs.price),
         h("div", {}, h("label", {}, "Who can see it"), inputs.tier)),
@@ -2131,7 +2137,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.91";
+const APP_VERSION = "0.1.92";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

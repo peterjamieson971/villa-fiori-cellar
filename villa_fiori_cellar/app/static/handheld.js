@@ -1118,7 +1118,10 @@
       h("span", { class: "hh-s" }, openW.length ? "Guests see these first" : "")));
     out.push(openW.length ? h("div", { class: "hh-card" }, openW.map(w => h("div", { class: "hh-row" },
       h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)),
-        h("div", { class: "hh-s" }, `${w.type_label || (w.colour || "wine").replace(/^./, c => c.toUpperCase())}${w.main_grape ? " · " + w.main_grape : ""} · about ${w.glasses_left} ${w.section === "fizz" ? "flute" : "glass"}${w.glasses_left === 1 ? "" : w.section === "fizz" ? "s" : "es"} left`)),
+        h("div", { class: "hh-s" }, `${w.type_label || (w.colour || "wine").replace(/^./, c => c.toUpperCase())}${w.main_grape ? " · " + w.main_grape : ""} · about ${w.glasses_left} ${w.section === "fizz" ? "flute" : "glass"}${w.glasses_left === 1 ? "" : w.section === "fizz" ? "s" : "es"} left`),
+        w.open_days != null ? h("div", { class: "hh-s", style: w.open_state === "past" ? "color:#ff453a" : w.open_state === "last" ? "color:#ff9f0a" : "" },
+          (w.open_days < 1 ? "Opened today" : `Opened ${Math.round(w.open_days)} day${Math.round(w.open_days) === 1 ? "" : "s"} ago`)
+          + (w.open_state === "past" ? (w.section === "fizz" ? " · probably flat" : " · taste before pouring") : w.open_state === "last" ? " · last good day" : "")) : null),
       h("button", { class: "hh-btn", onclick: async () => {
         if (!(await ask(`Finished with ${title(w)}? It comes off the open list and out of stock.`, "Finished"))) return;
         try { await api("api/bottles/level", { method: "POST", body: { wine_id: w.id, level_ml: 0 } }); feedback(true, title(w), "Bottle finished"); show("bar"); }

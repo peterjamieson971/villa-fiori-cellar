@@ -215,7 +215,18 @@ MIGRATIONS = [
     ("wines", "grape_source", "TEXT NOT NULL DEFAULT ''"),   # label, region (worked out from the appellation) or you
     ("wines", "alcohol_free", "INTEGER NOT NULL DEFAULT 0"), # 0.5% ABV or less: any category
     ("wines", "type_checked", "INTEGER NOT NULL DEFAULT 0"), # 1 once the type is sure (rule, Claude or you); 0 = needs a look
-    ("wines", "curated_at", "REAL"),                         # when Claude last went over this wine           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
+    ("wines", "curated_at", "REAL"),                         # when Claude last went over this wine
+    ("wines", "profile", "TEXT NOT NULL DEFAULT ''"),        # JSON: body, sweetness, acidity, tannin, bubbles (1-5)
+    ("wines", "about", "TEXT NOT NULL DEFAULT ''"),          # a short paragraph on the producer, place and making
+    ("wines", "peak_from", "TEXT NOT NULL DEFAULT ''"),
+    ("wines", "peak_to", "TEXT NOT NULL DEFAULT ''"),
+    ("wines", "window_basis", "TEXT NOT NULL DEFAULT ''"),   # researched, estimated, label, you
+    ("wines", "window_confidence", "TEXT NOT NULL DEFAULT ''"),  # high, medium, low
+    ("wines", "window_sources", "TEXT NOT NULL DEFAULT ''"), # JSON list of {title, url}
+    ("wines", "researched_at", "REAL"),
+    ("wines", "acclaim", "TEXT NOT NULL DEFAULT ''"),        # JSON list of {kind: score|award|producer, text, source, url, points}
+    ("wines", "starred", "INTEGER NOT NULL DEFAULT 0"),      # your own "Special" mark
+    ("wines", "locked", "TEXT NOT NULL DEFAULT ''"),         # fields you typed yourself: the nightly job never overwrites them           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
 ]
 
 CATEGORIES = ["wine", "beer", "cider", "keg", "spirit", "mixer", "soft"]

@@ -1099,12 +1099,18 @@ class WineIn(BaseModel):
     blend: str = ""
     grape_source: str = ""
     alcohol_free: Optional[Any] = None      # None: worked out from the ABV; Claude may send "yes" / "no"
+    profile: Optional[Any] = ""
+    about: str = ""
+    peak_from: str = ""
+    peak_to: str = ""
+    starred: bool = False
 
 
 WINE_FIELDS = ["barcode", "producer", "name", "vintage", "colour", "country", "region", "grapes", "abv",
                "tasting_notes", "food_pairing", "drink_from", "drink_to", "price", "tier", "label_image",
                "category", "style", "size_ml", "description", "options", "untracked", "also_mixer",
-               "wine_type", "main_grape", "blend", "grape_source", "alcohol_free", "type_checked"]
+               "wine_type", "main_grape", "blend", "grape_source", "alcohol_free", "type_checked",
+               "profile", "about", "peak_from", "peak_to", "starred"]
 
 
 def _tidy_wine(data: dict, given: set[str]) -> dict:
@@ -1140,6 +1146,10 @@ def _tidy_wine(data: dict, given: set[str]) -> dict:
     if "alcohol_free" not in given or data.get("alcohol_free") is None:
         data["alcohol_free"] = bool(wt.alcohol_free_from_abv(data.get("abv")))
     data["alcohol_free"] = 1 if data.get("alcohol_free") else 0
+    data["profile"] = wt.parse_profile(data.get("profile"))
+    for f in ("about", "peak_from", "peak_to"):
+        data[f] = data.get(f) or ""
+    data["starred"] = 1 if data.get("starred") else 0
     data.setdefault("type_checked", 0)
     data["type_checked"] = data.get("type_checked") or 0
     for f in ("wine_type", "main_grape", "blend", "grape_source"):
@@ -1248,7 +1258,10 @@ def wine_patch(request: Request, wine_id: int, body: dict):
                 v = int(v) if v not in ("", None) else None
             if f == "alcohol_free" and isinstance(v, str):
                 v = v.strip().lower() in ("yes", "true", "1", "y")
-            if f in ("untracked", "also_mixer", "alcohol_free", "type_checked"):
+            if f == "profile":
+                from . import wine_types as wt
+                v = wt.parse_profile(v)
+            if f in ("untracked", "also_mixer", "alcohol_free", "type_checked", "starred"):
                 v = 1 if v else 0
             if f == "grape_source" and v not in ("label", "region", "you", ""):
                 v = ""

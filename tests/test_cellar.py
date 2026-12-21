@@ -712,3 +712,12 @@ r = c.post("api/pour", headers=D2, json={"kind": "item", "ref_id": port["id"], "
 check(c.get(f"api/wines/{port['id']}", headers=A).json()["opened_ml"] == 700, "a port measure takes 50 ml")
 c.post(f"api/pour/{r['order_id']}/undo", headers=D2)
 check(c.get(f"api/wines/{port['id']}", headers=A).json()["opened_ml"] in (0, 750), "taking back the port puts 50 ml back")
+
+# ---- wine card and open bottles
+c.patch(f"api/wines/{pro['id']}", headers=A, json={"profile": "2, 1, 4, 0, 4", "about": "Made near Treviso.", "drink_to": "2026"})
+m = c.get("api/menu", headers=A).json()
+pw = [x for x in m["wine"] if x["id"] == pro["id"]][0]
+import json as _j
+check(_j.loads(pw["profile"])["bubbles"] == 4 and pw["about"] == "Made near Treviso.", "profile and about reach the guest card")
+check(pw["window"] in ("soon", "past") and pw["window_text"], f"drinking window status: {pw['window']}")
+check(pw["open"] and pw["open_state"] == "ok" and pw["open_days"] < 1, "open fizz shows opened today")

@@ -224,3 +224,66 @@ def known_grape(name: str) -> bool:
 
 def grape_names() -> list[str]:
     return sorted(GRAPE_COLOUR)
+
+
+# --------------------------------------------------------------------------- taste profile and drinking window
+
+PROFILE_KEYS = ["body", "sweetness", "acidity", "tannin", "bubbles"]
+
+
+def parse_profile(v) -> str:
+    """'3, 1, 4, 2, 0' or a dict or JSON → JSON with each scale 0-5 (0 = not relevant, e.g. tannin in a white)."""
+    import json as _json
+    if isinstance(v, dict):
+        d = v
+    else:
+        txt = str(v or "").strip()
+        if not txt:
+            return ""
+        try:
+            d = _json.loads(txt)
+            if not isinstance(d, dict):
+                raise ValueError
+        except Exception:  # noqa: BLE001
+            nums = re.findall(r"\d+", txt)
+            if len(nums) < 3:
+                return ""
+            d = dict(zip(PROFILE_KEYS, nums))
+    out = {}
+    for k in PROFILE_KEYS:
+        try:
+            out[k] = max(0, min(5, int(round(float(d.get(k, 0) or 0)))))
+        except (TypeError, ValueError):
+            out[k] = 0
+    return _json.dumps(out) if any(out.values()) else ""
+
+
+def _year(v) -> int | None:
+    m = re.search(r"(19|20)\d\d", str(v or ""))
+    return int(m.group(0)) if m else None
+
+
+WINDOW_STATUS = {
+    "young": "Too young", "ready": "Ready", "peak": "At its peak", "soon": "Drink soon", "past": "Past its best",
+}
+
+
+def window_status(w: dict, year: int | None = None) -> tuple[str, str]:
+    """Where today falls in a wine's drinking window: (key, words for people). ('', '') if unknown."""
+    import time as _t
+    year = year or _t.localtime().tm_year
+    f, t = _year(w.get("drink_from")), _year(w.get("drink_to"))
+    pf, pt = _year(w.get("peak_from")), _year(w.get("peak_to"))
+    if not f and not t:
+        return "", ""
+    if f and year < f:
+        return "young", f"Still young: better from {f}"
+    if t and year > t:
+        return "past", f"Past its best (window closed {t})"
+    if t and year >= t:
+        return "soon", f"Drink soon: window closes {t}"
+    if pf and pt and pf <= year <= pt:
+        return "peak", "At its best now"
+    if t and t - year <= 1:
+        return "soon", f"Drink soon: window closes {t}"
+    return "ready", "Ready to drink" + (f" · at its best {pf}–{pt}" if pf and pt and year < pf else "")

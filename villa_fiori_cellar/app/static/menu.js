@@ -357,9 +357,30 @@
       };
       drawNudge();
       const meta = [];
-      if (it.grapes) meta.push(it.grapes);
-      if (it.abv) meta.push(it.abv);
-      if (it.kind === "item" && it.cat === "wine" && it.ready === false && it.drink_from) meta.push(`Best from ${it.drink_from}`);
+      const isWine = it.kind === "item" && it.cat === "wine";
+      if (it.grapes && !isWine) meta.push(it.grapes);
+      if (it.abv) meta.push(it.alcohol_free ? "Alcohol-free · " + it.abv : it.abv);
+      else if (it.alcohol_free) meta.push("Alcohol-free");
+      if (isWine && !it.window_text && it.ready === false && it.drink_from) meta.push(`Best from ${it.drink_from}`);
+      // A wine's card: what it is, how it tastes, what it goes with, where it's from, and whether it's at its best.
+      let wineBits = null;
+      if (isWine) {
+        const grapes = it.blend || it.main_grape || it.grapes || "";
+        const kind = [it.type_label, grapes, [it.region, it.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+        let prof = null;
+        try { prof = it.profile ? JSON.parse(it.profile) : null; } catch (_) { prof = null; }
+        const scales = prof ? [["Body", prof.body, "Light", "Full"], ["Sweetness", prof.sweetness, "Dry", "Sweet"], ["Acidity", prof.acidity, "Soft", "Crisp"],
+          ["Tannin", prof.tannin, "Silky", "Grippy"], ["Bubbles", prof.bubbles, "Gentle", "Lively"]].filter(x => x[1] > 0) : [];
+        wineBits = {
+          kind: kind ? h("div", { class: "sg-meta", style: "margin-top:6px" }, kind) : null,
+          window: it.window_text ? h("span", { class: "sg-win " + (it.window || "") }, it.window_text) : null,
+          acclaim: (it.acclaim || []).length ? h("div", { class: "sg-acc" }, it.acclaim.map(a => h("span", {}, a))) : null,
+          profile: scales.length ? [h("div", { class: "sg-label" }, "How it tastes"), h("div", { class: "sg-prof g-card" }, scales.map(([l, v, lo, hi]) =>
+            h("div", { class: "r" }, h("span", { class: "k" }, l), h("span", { class: "lo" }, lo),
+              h("span", { class: "dots" }, [1, 2, 3, 4, 5].map(n => h("i", { class: n <= v ? "on" : "" }))), h("span", { class: "hi" }, hi))))] : null,
+          about: it.about ? [h("div", { class: "sg-label" }, "About this wine"), h("div", { class: "sg-p", style: "font-size:15px" }, it.about)] : null,
+        };
+      }
       const qb = h("b", {}, "1");
       const add = h("button", { class: "sg-cta g-amber" }, "Add to order");
       const setQty = n => { qty = Math.max(1, Math.min(12, n)); qb.textContent = qty; add.textContent = qty === 1 ? "Add to order" : `Add ${words(qty)} to order`; };
@@ -368,15 +389,18 @@
       const ings = (it.ingredients || []).filter(i => !["ice", "water"].includes(String(i.type).toLowerCase()));
       sh.append(h("div", { class: "scroll" }, pic,
         h("div", { class: "in" },
-          h("div", {}, h("h2", { class: "sg-big" }, it.title),
-            it.kind !== "cocktail" && it.cat !== "slushy" && subOf(it) && !it.open ? h("div", { class: "sg-meta", style: "margin-top:6px" }, subOf(it)) : null),
+          h("div", {}, h("h2", { class: "sg-big" }, it.title + (isWine && it.vintage && !it.title.includes(it.vintage) ? " " + it.vintage : "")),
+            isWine ? wineBits.kind : it.kind !== "cocktail" && it.cat !== "slushy" && subOf(it) && !it.open ? h("div", { class: "sg-meta", style: "margin-top:6px" }, subOf(it)) : null),
+          isWine && (wineBits.window || wineBits.acclaim) ? h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;display:flex" }, wineBits.window, wineBits.acclaim) : null,
           nudge,
           notes ? h("div", { class: "sg-p" }, notes) : null,
+          isWine ? wineBits.profile : null,
           ings.length ? [h("div", { class: "sg-label" }, "What's in it"),
             h("div", { class: "sg-list g-card" }, ings.map(i => h("div", { class: "sg-li" }, h("span", { class: "grow" }, cap(i.type)),
               h("span", { class: "v" }, i.ml ? `${i.ml} ml` : (i.amount || "")))))] : null,
           it.garnish ? h("div", { class: "sg-meta" }, "Garnish: " + it.garnish) : null,
           it.food_pairing ? h("div", { class: "sg-meta" }, "Lovely with " + it.food_pairing.charAt(0).toLowerCase() + it.food_pairing.slice(1)) : null,
+          isWine ? wineBits.about : null,
           meta.length ? h("div", { class: "sg-meta" }, meta.join(" · ")) : null,
           groups.map(g => [g.label ? h("div", { class: "sg-label" }, g.label) : null, chooser(g, choices, drawNudge)]))),
         h("div", { class: "sg-foot" },

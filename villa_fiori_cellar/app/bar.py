@@ -30,7 +30,8 @@ TIERS = ["house", "good", "special", "private"]
 GUEST_FIELDS = ["id", "category", "producer", "name", "vintage", "style", "colour", "region", "country",
                 "grapes", "abv", "description", "tasting_notes", "food_pairing", "label_image",
                 "drink_from", "drink_to", "options", "untracked", "also_mixer",
-                "wine_type", "main_grape", "blend", "grape_source", "alcohol_free"]
+                "wine_type", "main_grape", "blend", "grape_source", "alcohol_free",
+                "profile", "about", "peak_from", "peak_to", "starred"]
 
 
 # --------------------------------------------------------------------------- stock helpers
@@ -415,6 +416,11 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 ti = wt.type_info(w["wine_type"])
                 item["section"], item["type_label"] = ti["section"], ti["label"]
                 item["pours"] = wt.pours_for(w["wine_type"])
+                item["window"], item["window_text"] = wt.window_status(w)
+                try:
+                    item["acclaim"] = [a.get("text", "") for a in json.loads(w["acclaim"] or "[]")][:3]
+                except Exception:  # noqa: BLE001
+                    item["acclaim"] = []
                 try:
                     item["ready"] = int(w["drink_from"] or 0) <= year <= int(w["drink_to"] or 9999)
                 except ValueError:
@@ -427,15 +433,22 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                     # A cola is a soft drink on its own and a mixer with a spirit: "With Coca-Cola".
                     mixers.append({"id": w["id"], "name": w["producer"] or w["name"], "brand": ""})
         # Wine already open: guests are nudged towards these so fewer bottles get opened.
-        opened = {r["wine_id"]: r["ml"] for r in db.rows(
-            "SELECT b.wine_id, SUM(b.level_ml) AS ml FROM bottles b JOIN wines w ON w.id=b.wine_id "
-            "WHERE w.category='wine' AND b.status='in' AND b.level_ml > 0 GROUP BY b.wine_id")}
+        open_rows = db.rows(
+            "SELECT b.wine_id, SUM(b.level_ml) AS ml, MIN(b.opened_at) AS since FROM bottles b JOIN wines w ON w.id=b.wine_id "
+            "WHERE w.category='wine' AND b.status='in' AND b.level_ml > 0 GROUP BY b.wine_id")
+        opened = {r["wine_id"]: r["ml"] for r in open_rows}
+        since = {r["wine_id"]: r["since"] for r in open_rows}
         open_wines = []
         for it in groups["wine"]:
             ml = opened.get(it["id"]) or 0
             glasses = int(ml // wt.glass_ml(it.get("wine_type") or ""))
             it["open"] = glasses > 0
             it["glasses_left"] = glasses
+            if glasses > 0 and since.get(it["id"]):
+                days = (time.time() - since[it["id"]]) / 86400
+                keeps = wt.type_info(it.get("wine_type") or "")["keeps"]
+                it["open_days"] = round(days, 1)
+                it["open_state"] = "past" if days >= keeps else "last" if days >= keeps - 1 else "ok"
             if glasses > 0:
                 open_wines.append(it["id"])
         rank = {k: n for n, (k, _) in enumerate(wt.SECTIONS)}

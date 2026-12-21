@@ -188,6 +188,10 @@ ENRICH_STRUCTURE = {
     "grape_source": _field("Wine only: 'label' if the grapes are printed on the label, 'region' if you worked them "
                            "out from the appellation; empty for other drinks"),
     "tasting_notes": _field("Two or three sentences of tasting notes"),
+    "profile": _field("Wine only: five whole numbers 0-5, comma separated, for body, sweetness, acidity, tannin and "
+                      "bubbles (0 where it doesn't apply, e.g. tannin in a white or bubbles in a still wine); empty otherwise"),
+    "about": _field("Wine only: one short paragraph (2-3 sentences) a guest would enjoy about the producer, the place "
+                    "and how it's made; empty otherwise"),
     "food_pairing": _field("A short list of food that suits it; empty for mixers"),
     "drink_from": _field("Wine only: year the drinking window opens; empty otherwise"),
     "drink_to": _field("Wine only: year the drinking window closes; empty otherwise"),

@@ -338,3 +338,8 @@
 - Pours by type: a 125 ml flute of fizz; 125, 175 or 250 ml of still wine; 75 ml of dessert wine; 50 ml of port or sherry; or the bottle. Stock comes off by the right amount, and taking a pour back puts the right amount back.
 - Open bottles use each type's "keeps for" days (fizz 2, still 4, dessert 14, fortified 28) and warn on the last good day.
 - Wines already in the cellar are classified once at start-up: by rule straight away, then Claude for the ones the rule isn't sure about.
+
+## 0.1.92 — the guest wine card (release 2)
+- Tapping a wine on the guest menu opens a full card: type, grapes, region and country; whether it's at its best (from its drinking window); critic scores and awards once researched; tasting notes; a "How it tastes" profile (body, sweetness, acidity, tannin, bubbles); food pairing; a short "About this wine"; ABV and alcohol-free.
+- Label reading now also writes the taste profile and the "About" paragraph. Both can be edited on the admin screen, which also has a "Special: one of ours" tick.
+- Open wine on the handheld shows how long each bottle has been open, amber on its last good day and red after (fizz: "probably flat").
