@@ -36,6 +36,13 @@ def classify_by_rule() -> int:
             if sets:
                 c.execute(f"UPDATE wines SET {', '.join(k + '=?' for k in sets)} WHERE id=?", (*sets.values(), w["id"]))
                 n += 1
+        # Grape spellings: keep every wine on the standard names (the list grows over time).
+        for w in db.rows("SELECT id, main_grape, blend FROM wines WHERE main_grape != '' OR blend != ''"):
+            mg = wt.canonical_grape(w["main_grape"]) if w["main_grape"] else ""
+            bl = ", ".join(wt.split_blend(w["blend"])) if w["blend"] else ""
+            if mg != w["main_grape"] or bl != w["blend"]:
+                c.execute("UPDATE wines SET main_grape=?, blend=? WHERE id=?", (mg, bl, w["id"]))
+                n += 1
         # Alcohol-free from the ABV, for anything never set.
         for w in db.rows("SELECT id, abv FROM wines WHERE alcohol_free=0 AND abv!=''"):
             if wt.alcohol_free_from_abv(w["abv"]):

@@ -1170,10 +1170,22 @@ async function wineScanned(w) {
 }
 
 function wineCard(w, extra) {
+  const isWine = (w.category || "wine") === "wine" && w.wine_type;
+  let marks = null;
+  if (isWine && window.windowStatus) {
+    const [st, words] = window.windowStatus(w);
+    const col = { young: "#0a84ff", ready: "#30d158", peak: "#1f9d55", soon: "#ff9f0a", past: "#ff453a" }[st] || "#8e8e93";
+    marks = h("div", { class: "wine-marks" }, h("span", { class: "pill", style: `background:${col}2e;color:${col};font-weight:600` }, words),
+      window.badgesOf(w).map(([t, c]) => h("span", { class: "pill", style: `background:${c}2e;color:${c};font-weight:600` }, t)),
+      w.alcohol_free ? h("span", { class: "pill", style: "background:#64d2ff2e;color:#64d2ff;font-weight:600" }, "Alcohol-free") : null);
+  }
   return h("div", { class: "card" },
-    h("div", { class: "row between" }, h("h2", { style: "margin:0" }, wineTitle(w)), colourPill(w.colour)),
-    h("div", { class: "muted small", style: "margin:4px 0 10px" }, [w.region, w.country].filter(Boolean).join(", ")),
-    h("div", { class: "muted small", style: "margin:-6px 0 8px" }, kindOf(w).icon + " " + kindOf(w).label + (w.style ? " · " + w.style : "")),
+    h("div", { class: "row between" }, h("h2", { style: "margin:0" }, wineTitle(w)),
+      isWine ? h("span", { class: "pill", style: "font-weight:600" }, window.wineTypeLabel(w.wine_type)) : colourPill(w.colour)),
+    isWine ? h("div", { class: "wine-sub" }, [w.blend || w.main_grape, [w.region, w.country].filter(Boolean).join(", "), w.abv].filter(Boolean).join(" · "))
+      : [h("div", { class: "muted small", style: "margin:4px 0 10px" }, [w.region, w.country].filter(Boolean).join(", ")),
+         h("div", { class: "muted small", style: "margin:-6px 0 8px" }, kindOf(w).icon + " " + kindOf(w).label + (w.style ? " · " + w.style : ""))],
+    marks,
     h("div", {}, h("b", {}, w.in_stock), ` ${units(w, w.in_stock)} in stock`),
     w.locations && w.locations.length
       ? h("div", { class: "list", style: "margin-top:10px" }, w.locations.map(l =>
@@ -1796,8 +1808,8 @@ async function viewWine(id) {
   page(wineTitle(w),
     wineCard(w, h("div", { class: "row", style: "margin-top:12px" },
       h("button", { class: "primary", onclick: () => stockEditor(w, () => viewWine(id)) }, "✏️ Adjust quantities & locations"))),
-    await window.Cellar.locationsCard(w),
     w.category === "wine" ? await researchCard(w, () => viewWine(id)) : null,
+    await window.Cellar.locationsCard(w),
     h("div", { class: "card stack" },
       pictureEditor(w, fields),
       fields,
@@ -2141,7 +2153,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.94";
+const APP_VERSION = "0.1.95";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
@@ -2184,7 +2196,7 @@ function badgesOf(w) {
   if (w.starred) out.push(["Special", "#bf5af2"]);
   if (a.some(x => x.kind === "score" && +x.points >= 92)) out.push(["Critically acclaimed", "#ffd60a"]);
   if (a.some(x => x.kind === "award" && /gold|trophy|platinum|best in show/i.test(x.text))) out.push(["Award winner", "#ff9f0a"]);
-  if (a.some(x => x.kind === "producer")) out.push(["Notable producer", "#64d2ff"]);
+  if (a.some(x => x.kind === "producer" && /grand cru|premier cru|1er cru|classified growth|cru class|first growth|second growth|third growth|grande marque|grosses gew|vdp|premier grand cru/i.test(x.text || ""))) out.push(["Notable producer", "#64d2ff"]);
   return out;
 }
 window.windowStatus = windowStatus; window.badgesOf = badgesOf; window.acclaimOf = acclaimOf;
@@ -2213,7 +2225,8 @@ async function researchCard(w, refresh) {
       w.window_basis ? h("span", { class: "muted small" }, `· ${{ researched: "Researched", estimated: "Estimated", label: "From the label", you: "Set by you" }[w.window_basis] || w.window_basis}${w.window_confidence ? ", " + w.window_confidence + " confidence" : ""}`) : null),
     badgesOf(w).length || acclaimOf(w).length ? h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" },
       badgesOf(w).map(([t, c]) => h("span", { class: "pill", style: `background:${c}33;color:${c}` }, t)),
-      acclaimOf(w).map(a => a.url ? h("a", { class: "pill", href: a.url, target: "_blank", rel: "noopener" }, a.text) : h("span", { class: "pill" }, a.text))) : null,
+      acclaimOf(w).map(a => { const t = String(a.text || "").replace(/\s*\(.*?\)\s*/g, " ").trim();
+        return a.url ? h("a", { class: "pill", href: a.url, target: "_blank", rel: "noopener" }, t) : h("span", { class: "pill" }, t); })) : null,
     sources.length ? h("div", { class: "muted small" }, "Sources: ", sources.map((x, i) => [i ? " · " : "", h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.title || x.url)])) : null,
     w.researched_at ? h("div", { class: "muted small" }, "Last researched " + new Date(w.researched_at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })) : h("div", { class: "muted small" }, "Not researched yet: the nightly job will get to it, or press Research now."),
     suggestions.length ? [h("h4", { style: "margin:8px 0 0" }, "Suggested changes"), suggestions.map(sg => h("div", { class: "split-row", style: "align-items:center" },

@@ -378,7 +378,7 @@
         wineBits = {
           kind: kind ? h("div", { class: "sg-meta", style: "margin-top:6px" }, kind) : null,
           window: it.window_text ? h("span", { class: "sg-win " + (it.window || "") }, it.window_text) : null,
-          acclaim: (it.acclaim || []).length ? h("div", { class: "sg-acc" }, it.acclaim.map(a => h("span", {}, a))) : null,
+          acclaim: (it.acclaim || []).length ? h("div", { class: "sg-acc" }, it.acclaim.slice(0, 2).map(a => h("span", {}, String(a).replace(/\s*\(.*?\)\s*/g, " ").trim()))) : null,
           profile: scales.length ? [h("div", { class: "sg-label" }, "How it tastes"), h("div", { class: "sg-prof g-card" }, scales.map(([l, v, lo, hi]) =>
             h("div", { class: "r" }, h("span", { class: "k" }, l), h("span", { class: "lo" }, lo),
               h("span", { class: "dots" }, [1, 2, 3, 4, 5].map(n => h("i", { class: n <= v ? "on" : "" }))), h("span", { class: "hi" }, hi))))] : null,

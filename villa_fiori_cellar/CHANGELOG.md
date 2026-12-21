@@ -355,3 +355,11 @@
 - Wine research can go straight to Claude through the Anthropic API: add your key in the add-on's Configuration (anthropic_api_key). Each run's searches, tokens and estimated cost are recorded. Without a key it still works through Home Assistant, without costs.
 - Wine reports (admin home → Wine reports): counters; All wines with search, filters (type, grape, country, window, marks, alcohol-free, open, price, research confidence, vintage range), sorting, saved views and spreadsheet download; Drink now; Overnight research (morning summary, Run now for any number of wines, schedule and limit, runs and costs, everything changed with Undo); Stock by type, grape, country and depot with open bottles and the last week's additions; Needs a look.
 - Kitchen tablet Wine board (/cellar/board): what to open next and why, Drink soon / Past best / At peak / Open counters, "Do we have a…?" search with the shelf, and "What's for dinner?" pairing from your own wine.
+
+## 0.1.95 — tidier wine reports
+- Wine reports: compact filter bar (the main six filters in a grid, the rest under "More filters"), rows on a fixed grid with the window pill and bar always in the same place, at most two badges plus the score, and value shown only when prices are set.
+- Overnight research: summary figures, a proper settings form with an on/off switch, 30-day cost and cost per wine, and changes grouped by wine in plain words (taste profile and acclaim no longer shown as code), with a small Undo.
+- Wine page: the header shows the type, grapes, region, ABV, drinking-window status and badges; the research card now sits directly under it.
+- Guest card: at most two acclaim lines, without bracketed notes.
+- Research: stricter rules for acclaim (scores from named critics, real medals, and "Notable producer" only for formal classifications such as Grand Cru Classé); more grape spellings matched (Garnatxa Negra, Grenache Noir, Piquepoul Blanc, Samsó…), applied to existing wines at start-up.
+- The Wine board also opens for an admin, so it can be checked on the Mac.

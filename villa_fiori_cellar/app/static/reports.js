@@ -12,33 +12,33 @@
   const when = t => t ? new Date(t * 1000).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
 
   // A small bar showing the window, with today's position marked.
+  const yr = v => { const m = String(v || "").match(/(19|20)\d\d/); return m ? +m[0] : null; };
   function windowBar(r, year) {
-    const yr = v => { const m = String(v || "").match(/(19|20)\d\d/); return m ? +m[0] : null; };
     const f = yr(r.drink_from), t = yr(r.drink_to);
-    if (!f || !t || t <= f) return h("span", { class: "muted small" }, r.window_text || "");
+    if (!f || !t || t < f) return h("div", { class: "rep-wcell" }, h("div", { class: "rep-wbar empty" }), h("span", { class: "rep-yrs" }, "—"));
     const lo = Math.min(f, year) - 1, hi = Math.max(t, year) + 1, span = hi - lo, pc = y => ((y - lo) / span) * 100;
     const pf = yr(r.peak_from), pt = yr(r.peak_to);
-    const bar = h("div", { class: "rep-wbar", title: `${f}–${t}${pf && pt ? `, peak ${pf}–${pt}` : ""}` },
-      h("i", { class: "win", style: `left:${pc(f)}%;width:${pc(t) - pc(f)}%` }),
-      pf && pt ? h("i", { class: "peak", style: `left:${pc(pf)}%;width:${Math.max(2, pc(pt) - pc(pf))}%` }) : null,
-      h("i", { class: "now", style: `left:${pc(year)}%` }));
-    return h("div", { class: "rep-wcell" }, bar, h("span", { class: "muted small" }, `${f}–${t}`));
+    const bar = h("div", { class: "rep-wbar", title: `Drink ${f}–${t}${pf && pt ? `, at its best ${pf}–${pt}` : ""}` },
+      h("i", { class: "win", style: `left:${pc(f)}%;width:${Math.max(2, pc(t + 1) - pc(f))}%` }),
+      pf && pt ? h("i", { class: "peak", style: `left:${pc(pf)}%;width:${Math.max(2, pc(pt + 1) - pc(pf))}%` }) : null,
+      h("i", { class: "now", style: `left:${pc(year + 0.5)}%` }));
+    return h("div", { class: "rep-wcell" }, bar, h("span", { class: "rep-yrs" }, f === t ? `${f}` : `${f}–${String(t).slice(2)}`));
   }
+  const cleanAcc = t => String(t || "").replace(/\s*\(.*?\)\s*/g, " ").trim();
 
   function row(r, year) {
     const [wt, wc] = WIN[r.window] || WIN[""];
+    const badges = r.badges.slice(0, 2).map(b => pill(...BADGE[b]));
+    if (r.badges.length > 2) badges.push(h("span", { class: "muted small" }, `+${r.badges.length - 2}`));
     return h("a", { class: "rep-row", href: "#/wine/" + r.id },
       r.label_image ? h("img", { src: "api/labels/" + r.label_image, alt: "" }) : h("span", { class: "rep-noimg" }, "🍷"),
-      h("div", { class: "grow", style: "min-width:0" },
-        h("div", { class: "rep-t" }, title(r) || "Unnamed"),
-        h("div", { class: "rep-chips" }, r.type_label ? h("span", { class: "chip" }, r.type_label) : null,
-          r.main_grape ? h("span", { class: "chip" }, r.blend || r.main_grape) : null,
-          r.region || r.country ? h("span", { class: "muted small" }, [r.region, r.country].filter(Boolean).join(", ")) : null,
-          r.alcohol_free ? pill("0.0%", "#64d2ff") : null, r.badges.map(b => pill(...BADGE[b])),
-          r.score ? h("span", { class: "muted small" }, `${r.score} pts`) : null)),
-      h("div", { class: "rep-w" }, pill(wt, wc), windowBar(r, year)),
-      h("div", { class: "rep-s" }, h("b", {}, r.in_stock), h("span", { class: "muted small" }, r.open ? `${r.open} open` : r.in_stock === 1 ? "bottle" : "bottles"),
-        r.where.length ? h("span", { class: "muted small rep-where" }, r.where.join(", ")) : null));
+      h("div", { class: "rep-main" },
+        h("div", { class: "rep-t" }, title(r) || "Unnamed", r.score ? h("span", { class: "rep-score" }, `${r.score}`) : null),
+        h("div", { class: "rep-sub" }, [r.type_label, r.blend || r.main_grape, [r.region, r.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ")),
+        r.alcohol_free || badges.length ? h("div", { class: "rep-chips" }, r.alcohol_free ? pill("0.0%", "#64d2ff") : null, badges) : null),
+      h("div", { class: "rep-w" }, h("span", { class: "rep-wpill", style: `--c:${wc}` }, wt), windowBar(r, year)),
+      h("div", { class: "rep-s" }, h("div", {}, h("b", {}, r.in_stock), h("span", { class: "muted small" }, r.open ? ` · ${r.open} open` : r.in_stock === 1 ? " bottle" : " bottles")),
+        r.where.length ? h("span", { class: "rep-where", title: r.where.join("\n") }, r.where[0].replace(/ · /, " › ") + (r.where.length > 1 ? ` +${r.where.length - 1}` : "")) : null));
   }
 
   // ---------------------------------------------------------------- filters
@@ -122,12 +122,12 @@
     const grapes = [...new Set(data.wines.flatMap(r => (r.blend || r.main_grape || "").split(", ")).filter(Boolean))].sort();
     const sel = (k, opts, label) => { const s = h("select", { title: label }, opts.map(([v, l]) => h("option", { value: v, selected: f[k] === v }, l)));
       s.addEventListener("change", () => { f[k] = s.value; draw(); }); return s; };
-    const num = (k, ph) => { const i = h("input", { value: f[k], placeholder: ph, inputmode: "numeric", style: "width:80px" });
+    const num = (k, ph) => { const i = h("input", { value: f[k], placeholder: ph, inputmode: "numeric" });
       i.addEventListener("input", () => { f[k] = i.value.trim(); draw(); }); return i; };
     const search = h("input", { value: f.q, placeholder: "Search producer, grape, region, notes, shelf…", class: "rep-search" });
     search.addEventListener("input", () => { f.q = search.value; clearTimeout(search.t); search.t = setTimeout(draw, 120); });
     const views = data.views || [];
-    const viewSel = h("select", {}, h("option", { value: "" }, views.length ? "Saved views…" : "No saved views yet"), views.map((v, i) => h("option", { value: i }, v.name)));
+    const viewSel = h("select", { class: "rep-views" }, h("option", { value: "" }, views.length ? "Saved views" : "No saved views"), views.map((v, i) => h("option", { value: i }, v.name)));
     viewSel.addEventListener("change", () => {
       if (viewSel.value === "") return;
       sessionStorage.setItem("rep_filters", JSON.stringify(Object.assign({}, BLANK, views[+viewSel.value].filters)));
@@ -138,29 +138,33 @@
       views.push({ name, filters: Object.assign({}, f) }); await api("api/reports/views", { method: "PUT", body: { views } }); toast("View saved"); viewReports("wines");
     } }, "Save view");
     const list = h("div", { class: "rep-list" });
-    const count = h("span", { class: "muted small" });
-    const filters = h("div", { class: "card rep-filters" },
-      h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" }, search, viewSel, save,
-        h("button", { class: "small ghost", onclick: () => { Object.assign(f, BLANK); sessionStorage.removeItem("rep_filters"); viewReports("wines"); } }, "Clear"),
-        h("button", { class: "small", onclick: () => csv(applyFilters(data.wines, f)) }, "Download spreadsheet")),
-      h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;margin-top:10px" },
-        sel("type", [["", "Any type"], ...data.types]), sel("grape", [["", "Any grape"], ...grapes.map(g => [g, g])]),
-        sel("country", [["", "Any country"], ...countries.map(c => [c, c])]),
-        sel("window", [["", "Any window"], ["past", "Past its best"], ["soon", "Drink soon"], ["peak", "At its peak"], ["ready", "Ready"], ["young", "Too young"]]),
-        sel("badge", [["", "Any mark"], ["special", "Special"], ["acclaimed", "Critically acclaimed"], ["award", "Award winner"], ["notable", "Notable producer"]]),
+    const count = h("span", { class: "rep-count-line" });
+    const more = h("details", { class: "rep-more" }, h("summary", {}, "More filters"),
+      h("div", { class: "rep-fgrid" },
         sel("af", [["", "With or without alcohol"], ["yes", "Alcohol-free only"]]),
-        sel("open", [["", "Open or not"], ["open", "Open bottles"], ["closed", "Unopened"]]),
+        sel("open", [["", "Open or unopened"], ["open", "Open bottles"], ["closed", "Unopened"]]),
         sel("price", [["", "Any price"], ["u15", "Under £15"], ["15to40", "£15–£40"], ["o40", "Over £40"]]),
         sel("conf", [["", "Any research"], ["low", "Estimated or unsure"]]),
         sel("stock", [["in", "In stock"], ["all", "Including drunk"]]),
-        h("span", { class: "muted small" }, "Vintage"), num("from", "from"), num("to", "to"),
-        sel("sort", [["urgency", "Sort: drink first"], ["vintage", "Sort: vintage"], ["score", "Sort: score"], ["price", "Sort: price"], ["added", "Sort: newest"], ["name", "Sort: name"]]),
-        count));
+        h("div", { class: "rep-vint" }, h("span", {}, "Vintage"), num("from", "from"), h("span", {}, "–"), num("to", "to"))));
+    if (f.af || f.open || f.price || f.conf || f.stock !== "in" || f.from || f.to) more.open = true;
+    const filters = h("div", { class: "card rep-filters" },
+      h("div", { class: "rep-ftop" }, search, viewSel, save,
+        h("button", { class: "small ghost", onclick: () => { Object.assign(f, BLANK); sessionStorage.removeItem("rep_filters"); viewReports("wines"); } }, "Clear"),
+        h("button", { class: "small", onclick: () => csv(applyFilters(data.wines, f)) }, "Spreadsheet")),
+      h("div", { class: "rep-fgrid" },
+        sel("type", [["", "All types"], ...data.types]), sel("grape", [["", "All grapes"], ...grapes.map(g => [g, g])]),
+        sel("country", [["", "All countries"], ...countries.map(c => [c, c])]),
+        sel("window", [["", "Any drinking window"], ["past", "Past its best"], ["soon", "Drink soon"], ["peak", "At its peak"], ["ready", "Ready"], ["young", "Too young"]]),
+        sel("badge", [["", "Any mark"], ["special", "Special"], ["acclaimed", "Critically acclaimed"], ["award", "Award winner"], ["notable", "Notable producer"]]),
+        sel("sort", [["urgency", "Drink first"], ["vintage", "Vintage, newest"], ["score", "Score, highest"], ["price", "Price, highest"], ["added", "Recently added"], ["name", "Name, A–Z"]])),
+      more, count);
     body.append(filters, list);
     function draw() {
       sessionStorage.setItem("rep_filters", JSON.stringify(f));
       const rows = applyFilters(data.wines, f);
-      count.textContent = `${rows.length} wine${rows.length === 1 ? "" : "s"} · ${rows.reduce((a, r) => a + r.in_stock, 0)} bottles · ${money(rows.reduce((a, r) => a + (r.value || 0), 0))}`;
+      const val = rows.reduce((a, r) => a + (r.value || 0), 0);
+      count.textContent = `${rows.length} wine${rows.length === 1 ? "" : "s"} · ${rows.reduce((a, r) => a + r.in_stock, 0)} bottles` + (val ? ` · ${money(val)}` : "");
       list.innerHTML = "";
       if (!rows.length) { list.append(h("div", { class: "card muted" }, "Nothing matches those filters.")); return; }
       rows.slice(0, 400).forEach(r => list.append(row(r, data.year)));
@@ -179,66 +183,92 @@
     });
   }
 
+  const FIELD = { drink_from: "Drink from", drink_to: "Drink until", peak_from: "Best from", peak_to: "Best until", wine_type: "Type",
+    main_grape: "Main grape", blend: "Blend", grapes: "Grapes", tasting_notes: "Tasting notes", about: "About", profile: "How it tastes",
+    food_pairing: "Food", abv: "ABV", acclaim: "Acclaim", alcohol_free: "Alcohol-free" };
+  function nice(field, v) {
+    if (v == null || v === "") return "—";
+    if (field === "profile") { try { const p = JSON.parse(v); return ["body", "sweetness", "acidity", "tannin", "bubbles"].filter(k => p[k]).map(k => `${k[0].toUpperCase() + k.slice(1)} ${p[k]}/5`).join(" · "); } catch (_) { return v; } }
+    if (field === "acclaim") { try { return JSON.parse(v).map(a => cleanAcc(a.text)).join(" · ") || "—"; } catch (_) { return v; } }
+    if (field === "wine_type") return { champagne: "Champagne", sparkling: "Sparkling", white: "White", rose: "Rosé", orange: "Orange", red: "Red", dessert: "Dessert", fortified: "Fortified" }[v] || v;
+    return String(v);
+  }
+  const toggle = (checked) => { const i = h("input", { type: "checkbox", class: "rep-switch" }); i.checked = !!checked; return i; };
+
   async function overnightTab(body) {
     const [st, ch] = await Promise.all([api("api/curate"), api("api/curate/changes?days=14")]);
     const last = st.last;
-    const runN = h("input", { value: "5", inputmode: "numeric", style: "width:70px" });
-    const runBtn = h("button", { class: "primary", onclick: async () => {
+    const runN = h("input", { value: "5", inputmode: "numeric", class: "rep-num" });
+    const runBtn = h("button", { class: "primary small", onclick: async () => {
       runBtn.disabled = true;
       try { const r = await api("api/curate/run?limit=" + (parseInt(runN.value, 10) || 5), { method: "POST" });
         toast(r.started ? "Started: refresh in a minute or two to see what it did" : "Already running"); }
       catch (e) { toast(e.message, true); } runBtn.disabled = false;
     } }, "Run now");
-    const limit = h("input", { value: st.limit, inputmode: "numeric", style: "width:70px" });
-    const hour = h("input", { value: st.hour, inputmode: "numeric", style: "width:60px" });
-    const on = h("input", { type: "checkbox", checked: st.enabled });
-    const pIn = h("input", { value: st.prices.price_in, style: "width:70px" }), pOut = h("input", { value: st.prices.price_out, style: "width:70px" }), pS = h("input", { value: st.prices.price_search, style: "width:70px" });
+    const limit = h("input", { value: st.limit, inputmode: "numeric", class: "rep-num" });
+    const hour = h("input", { value: st.hour, inputmode: "numeric", class: "rep-num" });
+    const on = toggle(st.enabled);
+    const pIn = h("input", { value: st.prices.price_in, class: "rep-num" }), pOut = h("input", { value: st.prices.price_out, class: "rep-num" }), pS = h("input", { value: st.prices.price_search, class: "rep-num" });
     const saveSet = h("button", { class: "small", onclick: async () => {
       await api("api/curate", { method: "PUT", body: { enabled: on.checked, limit: parseInt(limit.value, 10) || 25, hour: parseInt(hour.value, 10) || 2,
         price_in: parseFloat(pIn.value) || 0, price_out: parseFloat(pOut.value) || 0, price_search: parseFloat(pS.value) || 0 } });
       toast("Saved");
-    } }, "Save");
+    } }, "Save settings");
     const runs = st.runs || [];
     const month = runs.filter(r => r.at > Date.now() / 1000 - 30 * 86400);
-    body.append(
-      h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Morning summary"),
-        last ? h("div", {}, `${last.source || "Nightly research"} · ${when(last.at)}: ${last.checked} wines checked, ${last.updated} updated`
-          + (last.errors ? `, ${last.errors} failed` : "") + (last.soon && last.soon.length ? `. Now drink soon: ${last.soon.join(", ")}` : "")
-          + (last.past && last.past.length ? `. Now past their best: ${last.past.join(", ")}` : "") + ".")
-          : h("div", { class: "muted" }, "The research hasn't run yet. It runs nightly, or press Run now."),
-        h("div", { class: "muted small" }, `${st.waiting} wines waiting for research. ` + (st.route === "direct"
-          ? `Researching straight through the Anthropic API (${st.model}), so costs are counted.`
-          : "Researching through Home Assistant: add an Anthropic API key in the add-on's Configuration to see costs.")),
-        st.running ? h("div", { class: "pill" }, "Running now…") : null),
-      h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Run it and set it"),
-        h("div", { class: "row", style: "gap:10px;flex-wrap:wrap;align-items:center" }, h("span", {}, "Research the next"), runN, h("span", {}, "wines"), runBtn),
-        h("div", { class: "row", style: "gap:10px;flex-wrap:wrap;align-items:center" },
-          h("label", { class: "row", style: "gap:6px;align-items:center" }, on, "Run every night"), h("span", {}, "at"), hour, h("span", {}, ":00, up to"), limit, h("span", {}, "wines")),
-        h("div", { class: "row", style: "gap:10px;flex-wrap:wrap;align-items:center" }, h("span", { class: "muted small" }, "Cost rates ($): per million tokens in"), pIn,
-          h("span", { class: "muted small" }, "out"), pOut, h("span", { class: "muted small" }, "per 1,000 searches"), pS, saveSet)),
-      h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Runs and costs"),
-        runs.length ? [h("div", { class: "muted small" }, `Last 30 days: ${month.reduce((a, r) => a + r.checked, 0)} wines, estimated ${usd(month.reduce((a, r) => a + (r.cost || 0), 0))}`),
-          h("table", { class: "rep-table" }, h("tr", {}, ["When", "Run", "Wines", "Updated", "Searches", "Tokens", "Est. cost"].map(t => h("th", {}, t))),
-            runs.slice(0, 20).map(r => h("tr", {}, h("td", {}, when(r.at)), h("td", {}, r.source || ""), h("td", {}, r.checked), h("td", {}, r.updated),
-              h("td", {}, r.usage ? r.usage.searches : ""), h("td", {}, r.usage ? Math.round((r.usage.input + r.usage.output) / 1000) + "k" : ""),
-              h("td", {}, r.route === "direct" ? usd(r.cost) : "via HA")))) ] : h("div", { class: "muted" }, "No runs yet.")),
-      h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, `What it changed (last 14 days: ${ch.changes.length})`),
-        ch.changes.length ? h("table", { class: "rep-table" }, h("tr", {}, ["When", "Wine", "What", "From", "To", ""].map(t => h("th", {}, t))),
-          ch.changes.slice(0, 200).map(c => h("tr", { style: c.undone ? "opacity:.5" : "" }, h("td", {}, when(c.at)),
-            h("td", {}, h("a", { href: "#/wine/" + c.wine_id }, [c.producer, c.name, c.vintage].filter(Boolean).join(" "))),
-            h("td", {}, c.field.replace(/_/g, " ")), h("td", { class: "muted small" }, String(c.old || "—").slice(0, 40)), h("td", { class: "small" }, String(c.new || "—").slice(0, 60)),
-            h("td", {}, c.undone ? "undone" : h("button", { class: "small ghost", onclick: async () => { await api(`api/changes/${c.id}/undo`, { method: "POST" }); toast("Undone, and left alone from now on"); viewReports("overnight"); } }, "Undo")))))
-          : h("div", { class: "muted" }, "Nothing changed yet.")));
+    const monthWines = month.reduce((a, r) => a + r.checked, 0), monthCost = month.reduce((a, r) => a + (r.cost || 0), 0);
+    const stat = (n, l) => h("div", { class: "rep-stat" }, h("b", {}, n), h("span", {}, l));
+    const summary = h("div", { class: "card stack" },
+      h("div", { class: "row between" }, h("h3", { style: "margin:0" }, "Morning summary"), st.running ? h("span", { class: "rep-wpill", style: "--c:#0a84ff" }, "Running now") : null),
+      last ? [h("div", { class: "rep-stats" }, stat(last.checked, "wines checked"), stat(last.updated, "updated"), stat((last.soon || []).length, "now drink soon"),
+          stat(last.errors || 0, "failed"), st.route === "direct" ? stat(usd(last.cost), "cost") : null),
+        h("div", { class: "muted small" }, `${last.source || "Nightly research"} · ${when(last.at)}` + (last.took_s ? ` · took ${Math.round(last.took_s / 60) || 1} min` : "")),
+        (last.soon || []).length ? h("div", { class: "small" }, h("b", {}, "Now drink soon: "), last.soon.join(", ")) : null,
+        (last.past || []).length ? h("div", { class: "small" }, h("b", {}, "Now past their best: "), last.past.join(", ")) : null]
+        : h("div", { class: "muted" }, "The research hasn't run yet. It runs nightly, or use Run now below."),
+      h("div", { class: "muted small" }, `${st.waiting} wine${st.waiting === 1 ? "" : "s"} waiting. ` + (st.route === "direct"
+        ? `Researching through the Anthropic API (${st.model}).` : "Researching through Home Assistant: add an Anthropic API key in the add-on's Configuration to see costs.")));
+    const settings = h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Run and schedule"),
+      h("div", { class: "rep-form" },
+        h("label", {}, "Research now"), h("div", { class: "rep-inline" }, h("span", {}, "the next"), runN, h("span", {}, "wines"), runBtn),
+        h("label", {}, "Every night"), h("div", { class: "rep-inline" }, on, h("span", {}, "at"), hour, h("span", {}, ":00, up to"), limit, h("span", {}, "wines")),
+        h("label", {}, "Cost rates ($)"), h("div", { class: "rep-inline" }, pIn, h("span", { class: "muted small" }, "per million tokens in"), pOut,
+          h("span", { class: "muted small" }, "out"), pS, h("span", { class: "muted small" }, "per 1,000 searches"))),
+      h("div", { class: "row", style: "justify-content:flex-end" }, saveSet));
+    const costs = h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Runs and costs"),
+      runs.length ? [h("div", { class: "rep-stats" }, stat(monthWines, "wines in 30 days"), stat(usd(monthCost), "estimated cost"),
+          stat(monthWines ? usd(monthCost / monthWines) : "—", "per wine")),
+        h("table", { class: "rep-table" }, h("tr", {}, ["When", "Run", "Wines", "Updated", "Searches", "Tokens", "Cost"].map(t => h("th", {}, t))),
+          runs.slice(0, 20).map(r => h("tr", {}, h("td", {}, when(r.at)), h("td", {}, r.source || ""), h("td", {}, r.checked), h("td", {}, r.updated),
+            h("td", {}, r.usage ? r.usage.searches : ""), h("td", {}, r.usage ? Math.round((r.usage.input + r.usage.output) / 1000) + "k" : ""),
+            h("td", {}, r.route === "direct" ? usd(r.cost) : "via HA")))) ] : h("div", { class: "muted" }, "No runs yet."));
+    // What changed: one block per wine per run, newest first.
+    const groups = [];
+    ch.changes.forEach(c => {
+      const g = groups.find(x => x.wine_id === c.wine_id && Math.abs(x.at - c.at) < 600);
+      if (g) g.items.push(c); else groups.push({ wine_id: c.wine_id, at: c.at, name: [c.producer, c.name, c.vintage].filter(Boolean).join(" "), source: c.source, items: [c] });
+    });
+    const changes = h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, `What it changed · last 14 days`),
+      groups.length ? groups.slice(0, 80).map(g => h("div", { class: "rep-chg" },
+        h("div", { class: "rep-chg-h" }, h("a", { href: "#/wine/" + g.wine_id }, g.name), h("span", { class: "muted small" }, `${g.source} · ${when(g.at)}`)),
+        g.items.map(c => h("div", { class: "rep-chg-r" + (c.undone ? " undone" : "") },
+          h("span", { class: "k" }, FIELD[c.field] || c.field.replace(/_/g, " ")),
+          h("span", { class: "v", title: nice(c.field, c.new) }, c.old ? h("s", { class: "muted" }, nice(c.field, c.old)) : null, c.old ? " → " : "", nice(c.field, c.new)),
+          c.undone ? h("span", { class: "muted small" }, "Undone") : h("button", { class: "linkish", onclick: async () => {
+            await api(`api/changes/${c.id}/undo`, { method: "POST" }); toast("Undone, and left alone from now on"); viewReports("overnight"); } }, "Undo")))))
+        : h("div", { class: "muted" }, "Nothing changed yet."));
+    body.append(h("div", { class: "rep-grid2" }, summary, settings), costs, changes);
   }
 
   async function stockTab(body, data) {
     const inS = data.wines.filter(r => r.in_stock);
+    const hasValue = inS.some(r => r.value);
     const group = (key, label) => {
       const m = {};
       inS.forEach(r => { const k = (typeof key === "function" ? key(r) : r[key]) || "Not set"; (m[k] = m[k] || { wines: 0, bottles: 0, value: 0 }); m[k].wines++; m[k].bottles += r.in_stock; m[k].value += r.value || 0; });
       return h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, label),
-        h("table", { class: "rep-table" }, h("tr", {}, ["", "Wines", "Bottles", "Value"].map(t => h("th", {}, t))),
-          Object.entries(m).sort((a, b) => b[1].bottles - a[1].bottles).map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", {}, v.wines), h("td", {}, v.bottles), h("td", {}, money(v.value))))));
+        h("table", { class: "rep-table" }, h("tr", {}, ["", "Wines", "Bottles", hasValue ? "Value" : null].filter(x => x !== null).map(t => h("th", {}, t))),
+          Object.entries(m).sort((a, b) => b[1].bottles - a[1].bottles).map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", {}, v.wines), h("td", {}, v.bottles), hasValue ? h("td", {}, money(v.value)) : null))));
     };
     body.append(h("div", { class: "rep-grid" }, group("type_label", "By type"), group(r => r.blend ? r.blend.split(", ")[0] : r.main_grape, "By main grape"),
       group("country", "By country"), group(r => r.where.length ? r.where[0].split(" · ")[0] : "Not on a shelf", "By depot"),

@@ -345,9 +345,14 @@ RESEARCH_STRUCTURE = {
                            "'estimated' if you used a rule for the style because nothing specific was found"),
     "confidence": _field("high (producer and at least one critic agree), medium (one good source) or low"),
     "sources": _field("A JSON array of up to 3 objects {title, url} for the pages actually used; [] if none"),
-    "acclaim": _field("A JSON array of critic scores, awards and producer standing found, each {kind: 'score' or "
-                      "'award' or 'producer', text: short words such as '94 pts Decanter 2025' or 'Gold, IWSC 2024' or "
-                      "'Grand Cru Classé', points: a number for scores out of 100 else null, source, url}; [] if none"),
+    "acclaim": _field("A JSON array of critic scores, awards and producer standing for THIS wine (and this vintage "
+                      "where it has one), each {kind: 'score' or 'award' or 'producer', text, points, source, url}. "
+                      "score: a named critic or publication's score out of 100, text like '94 pts Decanter' (no "
+                      "brackets or notes), points the number. award: a medal or trophy at a recognised competition "
+                      "(Decanter World Wine Awards, IWSC, IWC, Concours Mondial), text like 'Gold, IWSC 2024'. producer: "
+                      "only a formal classification such as 'Grand Cru Classé', 'Premier Cru', 'First Growth', 'Grande "
+                      "Marque', 'VDP Grosses Gewächs'; never a description or marketing line. Leave out store or "
+                      "community ratings. [] if none"),
     "wine_type": _field("Exactly one of: champagne, sparkling, white, rose, orange, red, dessert, fortified"),
     "grapes": _field("Grape varieties, main grape first, comma separated"),
     "grape_source": _field("'label' if the producer states the grapes, 'region' if worked out from the appellation"),

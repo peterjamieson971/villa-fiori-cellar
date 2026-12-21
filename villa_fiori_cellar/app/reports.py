@@ -26,7 +26,7 @@ def badges(w: dict) -> list[str]:
         out.append("acclaimed")
     if any(a.get("kind") == "award" and any(x in (a.get("text") or "").lower() for x in ("gold", "trophy", "platinum", "best in show")) for a in acc):
         out.append("award")
-    if any(a.get("kind") == "producer" for a in acc):
+    if any(a.get("kind") == "producer" and wt.notable(a.get("text", "")) for a in acc):
         out.append("notable")
     return out
 

@@ -151,27 +151,27 @@ GRAPES: list[tuple[str, str, list[str]]] = [
     ("Grüner Veltliner", _W, ["gruner veltliner", "gruner", "grüner"]), ("Macabeo", _W, ["viura", "macabeu"]),
     ("Marsanne", _W, []), ("Melon de Bourgogne", _W, ["muscadet", "melon"]), ("Moscato", _W, ["muscat", "moscatel", "muskateller", "muscat blanc à petits grains"]),
     ("Palomino", _W, []), ("Parellada", _W, []), ("Pecorino", _W, []), ("Pedro Ximénez", _W, ["pedro ximenez", "px"]),
-    ("Petit Manseng", _W, []), ("Picpoul", _W, ["piquepoul", "picpoul de pinet"]), ("Pinot Blanc", _W, ["pinot bianco", "weissburgunder"]),
+    ("Petit Manseng", _W, []), ("Picpoul", _W, ["piquepoul", "picpoul de pinet", "piquepoul blanc", "picpoul blanc"]), ("Pinot Blanc", _W, ["pinot bianco", "weissburgunder"]),
     ("Pinot Grigio", _W, ["pinot gris", "grauburgunder"]), ("Riesling", _W, []), ("Roussanne", _W, []),
     ("Sauvignon Blanc", _W, ["sauvignon", "sauv blanc", "sauv", "fumé blanc", "fume blanc"]), ("Sémillon", _W, ["semillon"]),
     ("Silvaner", _W, ["sylvaner"]), ("Torrontés", _W, ["torrontes"]), ("Trebbiano", _W, ["ugni blanc"]),
     ("Verdejo", _W, []), ("Verdicchio", _W, []), ("Vermentino", _W, ["rolle"]), ("Viognier", _W, []),
-    ("Xarel·lo", _W, ["xarello", "xarel-lo", "xarel lo"]), ("Glera", _W, ["prosecco grape"]), ("Müller-Thurgau", _W, ["muller thurgau", "müller thurgau", "rivaner"]),
+    ("Xarel·lo", _W, ["xarello", "xarel-lo", "xarel lo"]), ("Glera", _W, ["prosecco grape"]), ("Grenache Blanc", _W, ["garnacha blanca"]), ("Grenache Gris", _W, ["garnacha gris"]), ("Müller-Thurgau", _W, ["muller thurgau", "müller thurgau", "rivaner"]),
     ("Seyval Blanc", _W, ["seyval"]), ("Ortega", _W, []), ("Malvasia", _W, ["malvazia"]), ("Falanghina", _W, []),
     ("Carricante", _W, []), ("Catarratto", _W, []), ("Inzolia", _W, ["ansonica"]), ("Loureiro", _W, []),
     ("Hárslevelű", _W, ["harslevelu"]), ("Rkatsiteli", _W, []), ("Savagnin", _W, []), ("Gros Manseng", _W, []),
     ("Encruzado", _W, []), ("Arinto", _W, []), ("Treixadura", _W, []), ("Hondarrabi Zuri", _W, []),
     ("Aglianico", _R, []), ("Barbera", _R, []), ("Blaufränkisch", _R, ["blaufrankisch", "lemberger", "kékfrankos", "kekfrankos"]),
     ("Bonarda", _R, []), ("Cabernet Franc", _R, ["cab franc", "bouchet"]), ("Cabernet Sauvignon", _R, ["cabernet", "cab sauv", "cab sav", "cab"]),
-    ("Carignan", _R, ["cariñena", "carinena", "mazuelo", "carignano"]), ("Carmenère", _R, ["carmenere"]),
+    ("Carignan", _R, ["cariñena", "carinena", "mazuelo", "carignano", "samsó", "samso", "carignan noir"]), ("Carmenère", _R, ["carmenere"]),
     ("Cinsault", _R, ["cinsaut"]), ("Corvina", _R, []), ("Dolcetto", _R, []), ("Gamay", _R, ["beaujolais"]),
-    ("Grenache", _R, ["garnacha", "cannonau", "garnatxa"]), ("Lagrein", _R, []), ("Malbec", _R, ["côt", "cot", "auxerrois"]),
+    ("Grenache", _R, ["garnacha", "cannonau", "garnatxa", "garnatxa negra", "garnacha tinta", "grenache noir", "garnacha negra"]), ("Lagrein", _R, []), ("Malbec", _R, ["côt", "cot", "auxerrois"]),
     ("Mencía", _R, ["mencia", "jaen"]), ("Merlot", _R, []), ("Montepulciano", _R, []), ("Mourvèdre", _R, ["mourvedre", "monastrell", "mataro"]),
     ("Nebbiolo", _R, ["spanna", "chiavennasca"]), ("Negroamaro", _R, []), ("Nero d'Avola", _R, ["nero d avola", "calabrese"]),
     ("Petit Verdot", _R, []), ("Petite Sirah", _R, ["durif"]), ("Pinot Meunier", _R, ["meunier"]),
     ("Pinot Noir", _R, ["pinot nero", "spätburgunder", "spatburgunder", "blauburgunder"]), ("Pinotage", _R, []),
     ("Primitivo", _R, ["zinfandel", "zin"]), ("Sangiovese", _R, ["brunello", "prugnolo gentile", "morellino", "sangiovese grosso"]),
-    ("Syrah", _R, ["shiraz"]), ("Tannat", _R, []), ("Tempranillo", _R, ["tinta roriz", "aragonez", "tinto fino", "tinta del país", "cencibel", "ull de llebre"]),
+    ("Syrah", _R, ["shiraz", "syrah noir"]), ("Tannat", _R, []), ("Tempranillo", _R, ["tinta roriz", "aragonez", "tinto fino", "tinta del país", "cencibel", "ull de llebre"]),
     ("Touriga Nacional", _R, []), ("Touriga Franca", _R, []), ("Tinta Barroca", _R, []), ("Tinto Cão", _R, ["tinto cao"]),
     ("Xinomavro", _R, []), ("Zweigelt", _R, []), ("Nerello Mascalese", _R, []), ("Frappato", _R, []),
     ("Rondinella", _R, []), ("Molinara", _R, []), ("Teroldego", _R, []), ("Sagrantino", _R, []), ("Graciano", _R, []),
@@ -287,3 +287,14 @@ def window_status(w: dict, year: int | None = None) -> tuple[str, str]:
     if t and t - year <= 1:
         return "soon", f"Drink soon: window closes {t}"
     return "ready", "Ready to drink" + (f" · at its best {pf}–{pt}" if pf and pt and year < pf else "")
+
+
+NOTABLE_WORDS = ("grand cru", "premier cru", "1er cru", "classified growth", "cru classé", "cru classe", "first growth",
+                 "second growth", "third growth", "grande marque", "grosses gewächs", "grosses gewachs", "vdp", "cru bourgeois exceptionnel",
+                 "premier grand cru", "grand cru classé")
+
+
+def notable(text: str) -> bool:
+    """A producer standing worth a badge: a classification, not a marketing line."""
+    t = (text or "").lower()
+    return any(w in t for w in NOTABLE_WORDS)

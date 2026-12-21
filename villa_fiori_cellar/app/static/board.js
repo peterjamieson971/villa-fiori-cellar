@@ -1,6 +1,7 @@
 /* The kitchen tablet's Wine board: what to open tonight, what's urgent, find a bottle, pair with dinner. Read-only. */
 (function () {
   const KEY = localStorage.getItem("cellar_display_key") || "";
+  const TOKEN = sessionStorage.getItem("cellar_admin_token") || "";     // an admin looking at it on a Mac
   const app = document.getElementById("app");
   const WIN = { past: ["Past its best", "#ff453a"], soon: ["Drink soon", "#ff9f0a"], peak: ["At its peak", "#30d158"], ready: ["Ready", "#30d158"], young: ["Too young", "#0a84ff"] };
   const BADGE = { special: "Special", acclaimed: "Acclaimed", award: "Award winner", notable: "Notable producer" };
@@ -14,7 +15,7 @@
     return el;
   }
   async function api(path, opts = {}) {
-    const headers = { "X-Display-Key": KEY };
+    const headers = KEY ? { "X-Display-Key": KEY } : { "X-Admin-Token": TOKEN };
     let body = opts.body;
     if (body) { headers["Content-Type"] = "application/json"; body = JSON.stringify(body); }
     const r = await fetch("api/" + path, { method: opts.method || "GET", headers, body });
@@ -33,7 +34,7 @@
   function showList(rows, empty) { list.innerHTML = ""; list.append(rows.length ? rows.slice(0, 30).map(item) : h("div", { class: "empty glass" }, empty)); }
 
   async function load() {
-    if (!KEY) { app.innerHTML = ""; app.append(h("div", { class: "empty glass" }, "Open this on a screen paired with the Cellar.")); return; }
+    if (!KEY && !TOKEN) { app.innerHTML = ""; app.append(h("div", { class: "empty glass" }, "Open this on a screen paired with the Cellar.")); return; }
     data = await api("reports/wines");
     const c = data.counts;
     const inStock = data.wines.filter(r => r.in_stock > 0);
