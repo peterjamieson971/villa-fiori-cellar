@@ -4,6 +4,7 @@
   const W = window.Cellar = window.Cellar || {};
   const WIN = { past: ["Past its best", "#ff453a"], soon: ["Drink soon", "#ff9f0a"], peak: ["At its peak", "#1f9d55"],
     ready: ["Ready", "#30d158"], young: ["Too young", "#0a84ff"], "": ["No window yet", "#636366"] };
+  const TOM = { CLASS: "#30d158", PASS: "#ff9f0a", ARSE: "#ff453a" };
   const BADGE = { special: ["Special", "#bf5af2"], acclaimed: ["Critically acclaimed", "#ffd60a"], award: ["Award winner", "#ff9f0a"], notable: ["Notable producer", "#64d2ff"] };
   const pill = (t, c) => h("span", { class: "pill", style: `background:${c}2e;color:${c};font-weight:600` }, t);
   const title = r => [r.producer, r.name && r.name !== r.producer ? r.name : "", r.vintage].filter(Boolean).join(" ");
@@ -36,7 +37,8 @@
       h("div", { class: "rep-main" },
         h("div", { class: "rep-t" }, title(r) || "Unnamed", r.score ? h("span", { class: "rep-score" }, `${r.score}`) : null),
         h("div", { class: "rep-sub" }, [r.type_label, r.blend || r.main_grape, [r.region, r.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ")),
-        r.alcohol_free || badges.length ? h("div", { class: "rep-chips" }, r.alcohol_free ? pill("0.0%", "#64d2ff") : null, badges) : null),
+        r.alcohol_free || badges.length || r.tom_verdict ? h("div", { class: "rep-chips" }, r.alcohol_free ? pill("0.0%", "#64d2ff") : null, badges,
+          r.tom_verdict ? pill("Tom: " + r.tom_verdict, TOM[r.tom_verdict]) : null) : null),
       h("div", { class: "rep-w" }, h("span", { class: "rep-wpill", style: `--c:${wc}` }, wt), windowBar(r, year)),
       h("div", { class: "rep-s" }, h("div", {}, h("b", {}, r.in_stock), h("span", { class: "muted small" }, r.open ? ` · ${r.open} open` : r.in_stock === 1 ? " bottle" : " bottles")),
         r.where.length ? h("span", { class: "rep-where", title: r.where.join("\n") }, r.where[0].replace(/ · /, " › ") + (r.where.length > 1 ? ` +${r.where.length - 1}` : "")) : null));
@@ -53,7 +55,9 @@
       if (f.grape && !(r.blend || r.main_grape || "").toLowerCase().includes(f.grape.toLowerCase())) return false;
       if (f.country && r.country !== f.country) return false;
       if (f.window && r.window !== f.window) return false;
-      if (f.badge && !r.badges.includes(f.badge)) return false;
+      if (f.badge === "tom") { if (r.tom_verdict !== "CLASS") return false; }
+      else if (f.badge === "tom_any") { if (!r.tom_verdict) return false; }
+      else if (f.badge && !r.badges.includes(f.badge)) return false;
       if (f.af === "yes" && !r.alcohol_free) return false;
       if (f.open === "open" && !r.open) return false;
       if (f.open === "closed" && r.open) return false;
@@ -84,7 +88,7 @@
     const cols = [["Producer", "producer"], ["Wine", "name"], ["Vintage", "vintage"], ["Type", "type_label"], ["Main grape", "main_grape"], ["Blend", "blend"],
       ["Region", "region"], ["Country", "country"], ["ABV", "abv"], ["Alcohol-free", r => r.alcohol_free ? "Yes" : ""], ["Drink from", "drink_from"], ["Drink until", "drink_to"],
       ["Peak from", "peak_from"], ["Peak until", "peak_to"], ["Status", r => (WIN[r.window] || WIN[""])[0]], ["Basis", "window_basis"], ["Confidence", "confidence"],
-      ["Acclaim", r => r.acclaim.join("; ")], ["Badges", r => r.badges.map(b => BADGE[b][0]).join("; ")], ["In stock", "in_stock"], ["Open", "open"],
+      ["Acclaim", r => r.acclaim.join("; ")], ["Badges", r => r.badges.map(b => BADGE[b][0]).join("; ")], ["Tom Gilbey", "tom_verdict"], ["In stock", "in_stock"], ["Open", "open"],
       ["Where", r => r.where.join("; ")], ["Price", "price"], ["Value", "value"]];
     const esc = v => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const lines = [cols.map(c => c[0]).join(",")].concat(rows.map(r => cols.map(([, k]) => esc(typeof k === "function" ? k(r) : r[k])).join(",")));
@@ -116,6 +120,42 @@
     return h("div", { class: "rep-counts" }, box(c.past, "Past best", "#ff453a", "#/reports/drink"), box(c.soon, "Drink soon", "#ff9f0a", "#/reports/drink"),
       box(c.peak, "At peak", "#1f9d55", "#/reports/drink"), box(c.ready, "Ready", "#30d158", "#/reports/wines"), box(c.young, "Too young", "#0a84ff", "#/reports/wines"),
       box(c.open, "Open bottles", "#bf5af2", "#/levels"));
+  }
+
+  // Paste text from Tom Gilbey's Wine Club; we find our bottles in it and offer his verdicts to tick.
+  function tomPanel(anchor) {
+    document.querySelector(".rep-tom")?.remove();
+    const ta = h("textarea", { rows: 6, placeholder: "Copy a page of his Wine Club (or one of his emails) and paste it here" });
+    const out = h("div", { class: "rep-tom-out" });
+    const panel = h("div", { class: "card stack rep-tom" },
+      h("div", { class: "row", style: "justify-content:space-between;align-items:center" },
+        h("b", {}, "Match Tom Gilbey's list"), h("button", { class: "small ghost", onclick: () => panel.remove() }, "Close")),
+      h("div", { class: "muted small" }, "We look for bottles we have in stock and the CLASS, PASS or ARSE next to each. Only his verdict and link are saved, on our bottles; the rest of what you paste isn't kept, and none of it shows on the guest menu."),
+      ta, h("div", {}, h("button", { onclick: run }, "Find our bottles")), out);
+    anchor.after(panel); ta.focus();
+    async function run() {
+      out.innerHTML = "";
+      if (!ta.value.trim()) return;
+      const r = await api("api/reports/tom-match", { method: "POST", body: { text: ta.value } });
+      if (!r.matches.length) { out.append(h("div", { class: "muted" }, `None of our ${r.checked} wines in stock turned up in that text.`)); return; }
+      const rows = r.matches.map(m => {
+        const box = h("input", { type: "checkbox", checked: m.sure && m.current !== m.verdict });
+        const c = TOM[m.verdict];
+        return { m, box, el: h("label", { class: "rep-tom-r" }, box,
+          h("div", {}, h("div", {}, h("b", {}, [m.producer, m.name, m.vintage].filter(Boolean).join(" ")), " ",
+              h("span", { class: "pill", style: `background:${c}2e;color:${c};font-weight:600` }, m.verdict),
+              m.current && m.current !== m.verdict ? h("span", { class: "muted small" }, ` (was ${m.current})`) : null,
+              m.current === m.verdict ? h("span", { class: "muted small" }, " already set") : null),
+            h("div", { class: "muted small" }, m.vintage_note || (m.sure ? "" : "Partial name match: check it's the same wine"), m.vintage_note || !m.sure ? " · " : "", "“", m.snippet, "”"))) };
+      });
+      const saveBtn = h("button", { onclick: async () => {
+        const pick = rows.filter(x => x.box.checked);
+        for (const { m } of pick) await api(`api/wines/${m.wine_id}`, { method: "PATCH", body: Object.assign({ tom_verdict: m.verdict }, m.url ? { tom_url: m.url } : {}) });
+        toast(`Saved ${pick.length} verdict${pick.length === 1 ? "" : "s"}`); viewReports("wines");
+      } }, "Save ticked");
+      out.append(h("div", { class: "muted small" }, `${r.matches.length} of our ${r.checked} wines found. Ticked ones are exact name matches; check the rest.`),
+        ...rows.map(x => x.el), saveBtn);
+    }
   }
 
   function winesTab(body, data) {
@@ -153,12 +193,13 @@
     const filters = h("div", { class: "card rep-filters" },
       h("div", { class: "rep-ftop" }, search, viewSel, save,
         h("button", { class: "small ghost", onclick: () => { Object.assign(f, BLANK); sessionStorage.removeItem("rep_filters"); viewReports("wines"); } }, "Clear"),
-        h("button", { class: "small", onclick: () => csv(applyFilters(data.wines, f)) }, "Spreadsheet")),
+        h("button", { class: "small", onclick: () => csv(applyFilters(data.wines, f)) }, "Spreadsheet"),
+        h("button", { class: "small", onclick: () => tomPanel(filters) }, "Match Tom's list")),
       h("div", { class: "rep-fgrid" },
         sel("type", [["", "All types"], ...data.types]), sel("grape", [["", "All grapes"], ...grapes.map(g => [g, g])]),
         sel("country", [["", "All countries"], ...countries.map(c => [c, c])]),
         sel("window", [["", "Any drinking window"], ["past", "Past its best"], ["soon", "Drink soon"], ["peak", "At its peak"], ["ready", "Ready"], ["young", "Too young"]]),
-        sel("badge", [["", "Any mark"], ["special", "Special"], ["acclaimed", "Critically acclaimed"], ["award", "Award winner"], ["notable", "Notable producer"]]),
+        sel("badge", [["", "Any mark"], ["special", "Special"], ["acclaimed", "Critically acclaimed"], ["award", "Award winner"], ["notable", "Notable producer"], ["tom", "Tom Gilbey: CLASS"], ["tom_any", "Tom Gilbey: any verdict"]]),
         sel("sort", [["urgency", "Drink first"], ["vintage", "Vintage, newest"], ["score", "Score, highest"], ["price", "Price, highest"], ["added", "Recently added"], ["name", "Name, A–Z"]])),
       more, count);
     body.append(filters, list);

@@ -1,4 +1,9 @@
 
+## 0.1.102
+
+- Tom Gilbey verdicts: each wine can carry his Wine Club verdict (CLASS, PASS or ARSE) and a link to his page. It shows on the wine page and in the wine report (with a filter), and stays off the guest menu.
+- "Match Tom's list" in the wine report: paste a page of his Wine Club or one of his emails, and the Cellar finds the bottles we have in stock, reads his verdict next to each and lets you tick which to save. Exact matches are pre-ticked; a different vintage or a partial name match is shown for you to check. Nothing else from the pasted text is kept.
+
 ## 0.1.6
 - The whole bar: beer (bottled and draught), spirits, mixers and soft drinks alongside wine.
 - New guest menu for the bar iPad: tabs, search, filters, pictures, serve options, basket, order tracking.

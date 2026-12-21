@@ -1143,13 +1143,15 @@ class WineIn(BaseModel):
     peak_from: str = ""
     peak_to: str = ""
     starred: bool = False
+    tom_verdict: str = ""                    # Tom Gilbey Wine Club: CLASS, PASS or ARSE
+    tom_url: str = ""
 
 
 WINE_FIELDS = ["barcode", "producer", "name", "vintage", "colour", "country", "region", "grapes", "abv",
                "tasting_notes", "food_pairing", "drink_from", "drink_to", "price", "tier", "label_image",
                "category", "style", "size_ml", "description", "options", "untracked", "also_mixer",
                "wine_type", "main_grape", "blend", "grape_source", "alcohol_free", "type_checked",
-               "profile", "about", "peak_from", "peak_to", "starred"]
+               "profile", "about", "peak_from", "peak_to", "starred", "tom_verdict", "tom_url"]
 
 
 def _tidy_wine(data: dict, given: set[str]) -> dict:
@@ -1159,6 +1161,13 @@ def _tidy_wine(data: dict, given: set[str]) -> dict:
     if isinstance(data.get("alcohol_free"), str):
         v = data["alcohol_free"].strip().lower()
         data["alcohol_free"] = None if v == "" else v in ("yes", "true", "1", "y")
+    if isinstance(data.get("tom_verdict"), str):
+        v = data["tom_verdict"].strip().upper()
+        if v not in ("", "CLASS", "PASS", "ARSE"):
+            raise HTTPException(400, "Tom Gilbey verdict must be CLASS, PASS or ARSE")
+        data["tom_verdict"] = v
+    if isinstance(data.get("tom_url"), str) and data["tom_url"].strip() and not data["tom_url"].strip().startswith("https://"):
+        raise HTTPException(400, "Tom Gilbey link must start with https://")
     if isinstance(data.get("options"), str):
         data["options"] = ", ".join(o.strip() for o in data["options"].split(",") if o.strip())
     if data.get("wine_type") and data["wine_type"] not in wt.TYPES:
@@ -1319,6 +1328,14 @@ def wine_patch(request: Request, wine_id: int, body: dict):
                 v = wt.parse_profile(v)
             if f in ("untracked", "also_mixer", "alcohol_free", "type_checked", "starred"):
                 v = 1 if v else 0
+            if f == "tom_verdict":
+                v = str(v or "").strip().upper()
+                if v not in ("", "CLASS", "PASS", "ARSE"):
+                    raise HTTPException(400, "Tom Gilbey verdict must be CLASS, PASS or ARSE")
+            if f == "tom_url":
+                v = str(v or "").strip()
+                if v and not v.startswith("https://"):
+                    raise HTTPException(400, "Tom Gilbey link must start with https://")
             if f == "grape_source" and v not in ("label", "region", "you", ""):
                 v = ""
             if f == "wine_type":

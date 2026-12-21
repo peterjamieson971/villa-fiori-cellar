@@ -8,7 +8,7 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import db, ha
+from . import db, ha, tom
 from . import wine_types as wt
 
 URGENCY = {"past": 0, "soon": 1, "peak": 2, "ready": 3, "": 4, "young": 5}
@@ -153,6 +153,7 @@ def wine_rows(category: str = "wine") -> list[dict]:
             "drink_from": w["drink_from"], "drink_to": w["drink_to"], "peak_from": w["peak_from"], "peak_to": w["peak_to"],
             "window": status, "window_text": words, "window_basis": w["window_basis"], "confidence": w["window_confidence"],
             "sources": srcs, "acclaim": [a.get("text") for a in acc], "score": score, "badges": badges(w),
+            "tom_verdict": w["tom_verdict"], "tom_url": w["tom_url"],
             "in_stock": st["n"], "open": st["open"], "opened_at": st["opened_at"],
             "where": [f"{k} ({v})" if v > 1 else k for k, v in st["where"].items()],
             "value": round((w["price"] or 0) * st["n"], 2), "researched_at": w["researched_at"], "created_at": w["created_at"],
@@ -182,6 +183,10 @@ def tonight(rows: list[dict]) -> list[dict]:
             reason += " · " + {"special": "one of yours", "acclaimed": "critically acclaimed", "award": "award winner", "notable": "notable producer"}[r["badges"][0]]
         picks.append(r | {"reason": reason}); seen.add(r["id"])
     return picks[:3]
+
+
+class TomIn(BaseModel):
+    text: str = ""
 
 
 class ViewsIn(BaseModel):
@@ -219,6 +224,15 @@ def register(app: FastAPI, *, require_display_or_admin, opts: dict) -> None:
         return {"wines": rows, "drink_now": drink_now(rows), "tonight": tonight(rows), "counts": counts,
                 "types": [[k, v["label"] + (f" ({by_type[k]})" if by_type.get(k) else "")] for k, v in wt.TYPES.items() if by_type.get(k)],
                 "views": views, "year": time.localtime().tm_year}
+
+    @app.post("/api/reports/tom-match")
+    def report_tom_match(request: Request, body: TomIn):
+        """Find our wines in text Peter pasted from Tom Gilbey's Wine Club. Nothing pasted is stored."""
+        require_display_or_admin(request)
+        if len(body.text) > 400_000:
+            raise HTTPException(400, "That's a lot of text: paste a page at a time")
+        ours = [r for r in wine_rows("wine") if r["in_stock"] > 0]
+        return {"matches": tom.match(body.text, ours), "checked": len(ours)}
 
     @app.get("/api/reports/inventory")
     def report_inventory(request: Request):

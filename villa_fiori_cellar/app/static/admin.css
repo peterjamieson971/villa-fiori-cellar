@@ -277,3 +277,9 @@ html.adm button.rep-inv-s.go:hover { background: rgba(255,255,255,0.07); }
 .rep-inv-s .c { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rep-inv-s .c b { font-size: 15px; }
 html.adm select.rep-sel { min-height: 38px; padding: 6px 10px; font-size: 14px; border-radius: 10px; width: auto; }
+
+/* Match Tom Gilbey's list */
+html.adm .rep-tom { margin: 10px 0; }
+html.adm .rep-tom textarea { width: 100%; min-height: 120px; }
+html.adm .rep-tom-r { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line, #ffffff14); text-transform: none; letter-spacing: 0; font-weight: 400; }
+html.adm .rep-tom-r input { width: 20px; height: 20px; margin-top: 2px; flex: none; }

@@ -252,7 +252,9 @@ MIGRATIONS = [
     ("wines", "acclaim", "TEXT NOT NULL DEFAULT ''"),        # JSON list of {kind: score|award|producer, text, source, url, points}
     ("wines", "starred", "INTEGER NOT NULL DEFAULT 0"),      # your own "Special" mark
     ("wines", "locked", "TEXT NOT NULL DEFAULT ''"),         # fields you typed yourself: the nightly job never overwrites them           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
-    ("wines", "deep_at", "REAL"),                            # when the second, harder research pass last tried this wine
+    ("wines", "deep_at", "REAL"),
+    ("wines", "tom_verdict", "TEXT NOT NULL DEFAULT ''"),    # Tom Gilbey Wine Club verdict: CLASS, PASS or ARSE (private: never on the guest menu)
+    ("wines", "tom_url", "TEXT NOT NULL DEFAULT ''"),        # link to his page for the wine                            # when the second, harder research pass last tried this wine
 ]
 
 CATEGORIES = ["wine", "beer", "cider", "keg", "spirit", "mixer", "soft"]

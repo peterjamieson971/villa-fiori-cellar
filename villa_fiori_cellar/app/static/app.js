@@ -1177,6 +1177,9 @@ function wineCard(w, extra) {
     const col = { young: "#0a84ff", ready: "#30d158", peak: "#1f9d55", soon: "#ff9f0a", past: "#ff453a" }[st] || "#8e8e93";
     marks = h("div", { class: "wine-marks" }, h("span", { class: "pill", style: `background:${col}2e;color:${col};font-weight:600` }, words),
       window.badgesOf(w).map(([t, c]) => h("span", { class: "pill", style: `background:${c}2e;color:${c};font-weight:600` }, t)),
+      w.tom_verdict ? (() => { const c = { CLASS: "#30d158", PASS: "#ff9f0a", ARSE: "#ff453a" }[w.tom_verdict];
+        return h(w.tom_url ? "a" : "span", { class: "pill", href: w.tom_url || null, target: w.tom_url ? "_blank" : null, rel: "noopener",
+          style: `background:${c}2e;color:${c};font-weight:600;text-decoration:none` }, "Tom Gilbey: " + w.tom_verdict); })() : null,
       w.alcohol_free ? h("span", { class: "pill", style: "background:#64d2ff2e;color:#64d2ff;font-weight:600" }, "Alcohol-free") : null);
   }
   return h("div", { class: "card" },
@@ -1567,6 +1570,8 @@ function wineFields(w) {
     if (kind === "wine") {
       inputs.about = h("textarea", { placeholder: "A short paragraph guests see about the producer and the place" }, values.about || "");
       inputs.starred = h("input", { type: "checkbox", checked: !!values.starred });
+      inputs.tom_verdict = h("select", {}, ["", "CLASS", "PASS", "ARSE"].map(v => h("option", { value: v, selected: (values.tom_verdict || "") === v }, v || "—")));
+      inputs.tom_url = h("input", { value: values.tom_url || "", placeholder: "https://tomgilbey.com/…" });
     }
     inputs.price = h("input", { type: "number", step: "0.01", inputmode: "decimal", value: values.price ?? "" });
     inputs.tier = h("select", {}, h("option", { value: "" }, "Set from price"),
@@ -1598,6 +1603,9 @@ function wineFields(w) {
       K.food ? h("div", {}, h("label", {}, "Food"), inputs.food_pairing) : null,
       inputs.about ? h("div", {}, h("label", {}, "About this wine"), inputs.about) : null,
       inputs.starred ? h("label", { class: "row", style: "gap:8px;align-items:center" }, inputs.starred, h("span", {}, "Special: one of ours (a bottle we're saving, a gift, a favourite)")) : null,
+      inputs.tom_verdict ? h("div", { class: "grid2" },
+        h("div", {}, h("label", {}, "Tom Gilbey verdict"), inputs.tom_verdict),
+        h("div", {}, h("label", {}, "Link to his page"), inputs.tom_url)) : null,
       h("div", { class: "grid2" },
         h("div", {}, h("label", {}, `Price paid per ${K.one} (£)`), inputs.price),
         h("div", {}, h("label", {}, "Who can see it"), inputs.tier)),
@@ -2153,7 +2161,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.101";
+const APP_VERSION = "0.1.102";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
