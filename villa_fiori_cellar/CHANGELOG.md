@@ -381,3 +381,7 @@
 - Second pass: after the nightly run, up to 5 wines it's still unsure of get a harder search (twice the searches, the barcode, shop and importer pages), with Sonnet 5.5 or Opus 5.5. It can also be run by hand. Needs a look now says why each wine is there.
 - Costs use each model's own price (Sonnet 5.5 $2/$10, Opus 5.5 $4/$20 per million tokens); earlier runs, priced at $3/$15, are worked out again.
 - Fixes: a wine whose type was worked out on adding (e.g. Prosecco) now gets its colour; choices like "Plain ,With cream" are tidied when an item is added; always-available colas are offered for barcode linking again. Several tests had silently stopped running; they all run now.
+
+## 0.1.99 — style rule for wines already researched
+- Wines whose window was Claude's own estimate (nothing published found) now take their style's rule too, so they leave Needs a look.
+- Non-vintage Champagne, fizz, whites and rosés always use the style rule, however well reviewed: their window is about the style, not the score.

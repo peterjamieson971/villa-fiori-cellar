@@ -811,5 +811,12 @@ check(any(s["key"] == "ipa" for s in inv["beer"]["subs"]), f"beer by style: {inv
 m2 = c.get("api/menu", headers=A).json()
 check(all("wine_type" in x for x in m2["wine"]), "menu wines carry their type for the filter")
 
+
+import sys as _s
+_s.path.insert(0, "/home/claude/villa-fiori-cellar/villa_fiori_cellar")
+from app import wine_types as _wt
+check(_wt.rule_window({"wine_type": "champagne", "vintage": "", "created_at": 1797800000,
+      "acclaim": '[{"kind":"score","points":95,"text":"95 pts Decanter"}]'}) is not None, "non-vintage Champagne gets the style rule even when acclaimed")
+check(_wt.rule_window({"wine_type": "red", "vintage": "2019", "price": 60}) is None, "a £60 red is left for research")
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

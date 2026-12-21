@@ -356,7 +356,9 @@ def deep_queue(limit: int) -> list[dict]:
 def apply_rule_windows() -> int:
     """Everyday wines with no window at all get their style's usual one straight away; research can improve it."""
     n = 0
-    rows = db.rows("SELECT w.* FROM wines w WHERE w.category='wine' AND COALESCE(w.drink_from,'')='' AND COALESCE(w.drink_to,'')='' AND EXISTS "
+    # No window at all, or Claude's own estimate (nothing published was found): both become the style's rule.
+    rows = db.rows("SELECT w.* FROM wines w WHERE w.category='wine' AND (COALESCE(w.window_basis,'')='estimated' "
+                   "OR (COALESCE(w.drink_from,'')='' AND COALESCE(w.drink_to,'')='')) AND EXISTS "
                    "(SELECT 1 FROM bottles b WHERE b.wine_id=w.id AND b.status='in')")
     for w in rows:
         if locked(w) & set(WINDOW_FIELDS):
@@ -365,8 +367,9 @@ def apply_rule_windows() -> int:
         if not rule:
             continue
         with db.tx() as c:
-            _set(c, w["id"], "drink_from", "", rule[0], "Rule for its style")
-            _set(c, w["id"], "drink_to", "", rule[1], "Rule for its style")
+            for f, v in (("drink_from", rule[0]), ("drink_to", rule[1]), ("peak_from", ""), ("peak_to", "")):
+                if (w[f] or "") != v:
+                    _set(c, w["id"], f, w[f], v, "Rule for its style")
             c.execute("UPDATE wines SET window_basis='style', window_confidence='medium' WHERE id=?", (w["id"],))
         n += 1
     if n:

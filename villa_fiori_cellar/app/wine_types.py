@@ -361,9 +361,12 @@ def rule_window(w: dict) -> tuple[str, str, str] | None:
     Vintage wines count from the vintage; non-vintage ones from when the bottle came in."""
     import time as _t
     t = w.get("wine_type") or ""
-    if t not in TYPES or t in ("dessert", "fortified") or not everyday(w):
-        return None
     vin = _vintage_year(w)
+    if t not in TYPES or t in ("dessert", "fortified") or w.get("starred"):
+        return None
+    # A non-vintage fizz, white or rosé is made to be drunk young, however well reviewed; anything else must be everyday.
+    if not (not vin and t in ("champagne", "sparkling", "white", "rose", "orange")) and not everyday(w):
+        return None
     added = _t.localtime(w.get("created_at") or _t.time())
     a_year = added.tm_year
     a18 = _t.localtime((w.get("created_at") or _t.time()) + 548 * 86400).tm_year   # 18 months on
