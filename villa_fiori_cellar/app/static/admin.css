@@ -175,3 +175,40 @@ html.adm .tile .big { font-size: 19px; font-weight: 700; }
 html.adm.till-on #app { padding: 0 !important; max-width: none !important; margin: 0 !important; }
 html.adm .till-back { font-size: 28px; line-height: 1; margin-right: 12px; }
 html.adm .till-home { justify-content: flex-start; font-weight: 600; margin-bottom: 14px; min-height: 48px; }
+
+/* Wine reports */
+.rep-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.rep-count { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border-radius: 16px; text-decoration: none; color: #fff;
+  background: color-mix(in srgb, var(--c) 18%, rgba(255,255,255,0.06)); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
+.rep-count b { font-size: 28px; line-height: 1.1; color: var(--c); }
+.rep-count span { font-size: 13px; opacity: .85; }
+.rep-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.rep-tabs .chip { padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #fff; text-decoration: none; font-size: 14px; }
+.rep-tabs .chip.on { background: #0a84ff; }
+.rep-filters select, .rep-filters input { font-size: 14px; }
+.rep-search { flex: 1; min-width: 240px; }
+.rep-list { display: flex; flex-direction: column; gap: 8px; }
+.rep-row { display: flex; gap: 14px; align-items: center; padding: 10px 14px; border-radius: 14px; background: rgba(255,255,255,0.06);
+  color: inherit; text-decoration: none; border: 1px solid rgba(255,255,255,0.08); }
+.rep-row:hover { background: rgba(255,255,255,0.1); }
+.rep-row > img, .rep-noimg { width: 40px; height: 54px; object-fit: contain; border-radius: 6px; background: #2c2c2e; flex: none; display: flex; align-items: center; justify-content: center; }
+.rep-t { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rep-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.rep-chips .chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.1); }
+.rep-chips .pill { font-size: 11px; padding: 2px 8px; }
+.rep-w { width: 220px; flex: none; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.rep-wcell { display: flex; gap: 8px; align-items: center; width: 100%; }
+.rep-wbar { position: relative; height: 8px; flex: 1; border-radius: 4px; background: rgba(255,255,255,0.08); }
+.rep-wbar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.rep-wbar .win { background: rgba(48,209,88,0.45); }
+.rep-wbar .peak { background: #30d158; }
+.rep-wbar .now { width: 2px; top: -3px; bottom: -3px; background: #fff; border-radius: 1px; }
+.rep-s { width: 150px; flex: none; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.rep-s b { font-size: 18px; }
+.rep-where { max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rep-h { margin: 14px 0 6px; }
+.rep-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.rep-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rep-table th { text-align: left; font-weight: 600; opacity: .7; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.12); }
+.rep-table td { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; }
+@media (max-width: 760px) { .rep-w { display: none; } .rep-s { width: 90px; } }

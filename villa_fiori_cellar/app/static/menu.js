@@ -174,9 +174,10 @@
       }
       if (!state.cat) { body.append(h("div", { class: "sg-empty" }, "The menu is being got ready.")); return; }
       const anyAF = state.items.some(i => i.alcohol_free);
-      body.append(h("div", { class: "sg-chips" }, cats.map(([k, l]) => h("button", { class: "sg-chip" + (state.cat === k && !state.af ? " on" : ""),
-        onclick: () => { state.cat = k; state.af = false; drawBody(); } }, l)),
-        anyAF ? h("button", { class: "sg-chip" + (state.af ? " on" : ""), onclick: () => { state.af = !state.af; drawBody(); } }, "Alcohol-free") : null));
+      body.append(h("div", { class: "sg-chips" },
+        anyAF ? h("button", { class: "sg-chip" + (state.af ? " on" : ""), onclick: () => { state.af = !state.af; drawBody(); } }, "Alcohol-free") : null,
+        cats.map(([k, l]) => h("button", { class: "sg-chip" + (state.cat === k && !state.af ? " on" : ""),
+        onclick: () => { state.cat = k; state.af = false; drawBody(); } }, l))));
       if (state.af) {
         // Every alcohol-free drink, whatever it is, grouped as on the menu.
         const af = state.items.filter(i => i.alcohol_free);
@@ -185,6 +186,7 @@
           const these = af.filter(i => i.cat === k);
           if (these.length) body.append(h("div", { class: "sg-sec" }, l), h("div", { class: "sg-grid" }, these.map(card)));
         });
+        document.querySelectorAll(".sg-side .cat").forEach(b => b.classList.toggle("on", b.dataset.cat === "_af"));
         return;
       }
       const label = (CATS.find(([k]) => k === state.cat) || [])[1];
@@ -202,7 +204,7 @@
       } else {
         body.append(h("div", { class: "sg-grid" }, these.map(card)));
       }
-      document.querySelectorAll(".sg-side .cat").forEach(b => b.classList.toggle("on", b.dataset.cat === state.cat));
+      document.querySelectorAll(".sg-side .cat").forEach(b => b.classList.toggle("on", state.af ? b.dataset.cat === "_af" : b.dataset.cat === state.cat));
     }
     state.drawBody = drawBody;
   }
@@ -269,8 +271,10 @@
       till ? h("button", { class: "phone g-card till-home", onclick: () => { state.till = false; location.hash = "#/"; } }, "‹  Back to the kitchen app") : null,
       h("div", { class: "eb" }, till ? "Ordering for guests" : greeting()), h("div", { class: "ttl" }, till ? "Take an order" : BAR_NAME),
       till ? h("div", { class: "eb", style: "margin:-4px 0 10px;text-transform:none;letter-spacing:0" }, "Everything, Private included" + (state.data && !state.data.bar_open ? " · bar closed" : "")) : null,
-      cats.map(([k, l]) => h("button", { class: "cat" + (state.cat === k ? " on" : ""), "data-cat": k,
-        onclick: () => { state.cat = k; state.q = ""; const i = document.querySelector(".sg-search input"); if (i) i.value = ""; state.drawBody(); } }, l)),
+      state.items.some(i => i.alcohol_free) ? h("button", { class: "cat" + (state.af ? " on" : ""), "data-cat": "_af",
+        onclick: () => { state.af = true; state.q = ""; const i = document.querySelector(".sg-search input"); if (i) i.value = ""; state.drawBody(); } }, "Alcohol-free") : null,
+      cats.map(([k, l]) => h("button", { class: "cat" + (state.cat === k && !state.af ? " on" : ""), "data-cat": k,
+        onclick: () => { state.cat = k; state.af = false; state.q = ""; const i = document.querySelector(".sg-search input"); if (i) i.value = ""; state.drawBody(); } }, l)),
       h("div", { class: "grow" }),
       till ? null : mineButton("mine g-card", true),
       till ? null : h("button", { class: "phone g-card", onclick: phoneSheet },

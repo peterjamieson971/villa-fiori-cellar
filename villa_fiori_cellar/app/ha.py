@@ -73,6 +73,10 @@ async def call_service(domain: str, service: str, data: dict[str, Any],
                     "wine_type": "", "grapes": "Merlot, Cabernet Sauvignon", "grape_source": "label",
                     "tasting_notes": "Plum and cedar.", "profile": "4,1,3,3,0", "food_pairing": "Lamb",
                     "about": "A family estate.", "abv": "14%"}}}
+            if task == "Pair wine":
+                import json as _json
+                items = _json.loads(data["instructions"].split("WINES:", 1)[1])
+                return {"service_response": {"data": {"picks": _json.dumps([{"id": i["id"], "why": "Goes well."} for i in items[:2]])}}}
             if task == "Find wine image":
                 return {"service_response": {"data": {"image_url": "", "source_page": "", "web_search_used": "no"}}}
             return {"service_response": {"data": _mock_wine()}}
@@ -362,8 +366,48 @@ RESEARCH_RULES = (
     "vintage to vintage + 3; better reds, whites and vintage Champagne: from producer or critic guidance only.")
 
 
-async def research_wine(w: dict, ai_task_entity: str) -> dict[str, str]:
-    """Search the web for one wine: drinking window, peak, acclaim, notes and the rest, with sources."""
+LAST_USAGE: dict = {}
+
+
+async def _research_direct(instructions: str, api_key: str, model: str) -> tuple[dict, dict]:
+    """Claude through the Anthropic API with its web search tool. Returns (fields, usage)."""
+    keys = "\n".join(f"- {k}: {v['description']}" for k, v in RESEARCH_STRUCTURE.items())
+    prompt = (instructions + "\n\nWhen you have finished searching, reply with ONE JSON object only (no other text), "
+              "with exactly these keys, all values as strings (sources and acclaim as JSON-array strings):\n" + keys)
+    messages: list = [{"role": "user", "content": prompt}]
+    usage = {"input": 0, "output": 0, "searches": 0}
+    text = ""
+    async with httpx.AsyncClient(timeout=240) as client:
+        for _ in range(4):           # a long search can pause; carry on where it stopped
+            r = await client.post("https://api.anthropic.com/v1/messages", headers={
+                "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                json={"model": model, "max_tokens": 4000, "messages": messages,
+                      "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 6}]})
+            if r.status_code >= 400:
+                raise RuntimeError(f"Anthropic API {r.status_code}: {r.text[:300]}")
+            d = r.json()
+            u = d.get("usage") or {}
+            usage["input"] += int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0)
+            usage["output"] += int(u.get("output_tokens") or 0)
+            usage["searches"] += int((u.get("server_tool_use") or {}).get("web_search_requests") or 0)
+            text = "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
+            if d.get("stop_reason") == "pause_turn":
+                messages = [messages[0], {"role": "assistant", "content": d.get("content", [])}]
+                continue
+            break
+    try:
+        obj = json.loads(text[text.index("{"): text.rindex("}") + 1])
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"Research reply wasn't JSON: {text[:200]}") from e
+    out = {k: (v if isinstance(v, str) else json.dumps(v)) for k, v in obj.items() if v is not None}
+    return out, usage
+
+
+async def research_wine(w: dict, ai_task_entity: str, api_key: str = "", model: str = "") -> dict[str, str]:
+    """Search the web for one wine: drinking window, peak, acclaim, notes and the rest, with sources.
+    With an Anthropic API key the call goes straight to Claude (and its cost is counted in LAST_USAGE);
+    without one, or if that fails, it goes through Home Assistant's AI task."""
+    LAST_USAGE.clear()
     desc = _wine_desc(w) or w.get("name", "")
     known = {k: w.get(k) for k in ("wine_type", "grapes", "abv", "drink_from", "drink_to") if w.get(k)}
     instructions = (
@@ -372,6 +416,14 @@ async def research_wine(w: dict, ai_task_entity: str) -> dict[str, str]:
         "(for example Decanter, Jancis Robinson, Wine Spectator, James Suckling, Vinous) and competition results "
         "(Decanter World Wine Awards, IWSC, IWC). Use only facts you found or are sure of; leave a field empty "
         "rather than guess. " + RESEARCH_RULES + " British English. Sources and acclaim are JSON arrays only.")
+    if api_key and not MOCK:
+        try:
+            out, usage = await _research_direct(instructions, api_key, model or "claude-sonnet-5-5")
+            LAST_USAGE.update(usage | {"route": "direct"})
+            return out
+        except Exception as e:  # noqa: BLE001
+            log.warning("Direct research failed, using Home Assistant instead: %s", e)
+    LAST_USAGE.update({"route": "home_assistant"})
     return await _generate("Research wine", ai_task_entity, instructions, RESEARCH_STRUCTURE, timeout=180)
 
 

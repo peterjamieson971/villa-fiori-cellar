@@ -206,8 +206,9 @@ def apply_research(wid: int, r: dict, source: str) -> dict:
                     changed += 1
                 c.execute("UPDATE wines SET type_checked=1 WHERE id=?", (wid,))
             elif t != w["wine_type"]:
-                _suggest(c, wid, "wine_type", w["wine_type"], t, "Research says this is " + wt.TYPES[t]["label"])
-                suggested += 1
+                _set(c, wid, "wine_type", w["wine_type"], t, source)
+                c.execute("UPDATE wines SET colour=? WHERE id=?", (wt.colour_for(t), wid))
+                changed += 1
         g = wt.split_blend(r.get("grapes") or "")
         if g and "main_grape" not in lk:
             if not w["main_grape"]:
@@ -220,8 +221,10 @@ def apply_research(wid: int, r: dict, source: str) -> dict:
                     _set(c, wid, "grapes", w["grapes"], ", ".join(g), source)
                 changed += 1
             elif g[0] != w["main_grape"]:
-                _suggest(c, wid, "main_grape", w["main_grape"], g[0], "Research gives the grapes as " + ", ".join(g))
-                suggested += 1
+                _set(c, wid, "main_grape", w["main_grape"], g[0], source)
+                if len(g) > 1 and ", ".join(g) != (w["blend"] or ""):
+                    _set(c, wid, "blend", w["blend"], ", ".join(g), source)
+                changed += 1
         # Words for the guest card: fill what's empty; never rewrite what's there.
         for f in ("tasting_notes", "food_pairing", "about"):
             v = str(r.get(f) or "").strip()
@@ -237,20 +240,33 @@ def apply_research(wid: int, r: dict, source: str) -> dict:
             if not w["abv"]:
                 _set(c, wid, "abv", w["abv"], abv, source)
                 changed += 1
-            elif abv.replace(" ", "") != w["abv"].replace(" ", "") and wt.alcohol_free_from_abv(abv) != wt.alcohol_free_from_abv(w["abv"]):
-                _suggest(c, wid, "abv", w["abv"], abv, "Research gives a different strength")
-                suggested += 1
+            elif abv.replace(" ", "") != w["abv"].replace(" ", ""):
+                _set(c, wid, "abv", w["abv"], abv, source)
+                changed += 1
         c.execute("UPDATE wines SET researched_at=?, curated_at=? WHERE id=?", (time.time(), time.time(), wid))
     after = wt.window_status(db.row("SELECT * FROM wines WHERE id=?", (wid,)))[0]
     return {"changed": changed, "suggested": suggested, "status_before": before, "status_after": after}
+
+
+def cost_of(usage: dict) -> float:
+    """Estimated cost in US dollars from the rates in Settings (per million tokens, per 1,000 searches)."""
+    p_in = float(db.get_setting("price_in", "3") or 3)
+    p_out = float(db.get_setting("price_out", "15") or 15)
+    p_s = float(db.get_setting("price_search", "10") or 10)
+    return round(usage.get("input", 0) / 1e6 * p_in + usage.get("output", 0) / 1e6 * p_out + usage.get("searches", 0) / 1000 * p_s, 4)
+
+
+RESEARCH_CFG = {"api_key": "", "model": ""}
 
 
 async def research_one(wid: int, entity: str, source: str = "Research now") -> dict:
     w = db.row("SELECT * FROM wines WHERE id=?", (wid,))
     if not w:
         return {"error": "No such wine"}
-    r = await ha.research_wine(w, entity)
+    r = await ha.research_wine(w, entity, RESEARCH_CFG["api_key"], RESEARCH_CFG["model"])
     out = apply_research(wid, r, source)
+    out["usage"] = dict(ha.LAST_USAGE)
+    out["cost"] = cost_of(ha.LAST_USAGE) if ha.LAST_USAGE.get("route") == "direct" else None
     log.info("Researched %s %s: %d changed, %d suggested", w["producer"], w["name"], out["changed"], out["suggested"])
     return out
 
@@ -284,7 +300,8 @@ async def nightly(entity: str, notify_service: str = "", limit: int | None = Non
         return {"busy": True}
     _running["busy"] = True
     started = time.time()
-    summary = {"at": started, "checked": 0, "updated": 0, "suggested": 0, "errors": 0, "soon": [], "past": []}
+    summary = {"at": started, "checked": 0, "updated": 0, "suggested": 0, "errors": 0, "soon": [], "past": [],
+               "source": source, "usage": {"input": 0, "output": 0, "searches": 0}, "cost": 0.0, "route": "", "wines": []}
     try:
         classify_by_rule()
         todo = queue(limit if limit is not None else int(db.get_setting("curate_limit", "25") or 25))
@@ -299,8 +316,13 @@ async def nightly(entity: str, notify_service: str = "", limit: int | None = Non
                 continue
             summary["checked"] += 1
             summary["updated"] += 1 if r.get("changed") else 0
+            for k in ("input", "output", "searches"):
+                summary["usage"][k] += (r.get("usage") or {}).get(k, 0)
+            summary["cost"] = round(summary["cost"] + (r.get("cost") or 0), 4)
+            summary["route"] = (r.get("usage") or {}).get("route", summary["route"])
             summary["suggested"] += r.get("suggested", 0)
             name = " ".join(x for x in (w["producer"], w["name"], w["vintage"]) if x)
+            summary["wines"].append({"id": w["id"], "name": name, "changed": r.get("changed", 0), "status": r.get("status_after", "")})
             if r.get("status_after") in ("soon", "past") and r.get("status_before") != r.get("status_after"):
                 summary["soon" if r["status_after"] == "soon" else "past"].append(name)
             await asyncio.sleep(2)
@@ -309,6 +331,12 @@ async def nightly(entity: str, notify_service: str = "", limit: int | None = Non
     summary["took_s"] = round(time.time() - started)
     summary["left"] = len(queue(1000))
     db.set_setting("curate_last", json.dumps(summary))
+    try:
+        runs = json.loads(db.get_setting("curate_runs", "[]") or "[]")
+    except Exception:  # noqa: BLE001
+        runs = []
+    runs = ([{k: summary[k] for k in ("at", "source", "checked", "updated", "errors", "cost", "usage", "route", "took_s")}] + runs)[:60]
+    db.set_setting("curate_runs", json.dumps(runs))
     log.info("Curation: %d checked, %d updated, %d suggestions, %d errors in %ds",
              summary["checked"], summary["updated"], summary["suggested"], summary["errors"], summary["took_s"])
     if notify_service and db.get_setting("curate_notify", "0") == "1" and summary["checked"]:

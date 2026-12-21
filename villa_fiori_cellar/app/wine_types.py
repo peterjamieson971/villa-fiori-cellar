@@ -11,17 +11,17 @@ import unicodedata
 # key: (label, menu section, pours [(serve, label, ml)], keeps once open (days))
 TYPES: dict[str, dict] = {
     "champagne": {"label": "Champagne", "section": "fizz", "keeps": 2,
-                  "pours": [("flute", "A flute (125 ml)", 125)]},
+                  "pours": [("flute", "A flute (175 ml)", 175)]},
     "sparkling": {"label": "Sparkling", "section": "fizz", "keeps": 2,
-                  "pours": [("flute", "A flute (125 ml)", 125)]},
+                  "pours": [("flute", "A flute (175 ml)", 175)]},
     "white": {"label": "White", "section": "white", "keeps": 4,
-              "pours": [("125 ml", "Small (125 ml)", 125), ("175 ml", "Medium (175 ml)", 175), ("250 ml", "Large (250 ml)", 250)]},
+              "pours": [("175 ml", "A glass (175 ml)", 175)]},
     "rose": {"label": "Rosé", "section": "rose", "keeps": 4,
-             "pours": [("125 ml", "Small (125 ml)", 125), ("175 ml", "Medium (175 ml)", 175), ("250 ml", "Large (250 ml)", 250)]},
+             "pours": [("175 ml", "A glass (175 ml)", 175)]},
     "orange": {"label": "Orange", "section": "white", "keeps": 4,
-               "pours": [("125 ml", "Small (125 ml)", 125), ("175 ml", "Medium (175 ml)", 175)]},
+               "pours": [("175 ml", "A glass (175 ml)", 175)]},
     "red": {"label": "Red", "section": "red", "keeps": 4,
-            "pours": [("125 ml", "Small (125 ml)", 125), ("175 ml", "Medium (175 ml)", 175), ("250 ml", "Large (250 ml)", 250)]},
+            "pours": [("175 ml", "A glass (175 ml)", 175)]},
     "dessert": {"label": "Dessert", "section": "sweet", "keeps": 14,
                 "pours": [("75 ml", "A small glass (75 ml)", 75)]},
     "fortified": {"label": "Fortified", "section": "sweet", "keeps": 28,
@@ -69,7 +69,7 @@ def serve_ml(serve: str, wine_type: str = "") -> float | None:
     if s in ("bottle", "the bottle"):
         return None
     if s == "flute":
-        return 125
+        return 175     # we pour generously
     m = re.match(r"(\d+)\s*ml", s)
     if m:
         return float(m.group(1))

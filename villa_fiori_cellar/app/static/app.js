@@ -410,7 +410,7 @@ function page(title, ...content) {
   r.innerHTML = "";
   if (C.mode === "admin") {
     const hs = location.hash || "";
-    const up = hs.startsWith("#/wine/") ? "#/wines" : hs.startsWith("#/depot/") ? "#/depots" : "#/";
+    const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : "#/";
     const back = title ? h("a", { class: "btn adm-back", href: up, title: "Back", "aria-label": "Back" }) : null;
     if (back) back.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
     const mark = h("span", { class: "mark" });
@@ -524,6 +524,7 @@ function viewHome() {
       tile("#/orders", "orders", "#ff9f0a", "Orders", "Queue, guests and tonight"),
       tile("#/bar", "bar", "#d94a64", "Bar & cocktails", "PerfectDraft, slushy, cocktails"),
       tile("#/levels", "levels", "#30d158", "Levels", "What's open, what's low"),
+      tile("#/reports", "list", "#ffd60a", "Wine reports", "Drink now, windows, research"),
       tile("#/stock", "stock", "#0a84ff", "Stock in & out", "Scan bottles and shelves")),
     h("div", { class: "adm-sec", style: "margin-top:22px" }, "Set-up"),
     h("div", { class: "tiles" },
@@ -1701,6 +1702,7 @@ const wineForm = itemForm;
 /* ------------------------------------------------------------------ wines */
 
 async function viewWines() {
+  sessionStorage.removeItem("rep_back");
   const q = h("input", { placeholder: "Search name, brand, style, region…", value: sessionStorage.getItem("cellar_q") || "" });
   const onlyIn = h("input", { type: "checkbox", checked: sessionStorage.getItem("cellar_in") !== "0" });
   const list = h("div", { class: "list" }, h("div", { class: "spinner" }));
@@ -2130,6 +2132,7 @@ async function route() {
     if (view === "settings") return await viewSettings();
     if (view === "orders") return await window.Cellar.viewOrders();
     if (view === "levels") return await window.Cellar.viewLevels();
+    if (view === "reports") return await window.Cellar.viewReports(arg);
     if (view === "bar") return await window.Cellar.viewBar();
     if (view === "till") { document.documentElement.classList.add("till-on"); return await window.Cellar.renderTill(root()); }
     viewHome();
@@ -2138,7 +2141,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.93";
+const APP_VERSION = "0.1.94";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

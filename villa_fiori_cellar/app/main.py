@@ -60,6 +60,9 @@ def load_options() -> dict[str, Any]:
         "app_url": str(opts.get("app_url") or "http://homeassistant.local:8765").rstrip("/"),
         "ai_task_entity": str(opts.get("ai_task_entity") or "ai_task.claude_ai_task"),
         "notify_service": str(opts.get("notify_service") or ""),
+        # Wine research straight to Claude (with web search and cost tracking); empty = through Home Assistant.
+        "anthropic_api_key": str(opts.get("anthropic_api_key") or "").strip(),
+        "research_model": str(opts.get("research_model") or "claude-sonnet-5-5").strip(),
         "guest_ssid": str(opts.get("guest_ssid") or "Stagger Inn"),
         "guest_wifi_password": str(opts.get("guest_wifi_password") or ""),
         "guest_menu_url": str(opts.get("guest_menu_url") or "http://192.168.1.95:8766/").strip(),
@@ -147,9 +150,10 @@ async def startup() -> None:
     asyncio.create_task(guest_wifi_follow_bar())
     asyncio.create_task(_pictures_for_new_soft())
     asyncio.create_task(_tidy_wine_list())
+    from . import curate as _cur
+    _cur.RESEARCH_CFG.update({"api_key": OPTS["anthropic_api_key"], "model": OPTS["research_model"]})
     if not ha.MOCK:
-        from . import curate as _cur
-        asyncio.create_task(_cur.scheduler(OPTS["ai_task_entity"], OPTS["notify_service"]))
+        asyncio.create_task(_cur.scheduler(OPTS["ai_task_entity"], ""))   # morning summary on the admin screen only
     asyncio.create_task(_ha_role_sync())
     log.info("Cellar started. HA %s, app %s, mock=%s", OPTS["ha_url"], OPTS["app_url"], ha.MOCK)
 
@@ -219,6 +223,12 @@ def admin_status(request: Request):
 @app.get("/", response_class=HTMLResponse)
 def index():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/board", response_class=HTMLResponse)
+def board():
+    """The kitchen tablet's Wine board: read-only, at a glance."""
+    return FileResponse(STATIC / "board.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/d", response_class=HTMLResponse)
@@ -1371,6 +1381,9 @@ class CurateSettings(BaseModel):
     limit: Optional[int] = Field(default=None, ge=1, le=200)
     hour: Optional[int] = Field(default=None, ge=0, le=23)
     notify: Optional[bool] = None
+    price_in: Optional[float] = Field(default=None, ge=0)       # $ per million input tokens
+    price_out: Optional[float] = Field(default=None, ge=0)      # $ per million output tokens
+    price_search: Optional[float] = Field(default=None, ge=0)   # $ per 1,000 web searches
 
 
 @app.get("/api/curate")
@@ -1383,12 +1396,26 @@ def curate_status(request: Request):
         last = None
     return {"enabled": db.get_setting("curate_enabled", "1") == "1", "limit": int(db.get_setting("curate_limit", "25") or 25),
             "hour": int(db.get_setting("curate_hour", "2") or 2), "notify": db.get_setting("curate_notify", "0") == "1",
-            "running": curate._running["busy"], "last": last, "waiting": len(curate.queue(1000))}
+            "running": curate._running["busy"], "last": last, "waiting": len(curate.queue(1000)),
+            "route": "direct" if OPTS["anthropic_api_key"] else "home_assistant", "model": OPTS["research_model"],
+            "prices": {k: float(db.get_setting(k, d) or d) for k, d in (("price_in", "3"), ("price_out", "15"), ("price_search", "10"))},
+            "runs": json.loads(db.get_setting("curate_runs", "[]") or "[]")}
+
+
+@app.get("/api/curate/changes")
+def curate_changes(request: Request, days: int = 7):
+    """Everything the research changed lately, newest first, for the report screen."""
+    require_display_or_admin(request)
+    since = time.time() - max(1, min(days, 90)) * 86400
+    rows = db.rows("SELECT c.*, w.producer, w.name, w.vintage FROM wine_changes c JOIN wines w ON w.id=c.wine_id "
+                   "WHERE c.at > ? ORDER BY c.at DESC LIMIT 500", (since,))
+    return {"changes": rows}
 
 
 @app.put("/api/curate", dependencies=[Depends(require_admin)])
 def curate_set(body: CurateSettings):
-    for k, v in (("curate_enabled", body.enabled), ("curate_limit", body.limit), ("curate_hour", body.hour), ("curate_notify", body.notify)):
+    for k, v in (("curate_enabled", body.enabled), ("curate_limit", body.limit), ("curate_hour", body.hour), ("curate_notify", body.notify),
+                 ("price_in", body.price_in), ("price_out", body.price_out), ("price_search", body.price_search)):
         if v is not None:
             db.set_setting(k, ("1" if v else "0") if isinstance(v, bool) else str(v))
     return {"ok": True}
@@ -1400,7 +1427,7 @@ async def curate_run(limit: int = 5):
     from . import curate
     if curate._running["busy"]:
         return {"started": False, "busy": True}
-    asyncio.create_task(curate.nightly(OPTS["ai_task_entity"], OPTS["notify_service"], limit=max(1, min(limit, 200)), source="Run by hand"))
+    asyncio.create_task(curate.nightly(OPTS["ai_task_entity"], "", limit=max(1, min(limit, 200)), source="Run by hand"))
     return {"started": True}
 
 
@@ -2181,5 +2208,7 @@ bar.register(app, require_display_or_admin=require_display_or_admin, require_adm
 from . import levels  # noqa: E402
 levels.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role)
 phone.register(app, static_dir=STATIC, opts=OPTS, hub=hub)
+from . import reports as _reports  # noqa: E402
+_reports.register(app, require_display_or_admin=require_display_or_admin, opts=OPTS)
 from . import sessions  # noqa: E402
 sessions.register(app, require_display_or_admin=require_display_or_admin, effective_role=effective_role, hub=hub)
