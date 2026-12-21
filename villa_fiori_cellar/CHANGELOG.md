@@ -389,3 +389,6 @@
 ## 0.1.100 — style rule kept to wines it suits
 - Vintage reds no longer get a style window (a 2010 Gran Reserva or a Châteauneuf is made to age): research or you decide. Vintage whites with Grand Cru, Premier Cru, Reserva, Spätlese and the like are left to research too.
 - Windows the rule had set on those wines are put back as they were (shown as Undone in the change list), and they go back in the research queue.
+
+## 0.1.101
+- Vintage fizz (a sparkling Shiraz, a vintage Cava) is no longer given the everyday style window; research decides, and any window the rule set is put back.

@@ -375,7 +375,8 @@ def rule_window(w: dict) -> tuple[str, str, str] | None:
     a_year = added.tm_year
     a18 = _t.localtime((w.get("created_at") or _t.time()) + 548 * 86400).tm_year   # 18 months on
     if t == "sparkling":
-        return (str(a_year), str(a18), "everyday fizz: within about 18 months") if not vin else (str(vin + 1), str(vin + 3), "vintage fizz: up to 3 years")
+        # Vintage fizz (a sparkling Shiraz, a vintage Cava) can age for years: leave it to research.
+        return (str(a_year), str(a18), "everyday fizz: within about 18 months") if not vin else None
     if t == "champagne":
         return (str(a_year), str(a_year + 3), "non-vintage Champagne: within about 3 years") if not vin else None
     if t in ("white", "rose", "orange"):
