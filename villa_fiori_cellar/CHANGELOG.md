@@ -1,4 +1,8 @@
 
+## 0.1.104
+
+- Fix label scanning and all Claude lookups failing with "Schema is too complex": Home Assistant 2026.12 sends the field list to Claude as structured output, which rejects that many optional fields. Every field is now marked required (each already accepts an empty string).
+
 ## 0.1.103
 
 - Match Tom's list: every word of a wine's name now has to appear, so "Veuve Clicquot Rosé" no longer also matches our Brut, Demi-Sec and Rich Rosé. A dated entry against a non-vintage bottle of ours is shown to check, not pre-ticked.

@@ -162,7 +162,9 @@ async def notify(service: str, message: str, title: str = "Cellar") -> None:
 
 
 def _field(desc: str) -> dict:
-    return {"description": desc, "selector": {"text": {}}}
+    # required: Claude's structured output rejects schemas with many optional fields
+    # ("Schema is too complex", HA 2026.12). Every field already allows an empty string.
+    return {"description": desc, "required": True, "selector": {"text": {}}}
 
 
 # Step 1: read the photo. Only what's on the label, so it comes back in a few seconds.
