@@ -667,7 +667,14 @@ async function viewReceipt() {
       file, cam),
     result,
     past && past.length ? h("div", { class: "card" }, h("h3", {}, "Receipts imported"),
-      h("div", { class: "list", style: "margin-top:8px" }, past.map(p => h("div", { class: "item" },
+      h("div", { class: "muted small", style: "margin:2px 0 4px" }, "Tap one to change a match or a price."),
+      h("div", { class: "list", style: "margin-top:8px" }, past.map(p => h("button", { class: "item rc-past", onclick: async () => {
+        try {
+          const [r, list] = await Promise.all([api("api/receipts/" + p.id), api("api/wines?stock=any")]);
+          result.innerHTML = ""; result.append(receiptReview(r, list.wines || list));
+          result.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (e) { toast(e.message, true); }
+      } },
         h("div", { class: "grow" }, h("div", { class: "title" }, p.retailer || "Receipt"),
           h("div", { class: "muted small" }, [p.bought_on ? new Date(p.bought_on + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "",
             `${p.matched} of ${p.lines} lines matched`].filter(Boolean).join(" · "))),
@@ -706,17 +713,20 @@ function receiptReview(r, wines) {
     rows.push({ l, sel, price, tierBox });
     return el;
   };
-  const save = h("button", { class: "primary" }, "Save prices");
+  const save = h("button", { class: "primary" }, r.saved ? "Save changes" : "Save prices");
   save.onclick = async () => {
     save.disabled = true;
     const lines = r.lines.map(l => {
       const x = rows.find(y => y.l === l);
-      if (!x) return { text: l.text, qty: l.qty, unit_price: l.unit_price, wine_id: null };
+      if (!x) return { id: l.id, text: l.text, product: l.product, drink: l.drink, qty: l.qty, unit_price: l.unit_price, wine_id: null };
       const p = parseFloat(x.price.value);
-      return { text: l.text, qty: l.qty, unit_price: isNaN(p) ? null : p, wine_id: x.sel.value ? Number(x.sel.value) : null, set_tier: x.tierBox.checked };
+      return { id: l.id, text: l.text, product: l.product, drink: l.drink, qty: l.qty, unit_price: isNaN(p) ? null : p,
+        wine_id: x.sel.value ? Number(x.sel.value) : null, set_tier: x.tierBox.checked };
     });
     try {
-      const out = await api("api/receipts/apply", { method: "POST", body: { retailer: r.retailer, date: r.date, total: r.total, images: r.images, lines } });
+      const out = r.saved
+        ? await api(`api/receipts/${r.id}/lines`, { method: "POST", body: { lines } })
+        : await api("api/receipts/apply", { method: "POST", body: { retailer: r.retailer, date: r.date, total: r.total, images: r.images, lines } });
       toast(`Saved: ${out.prices} price${out.prices === 1 ? "" : "s"}` + (out.tiers ? `, ${out.tiers} guest level${out.tiers === 1 ? "" : "s"}` : ""));
       viewReceipt();
     } catch (e) { toast(e.message, true); save.disabled = false; }
@@ -2330,7 +2340,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.114";
+const APP_VERSION = "0.1.115";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

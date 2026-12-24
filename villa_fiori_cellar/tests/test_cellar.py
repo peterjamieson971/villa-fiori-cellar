@@ -883,6 +883,14 @@ check(after["last_bought"] and after["last_bought"]["retailer"] == "Majestic" an
 expect_tier = "good" if before.get("tier") != "private" else "private"
 check(after["tier"] == expect_tier, f"tier follows price when asked (private never changes): {before.get('tier')} -> {after['tier']}")
 check(len(c.get("api/receipts", headers=A).json()["receipts"]) >= 1, "receipt kept")
+rid = ap["receipt_id"]
+sv = c.get(f"api/receipts/{rid}", headers=A).json()
+food = [l for l in sv["lines"] if not l["drink"]]
+check(sv["saved"] and len(sv["lines"]) == len(lines) and not food, f"saved receipt opens with its lines: {len(sv['lines'])}")
+l2 = sv["lines"][1]
+fx = c.post(f"api/receipts/{rid}/lines", headers=A, json={"lines": [{"id": l2["id"], "wine_id": w1, "unit_price": 21.5}]}).json()
+check(fx["prices"] == 1 and c.get(f"api/wines/{w1}", headers=A).json()["price"] == 21.5, f"fixing a match on a saved receipt sets the price: {fx}")
+
 check(c.post("api/receipts/read", headers=A, files=[("images", (f"r{i}.jpg", _jpg, "image/jpeg")) for i in range(5)]).status_code == 400, "five photos refused")
 
 print("\n%d failures" % len(fails))

@@ -52,8 +52,20 @@ STRUCTURE = {
 
 
 def instructions(wines: list[dict]) -> str:
-    ours = [{"id": w["id"], "what": " ".join(x for x in (w.get("producer") or "", w.get("name") or "", w.get("vintage") or "") if x).strip(),
-             "kind": w.get("category") or "", "size_ml": w.get("size_ml") or ""} for w in wines]
+    def entry(w: dict) -> dict:
+        e = {"id": w["id"], "what": " ".join(x for x in (w.get("producer") or "", w.get("name") or "", w.get("vintage") or "") if x).strip(),
+             "kind": w.get("category") or ""}
+        for k, src in (("type", "wine_type"), ("grape", "main_grape"), ("region", "region"), ("style", "style")):
+            if w.get(src):
+                e[k] = w[src]
+        if not e.get("grape") and w.get("grapes"):
+            e["grape"] = w["grapes"]
+        if w.get("size_ml"):
+            e["size_ml"] = w["size_ml"]
+        if w.get("price") is None:
+            e["no_price_yet"] = True
+        return e
+    ours = [entry(w) for w in wines]
     return (
         "The photo(s) show ONE shop receipt (a long receipt may be split across several photos, top to bottom; "
         "don't count a line twice where the photos overlap). Read every item line.\n"
@@ -68,7 +80,11 @@ def instructions(wines: list[dict]) -> str:
         "- drink: true for wine, beer, cider, spirits, liqueurs, mixers, soft drinks and other drinks; false for "
         "food, bags, deposits, delivery and anything else\n"
         "- wine_id: for a drink, the id of the matching item in OUR STOCK LIST below if you are reasonably sure it "
-        "is the same product (producer and name agree; a different vintage of the same wine still counts); else null\n"
+        "is the same product (producer and name agree; a different vintage of the same wine still counts); else null. "
+        "Supermarkets often print a generic line instead of the label's name (e.g. Aldi 'WINE WHT ALBARINO', "
+        "'WINE RED RIOJA RES', 'CREMANT DE LOIRE'): then match on what it does say (colour, grape, region, style) "
+        "when exactly one item in our list fits, preferring items marked no_price_yet (likely just bought), and "
+        "set match to medium. If two or more of ours fit equally, leave wine_id null.\n"
         "- match: high, medium or low (how sure the match is), or empty if wine_id is null\n"
         "Also give the retailer, the date and the receipt total.\n"
         "OUR STOCK LIST: " + json.dumps(ours, ensure_ascii=False)
@@ -174,6 +190,8 @@ def tidy(raw: dict, wines: dict[int, dict], tier_for_price: Callable) -> dict:
 
 class LineIn(BaseModel):
     text: str = ""
+    product: str = ""
+    drink: bool = True
     wine_id: Optional[int] = None
     qty: int = 1
     unit_price: Optional[float] = None
@@ -188,6 +206,17 @@ class ApplyIn(BaseModel):
     lines: list[LineIn] = Field(default_factory=list)
 
 
+class FixLine(BaseModel):
+    id: int
+    wine_id: Optional[int] = None
+    unit_price: Optional[float] = None
+    set_tier: bool = False
+
+
+class FixIn(BaseModel):
+    lines: list[FixLine] = Field(default_factory=list)
+
+
 def last_bought(wine_id: int) -> Optional[dict]:
     r = db.row("SELECT r.retailer, r.bought_on, r.created_at, l.unit_price, l.qty FROM receipt_lines l "
                "JOIN receipts r ON r.id=l.receipt_id WHERE l.wine_id=? ORDER BY COALESCE(NULLIF(r.bought_on,''), '') DESC, r.created_at DESC LIMIT 1",
@@ -199,10 +228,37 @@ def register(app: FastAPI, *, require_display_or_admin: Callable, require_stock_
              opts: dict, tier_for_price: Callable, tiers: list[str]) -> None:
     with db.tx() as c:
         c.executescript(SCHEMA)
+        have = {r[1] for r in c.execute("PRAGMA table_info(receipt_lines)").fetchall()}
+        if "drink" not in have:
+            c.execute("ALTER TABLE receipt_lines ADD COLUMN drink INTEGER NOT NULL DEFAULT 1")
+        if "product" not in have:
+            c.execute("ALTER TABLE receipt_lines ADD COLUMN product TEXT NOT NULL DEFAULT ''")
 
     def _wines() -> dict[int, dict]:
-        return {w["id"]: w for w in db.rows("SELECT id, producer, name, vintage, category, size_ml, price, tier, starred "
+        return {w["id"]: w for w in db.rows("SELECT id, producer, name, vintage, category, size_ml, price, tier, starred, "
+                                            "wine_type, main_grape, grapes, region, style "
                                             "FROM wines WHERE untracked=0 OR untracked IS NULL")}
+
+    def _apply_price(c, wines: dict, wid: Optional[int], unit: Optional[float], set_tier: bool, src: str) -> tuple[int, int]:
+        from . import curate
+        if not wid or wid not in wines or unit is None:
+            return 0, 0
+        w = wines[wid]
+        p = t = 0
+        if w["price"] is None or abs(float(w["price"]) - unit) >= 0.005:
+            curate._set(c, wid, "price", w["price"], unit, src)
+            w["price"] = unit
+            p = 1
+        if set_tier and w["tier"] != "private":       # Private is only ever set by hand
+            nt = tier_for_price(unit)
+            if nt in tiers and nt != w["tier"]:
+                curate._set(c, wid, "tier", w["tier"], nt, src)
+                w["tier"] = nt
+                t = 1
+        return p, t
+
+    def _src(retailer: str, date: str) -> str:
+        return "Receipt" + (f": {retailer}" if retailer else "") + (f", {date}" if date else "")
 
     @app.post("/api/receipts/read")
     async def receipt_read(request: Request, images: list[UploadFile] = File(...)):
@@ -239,9 +295,8 @@ def register(app: FastAPI, *, require_display_or_admin: Callable, require_stock_
     def receipt_apply(request: Request, body: ApplyIn):
         """Save the checked lines: price paid per bottle, the guest level if asked, and the receipt itself."""
         require_stock_role(require_display_or_admin(request))
-        from . import curate
         wines = _wines()
-        src = "Receipt" + (f": {body.retailer}" if body.retailer else "") + (f", {body.date}" if body.date else "")
+        src = _src(body.retailer, body.date)
         prices = tiers_set = 0
         now = time.time()
         with db.tx() as c:
@@ -252,19 +307,54 @@ def register(app: FastAPI, *, require_display_or_admin: Callable, require_stock_
             for ln in body.lines:
                 wid = ln.wine_id if ln.wine_id in wines else None
                 unit = round(ln.unit_price, 2) if ln.unit_price is not None and ln.unit_price >= 0 else None
-                c.execute("INSERT INTO receipt_lines(receipt_id, wine_id, text, qty, unit_price) VALUES (?,?,?,?,?)",
-                          (rid, wid, ln.text[:200], max(1, ln.qty), unit))
-                if not wid or unit is None:
+                c.execute("INSERT INTO receipt_lines(receipt_id, wine_id, text, qty, unit_price, drink, product) VALUES (?,?,?,?,?,?,?)",
+                          (rid, wid, ln.text[:200], max(1, ln.qty), unit, 1 if (ln.drink or wid) else 0, ln.product[:200]))
+                p, t = _apply_price(c, wines, wid, unit, ln.set_tier, src)
+                prices += p
+                tiers_set += t
+        return {"receipt_id": rid, "prices": prices, "tiers": tiers_set}
+
+    @app.get("/api/receipts/{rid}")
+    def receipt_get(request: Request, rid: int):
+        """A saved receipt with its lines, to fix a match afterwards."""
+        require_display_or_admin(request)
+        r = db.row("SELECT * FROM receipts WHERE id=?", (rid,))
+        if not r:
+            raise HTTPException(404, "No such receipt")
+        wines = _wines()
+        lines = []
+        for ln in db.rows("SELECT * FROM receipt_lines WHERE receipt_id=? ORDER BY id", (rid,)):
+            w = wines.get(ln["wine_id"]) if ln["wine_id"] else None
+            lines.append({"id": ln["id"], "text": ln["text"], "product": ln.get("product") or "", "qty": ln["qty"], "unit_price": ln["unit_price"],
+                          "line_total": None, "note": "", "drink": bool(ln.get("drink", 1)) or bool(w), "wine_id": ln["wine_id"], "match": "saved" if w else "",
+                          "current_price": w["price"] if w else None, "tier": w["tier"] if w else None,
+                          "suggested_tier": tier_for_price(ln["unit_price"]) if ln["unit_price"] is not None else None})
+        return {"id": r["id"], "retailer": r["retailer"], "date": r["bought_on"], "total": r["total"],
+                "images": json.loads(r["images"] or "[]"), "lines": lines, "saved": True}
+
+    @app.post("/api/receipts/{rid}/lines")
+    def receipt_fix(request: Request, rid: int, body: FixIn):
+        """Change the matches or prices on a saved receipt; newly matched items get their price."""
+        require_stock_role(require_display_or_admin(request))
+        r = db.row("SELECT * FROM receipts WHERE id=?", (rid,))
+        if not r:
+            raise HTTPException(404, "No such receipt")
+        wines = _wines()
+        src = _src(r["retailer"], r["bought_on"])
+        have = {ln["id"]: ln for ln in db.rows("SELECT * FROM receipt_lines WHERE receipt_id=?", (rid,))}
+        prices = tiers_set = 0
+        with db.tx() as c:
+            for ln in body.lines:
+                old = have.get(ln.id)
+                if not old:
                     continue
-                w = wines[wid]
-                if w["price"] is None or abs(float(w["price"]) - unit) >= 0.005:
-                    curate._set(c, wid, "price", w["price"], unit, src)
-                    prices += 1
-                if ln.set_tier and w["tier"] != "private":       # Private is only ever set by hand
-                    t = tier_for_price(unit)
-                    if t in tiers and t != w["tier"]:
-                        curate._set(c, wid, "tier", w["tier"], t, src)
-                        tiers_set += 1
+                wid = ln.wine_id if ln.wine_id in wines else None
+                unit = round(ln.unit_price, 2) if ln.unit_price is not None and ln.unit_price >= 0 else None
+                c.execute("UPDATE receipt_lines SET wine_id=?, unit_price=? WHERE id=?", (wid, unit, ln.id))
+                if wid != old["wine_id"] or unit != old["unit_price"] or ln.set_tier:
+                    p, t = _apply_price(c, wines, wid, unit, ln.set_tier, src)
+                    prices += p
+                    tiers_set += t
         return {"receipt_id": rid, "prices": prices, "tiers": tiers_set}
 
     @app.get("/api/receipts")

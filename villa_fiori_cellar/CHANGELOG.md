@@ -1,3 +1,8 @@
+## 0.1.115
+
+- Receipt matching understands supermarket shorthand: Claude now sees each item's type, grape, region and style (not just producer and name), so a generic line such as Aldi's "WINE WHT ALBARINO" matches the one Albariño we keep, and items with no price yet (likely just bought) are preferred.
+- Past receipts open again from the receipt screen: change a match or a price and Save; newly matched items get their price.
+
 ## 0.1.114
 
 - Receipt import, from Stock in & out ("Import a receipt"): photograph a shop receipt (up to four photos for a long one). Claude lists every line, works out the price per bottle after any multi-buy discount, and matches each drink to the stock list. Check the matches and prices, choose "Not one of ours" for anything that isn't, then Save: each matched item's price paid per bottle is updated (in the change log, so it can be undone). Tick "Make it Good/House/Special" to let the guest level follow the price (under £15 House, £15–40 Good, over £40 Special); Private is never changed.
