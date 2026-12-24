@@ -4,7 +4,7 @@
 "use strict";
 (function () {
   const Cel = window.Cellar;
-  const S = { tab: "orders", orders: [], seen: null, open: new Set(), scan: null, wiz: null, barOpen: true, who: "Me", ov: "queue", gOpen: new Set() };
+  const S = { tab: "orders", orders: [], seen: null, open: new Set(), scan: null, flow: null, wiz: null, barOpen: true, who: "Me", ov: "queue", gOpen: new Set() };
   let root, main, nav;
 
   /* ---------------------------------------------------------------- bits */
@@ -236,6 +236,7 @@
     if (S.tab === "orders") return serveScan(code);
     if (S.tab === "pour") return pourIt({ code });
     if (S.tab !== "scan") S.tab = "scan";
+    if (S.flow) return flowScan(code);
     return scanLookup(code);
   }
 
@@ -262,24 +263,11 @@
     let r;
     try { r = await api("api/scan?code=" + encodeURIComponent(code)); } catch (e) { feedback(false, e.message); return; }
     if (r.type === "shelf") {
-      stock.shelf = { id: r.shelf.id, where: r.where };
-      feedback(true, r.where, "Scan items to put them here");
+      feedback(true, r.where, "What's on this shelf");
       S.scan = { type: "shelf", r };
     } else if (r.type === "wine") {
-      if (stock.shelf) {
-        try {
-          const out = await api("api/bottles", { method: "POST", body: { wine_id: r.wine.id, shelf_id: stock.shelf.id, count: 1 } });
-          const where = stock.shelf;
-          feedback(true, `1 ${units(out, 1)} of ${title(out)}`, "Put on " + where.where, ["Undo", async () => {
-            await api("api/bottles/remove", { method: "POST", body: { wine_id: out.id, shelf_id: where.id, count: 1, status: "removed" } }).catch(() => {});
-            S.scan = { type: "wine", w: await api("api/wines/" + out.id) }; show("scan");
-          }]);
-          S.scan = { type: "wine", w: out };
-        } catch (e) { feedback(false, e.message); return; }
-      } else {
-        feedback(true, title(r.wine));
-        S.scan = { type: "wine", w: r.wine };
-      }
+      feedback(true, title(r.wine));
+      S.scan = { type: "wine", w: r.wine };
     } else if (r.type === "tap") {
       feedback(true, r.tap.name, "Opening the Bar tab");
       show("bar"); return;
@@ -602,25 +590,228 @@
 
   /* ---------------------------------------------------------------- Scan */
 
-  async function viewScan() {
-    const out = head("Scan", S.scan ? h("button", { class: "hh-btn small", style: "background:rgba(118,118,128,0.24);color:#fff", onclick: () => { S.scan = null; show("scan"); } }, "Clear") : null);
-    if (stock.shelf) out.push(h("div", { class: "hh-context" }, ic("pin", 16, "#409cff", 2.4),
-      h("span", { class: "grow" }, "Putting away on " + stock.shelf.where),
-      h("button", { style: "background:none;border:none;color:#409cff;font-weight:600;font-size:14px;height:32px", onclick: () => { stock.shelf = null; show("scan"); } }, "Stop")));
-    if (!S.scan) {
-      // Barcodes are digits: a number pad, not the full keyboard.
-      const manual = h("input", { placeholder: "Or type a barcode", inputmode: "numeric", pattern: "[0-9]*", enterkeyhint: "search", autocomplete: "off", autocorrect: "off", spellcheck: "false" });
-      manual.addEventListener("keydown", e => { if (e.key === "Enter" && manual.value.trim()) { e.stopPropagation(); scanLookup(manual.value.trim()); } });
-      const ring = h("div", { class: "hh-ring" }, h("span", {}, ic("scan", 52, "#0a84ff", 1.8)));
-      out.push(h("div", { class: "hh-ready" }, ring,
-        h("div", {}, h("div", { style: "font-size:22px;font-weight:700" }, "Ready to scan"),
-          h("div", { class: "hh-s", style: "font-size:15px;margin-top:6px;line-height:1.4" }, "Press the button on the side.", h("br"), "A bottle, a keg or a shelf label."))),
-        h("button", { class: "hh-btn tinted wide", onclick: () => startWizard("") }, ic("plus", 18, "currentColor", 2.4), "Add something without a barcode"),
-        h("div", { class: "hh-manual" }, manual, h("button", { class: "hh-btn small", onclick: () => manual.value.trim() && scanLookup(manual.value.trim()) }, "Look up")));
-      return out;
+  /* Scan: three workflows, one scan at a time, never a keyboard.
+     Add stock:  scan a location, OK; then each bottle scanned adds one there (a new barcode goes through the
+                 label photo and a short "is this right?" OK). End, or scan the same location again, to finish.
+     Move:       scan where it is, the bottle, where it's going; OK. Ready for the next bottle from there.
+     Remove:     scan the location, the bottle; Confirm. Ready for the next bottle from there.
+     Scanning something else while nothing has been chosen just shows what it is (a shelf's contents, an item). */
+  const FLOWS = {
+    add: { title: "Add stock", first: "Scan the location label", sub: "The shelf or fridge you're putting bottles on" },
+    move: { title: "Move", first: "Scan where it is now", sub: "The location label the bottle is on" },
+    remove: { title: "Remove", first: "Scan the location label", sub: "Where you're taking bottles from" },
+  };
+  function startFlow(mode) { S.flow = { mode, step: "shelf", shelf: null, count: 0, recent: [], w: null, to: null }; S.scan = null; show("scan"); }
+  function endFlow(msg) {
+    const F = S.flow; S.flow = null;
+    if (msg) feedback(true, msg);
+    else if (F && F.mode === "add" && F.count) feedback(true, `Finished: ${F.count} added`, F.shelf && F.shelf.where);
+    show("scan");
+  }
+  const onShelf = (w, shelfId) => ((w.locations || []).find(l => l.shelf_id === shelfId) || {}).n || 0;
+
+  async function flowScan(code) {
+    const F = S.flow;
+    let r;
+    try { r = await api("api/scan?code=" + encodeURIComponent(code)); } catch (e) { feedback(false, e.message); return; }
+    if (F.step === "confirm-shelf" || F.step === "confirm") { feedback(false, "Tap OK or Cancel first"); return; }
+    if (r.type === "tap") { feedback(false, "That's the " + r.tap.name + " label", "Scan a location or a bottle"); return; }
+    const shelf = r.type === "shelf" ? { id: r.shelf.id, where: r.where, kind: r.shelf.kind, n: (r.wines || []).reduce((a, w) => a + (w.n || 0), 0) } : null;
+    if (F.mode === "add") {
+      if (F.step === "shelf") {
+        if (!shelf) { feedback(false, "Scan a location label first", "Then the bottles"); return; }
+        F.pending = shelf; F.step = "confirm-shelf"; feedback(true, shelf.where); show("scan"); return;
+      }
+      if (shelf) {                                   // a location while loading bottles
+        if (shelf.id === F.shelf.id) { endFlow(); return; }
+        const ok = await ask(`Switch to ${shelf.where}? You've added ${F.count} to ${F.shelf.where}.`, "Switch location");
+        if (ok) { F.shelf = shelf; F.count = 0; F.recent = []; feedback(true, "Now adding to " + shelf.where); show("scan"); }
+        return;
+      }
+      if (r.type === "wine") return flowAdd(r.wine);
+      startWizard(code, true);                       // unknown barcode: identify it, then it's added here
+      return;
     }
-    if (S.scan.type === "shelf") return out.concat(shelfView(S.scan.r));
-    return out.concat(itemView(S.scan.w));
+    // Move and Remove
+    if (F.step === "shelf") {
+      if (!shelf) { feedback(false, "Scan a location label first", F.mode === "move" ? "Where the bottle is now" : "Where you're taking it from"); return; }
+      F.shelf = shelf; F.step = "bottle"; feedback(true, shelf.where); show("scan"); return;
+    }
+    if (F.step === "bottle") {
+      if (shelf) {
+        if (F.mode === "remove" || shelf.id !== F.shelf.id) { F.shelf = shelf; feedback(true, "Now taking from " + shelf.where); show("scan"); }
+        else feedback(false, "Scan the bottle now");
+        return;
+      }
+      if (r.type !== "wine") { feedback(false, "That's not in stock", code); return; }
+      return flowPickBottle(r.wine);
+    }
+    if (F.step === "to") {
+      if (!shelf) { feedback(false, "Scan the new location's label", "Where it's going"); return; }
+      if (shelf.id === F.shelf.id) { feedback(false, "That's where it is now", "Scan where it's going"); return; }
+      F.to = shelf; F.step = "confirm"; feedback(true, shelf.where); show("scan"); return;
+    }
+  }
+
+  async function flowAdd(w) {
+    const F = S.flow;
+    try {
+      const out = await api("api/bottles", { method: "POST", body: { wine_id: w.id, shelf_id: F.shelf.id, count: 1 } });
+      F.count++; F.recent.unshift({ id: out.id, title: title(out), shelf: F.shelf.id });
+      F.recent = F.recent.slice(0, 6);
+      feedback(true, "+1 " + title(out), `${F.count} added to ${F.shelf.where}`);
+    } catch (e) { feedback(false, e.message); }
+    if (S.tab === "scan") show("scan");
+  }
+  async function flowUndo() {
+    const F = S.flow, last = F && F.recent[0];
+    if (!last) return;
+    try {
+      await api("api/bottles/remove", { method: "POST", body: { wine_id: last.id, shelf_id: last.shelf, count: 1, status: "removed" } });
+      F.recent.shift(); F.count = Math.max(0, F.count - 1);
+      feedback(true, "Undone", last.title);
+    } catch (e) { feedback(false, e.message); }
+    show("scan");
+  }
+  async function flowPickBottle(w) {
+    const F = S.flow;
+    if (!w.in_stock) { feedback(false, "None of these in stock", title(w)); return; }
+    if (!onShelf(w, F.shelf.id)) {
+      const here = (w.locations || []).filter(l => l.n > 0);
+      const where = here.map(l => `${l.depot} · ${l.shelf}`).join(", ") || (w.unplaced ? "not on a shelf" : "nowhere");
+      feedback(false, "Not on " + F.shelf.where, "It's on " + where);
+      if (here.length === 1) {
+        const l = here[0];
+        const ok = await ask(`${title(w)} isn't on ${F.shelf.where}. It's on ${l.depot} · ${l.shelf}. Use that instead?`, "Use " + l.shelf);
+        if (!ok) return;
+        F.shelf = { id: l.shelf_id, where: `${l.depot} · ${l.shelf}`, kind: l.kind };
+      } else return;
+    }
+    F.w = w; F.step = F.mode === "move" ? "to" : "confirm";
+    feedback(true, title(w));
+    show("scan");
+  }
+  async function flowConfirm() {
+    const F = S.flow;
+    try {
+      if (F.mode === "move") {
+        await api("api/bottles/move", { method: "POST", body: { wine_id: F.w.id, from_shelf: F.shelf.id, to_shelf: F.to.id, count: 1 } });
+        feedback(true, "Moved " + title(F.w), `${F.shelf.where} → ${F.to.where}`);
+        F.count++;
+      } else {
+        await api("api/bottles/remove", { method: "POST", body: { wine_id: F.w.id, shelf_id: F.shelf.id, count: 1, status: "consumed" } });
+        feedback(true, "Removed " + title(F.w), F.shelf.where);
+        F.count++;
+      }
+    } catch (e) { feedback(false, e.message); return; }
+    F.w = null; F.to = null; F.step = "bottle";            // ready for the next bottle from the same place
+    show("scan");
+  }
+
+  /* Won't scan? Photograph the label, Claude reads it, and we look for it in the stock list. */
+  async function findByPhoto(onPick, onNone) {
+    const f = await new Promise(res => {
+      const inp = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
+      inp.addEventListener("change", () => res(inp.files[0] || null));
+      root.append(inp); inp.click(); setTimeout(() => inp.remove(), 60000);
+    });
+    if (!f) return;
+    const wait = sheet(null, h("div", { style: "display:flex;flex-direction:column;align-items:center;gap:14px;padding:20px" }, h("div", { class: "hh-spin" }), h("div", {}, "Claude is reading the label…")));
+    let r;
+    try {
+      const fd = new FormData(); fd.append("image", await shrink(f), "label.jpg"); fd.append("barcode_value", ""); fd.append("category", "");
+      r = await api("api/label", { method: "POST", body: fd });
+    } catch (e) { wait.close(); feedback(false, e.message); return; }
+    wait.close();
+    const fl = r.fields || {};
+    const seen = new Map();
+    for (const q of [fl.producer, fl.name, [fl.producer, fl.name].filter(Boolean).join(" ")].filter(Boolean)) {
+      try { const res = await api("api/wines?q=" + encodeURIComponent(q)); (res.wines || res).forEach(w => seen.set(w.id, w)); } catch (_) {}
+    }
+    const vin = String(fl.vintage || "");
+    const hits = [...seen.values()].sort((a, b) => (String(b.vintage) === vin) - (String(a.vintage) === vin)).slice(0, 8);
+    const label = [fl.producer, fl.name, fl.vintage].filter(Boolean).join(" ") || "the label";
+    const s = sheet("Is it one of these?",
+      h("div", { class: "hh-s", style: "font-size:14px;margin-top:-4px" }, "Claude read: " + label),
+      hits.length ? h("div", { class: "hh-card" }, hits.map(w => h("button", { class: "hh-row", onclick: async () => { s.close(); onPick(await api("api/wines/" + w.id)); } },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)), h("div", { class: "hh-s" }, `${w.in_stock} in stock`))))) : h("div", { class: "hh-note" }, "Nothing like it in the stock list."),
+      onNone ? h("button", { class: "hh-btn big wide", onclick: () => { s.close(); onNone(r); } }, "None of these: it's new") : null);
+  }
+
+  async function viewScan() {
+    const F = S.flow;
+    if (F) return flowView(F);
+    if (S.scan) {
+      const out = head("Scan", h("button", { class: "hh-btn small", style: "background:rgba(118,118,128,0.24);color:#fff", onclick: () => { S.scan = null; show("scan"); } }, "Done"));
+      return out.concat(S.scan.type === "shelf" ? shelfView(S.scan.r) : itemView(S.scan.w));
+    }
+    const big = (mode, icon, sub, cls) => h("button", { class: "hh-flowbtn " + (cls || ""), onclick: () => startFlow(mode) },
+      h("span", { class: "ic" }, ic(icon, 30, "currentColor", 2.4)), h("span", { class: "tx" }, h("b", {}, FLOWS[mode].title), h("small", {}, sub)));
+    return head("Scan", null, "Choose what you're doing, then scan").concat([
+      h("div", { class: "hh-flows" },
+        big("add", "plus", "Put bottles on a shelf or in a fridge", "add"),
+        big("move", "move", "From one place to another", "move"),
+        big("remove", "minus", "Take bottles out of stock", "remove")),
+      h("div", { class: "hh-note", style: "margin-top:4px" }, "Scanning anything now just shows what it is."),
+    ]);
+  }
+
+  function flowView(F) {
+    const fl = FLOWS[F.mode];
+    const top = h("div", { class: "hh-top" },
+      h("button", { class: "hh-back", onclick: () => endFlow() }, ic("back", 20, "currentColor", 2.6), "End"),
+      h("span", { class: "hh-flowtag " + F.mode }, fl.title));
+    const prompt = (t, sub) => h("div", { class: "hh-ready" }, h("div", { class: "hh-ring" }, h("span", {}, ic("scan", 48, "#0a84ff", 1.8))),
+      h("div", {}, h("div", { style: "font-size:22px;font-weight:700" }, t), sub ? h("div", { class: "hh-s", style: "font-size:15px;margin-top:6px;line-height:1.4" }, sub) : null));
+    const ctx = (label, where, extra) => h("div", { class: "hh-context" }, ic("pin", 16, "#409cff", 2.4), h("span", { class: "grow" }, label + " ", h("b", {}, where)), extra || null);
+    const photoLink = (pick, none) => h("button", { class: "hh-link", onclick: () => findByPhoto(pick, none) }, "Won't scan? Find it by photo");
+
+    if (F.step === "shelf") return [top, prompt(fl.first, fl.sub)];
+
+    if (F.mode === "add") {
+      if (F.step === "confirm-shelf") {
+        const p = F.pending;
+        return [top, h("div", { class: "hh-card pad hh-confirm" },
+            h("div", { class: "hh-s" }, "Load bottles onto"),
+            h("div", { style: "font-size:24px;font-weight:700;line-height:1.2" }, p.where),
+            h("div", { class: "hh-s" }, `${p.kind === "fridge" ? "Fridge" : "Dry storage"} · ${p.n} there now`)),
+          h("div", { class: "hh-cta" }, h("button", { class: "hh-btn primary big wide", onclick: () => { F.shelf = F.pending; F.pending = null; F.step = "bottles"; show("scan"); } }, "OK"),
+            h("button", { class: "hh-btn big wide", onclick: () => { F.pending = null; F.step = "shelf"; show("scan"); } }, "Cancel"))];
+      }
+      const p = prompt("Scan the next bottle", "Each scan adds one. Scan this location again to finish.");
+      p.classList.add("compact");
+      return [top, ctx("Adding to", F.shelf.where),
+        h("div", { class: "hh-count" }, h("b", {}, String(F.count)), h("span", {}, F.count === 1 ? "bottle added here" : "bottles added here")),
+        p,
+        h("div", { class: "hh-grid2" },
+          h("button", { class: "hh-btn", disabled: !F.recent.length, onclick: flowUndo }, "Undo last"),
+          h("button", { class: "hh-btn good", onclick: () => endFlow() }, "End location scan")),
+        F.recent.length ? h("div", { class: "hh-card" }, F.recent.map((x, i) => h("div", { class: "hh-row" + (i ? " dim" : "") }, h("span", { class: "grow hh-t" }, x.title), h("span", { class: "hh-n" }, "+1")))) : null,
+        photoLink(w => flowAdd(w), r => startWizardFromLabel(r)),
+        h("button", { class: "hh-link", onclick: () => startWizard("", true) }, "No barcode? Add it by photo")];
+    }
+
+    // Move and Remove
+    if (F.step === "bottle") return [top, ctx(F.mode === "move" ? "Moving from" : "Removing from", F.shelf.where),
+      F.count ? h("div", { class: "hh-count" }, h("b", {}, String(F.count)), h("span", {}, F.mode === "move" ? (F.count === 1 ? "bottle moved" : "bottles moved") : (F.count === 1 ? "bottle removed" : "bottles removed"))) : null,
+      prompt("Scan the bottle", F.mode === "move" ? "The one you're moving" : "The one you're taking out"),
+      photoLink(w => flowPickBottle(w))];
+    if (F.step === "to") return [top, ctx("Moving from", F.shelf.where),
+      h("div", { class: "hh-card pad" }, h("div", { class: "hh-s" }, "Bottle"), h("div", { class: "hh-t", style: "font-size:18px" }, title(F.w))),
+      prompt("Scan where it's going", "The new location's label"),
+      h("button", { class: "hh-btn big wide", onclick: () => { F.w = null; F.step = "bottle"; show("scan"); } }, "Cancel")];
+    if (F.step === "confirm") {
+      const rowsEl = F.mode === "move"
+        ? [h("div", { class: "hh-ft" }, h("span", {}, "From"), h("b", {}, F.shelf.where)), h("div", { class: "hh-ft" }, h("span", {}, "To"), h("b", {}, F.to.where))]
+        : [h("div", { class: "hh-ft" }, h("span", {}, "From"), h("b", {}, F.shelf.where)), h("div", { class: "hh-ft" }, h("span", {}, "Left there after"), h("b", {}, String(Math.max(0, onShelf(F.w, F.shelf.id) - 1))))];
+      return [top, h("div", { class: "hh-card pad hh-confirm" },
+          h("div", { class: "hh-s" }, F.mode === "move" ? "Move one bottle" : "Remove one bottle"),
+          h("div", { style: "font-size:22px;font-weight:700;line-height:1.25" }, title(F.w)), ...rowsEl),
+        h("div", { class: "hh-cta" },
+          h("button", { class: "hh-btn big wide " + (F.mode === "remove" ? "danger" : "primary"), onclick: flowConfirm }, F.mode === "remove" ? "Confirm removal" : "OK"),
+          h("button", { class: "hh-btn big wide", onclick: () => { F.w = null; F.to = null; F.step = "bottle"; show("scan"); } }, "Cancel"))];
+    }
+    return [top];
   }
 
   function shelfView(r) {
@@ -761,9 +952,26 @@
 
   /* ---------------------------------------------------------------- Add stock wizard */
 
-  function startWizard(barcode) {
-    S.wiz = { step: 1, barcode: barcode || "", kind: null, fields: {}, label: "", photo: "", item: null, reading: false };
+  function startWizard(barcode, flow) {
+    S.wiz = { step: 1, barcode: barcode || "", kind: null, fields: {}, label: "", photo: "", item: null, reading: false, flow: !!(flow && S.flow && S.flow.shelf) };
     show("add");
+  }
+  // "None of these: it's new" after a label photo: start from what Claude read, at the check step.
+  function startWizardFromLabel(r) {
+    const f = r.fields || {};
+    const kind = KINDS[f.category] ? f.category : "wine";
+    S.wiz = { step: 3, barcode: "", kind, fields: Object.assign({}, f, { category: kind }), label: r.label_image || "", photo: r.photo || "", box: r.label_box || null,
+      item: null, reading: false, readOk: !r.error, flow: !!(S.flow && S.flow.shelf) };
+    show("add");
+  }
+  // Flow mode: the new item goes on the loaded location, one bottle, and we're back to scanning.
+  async function wizFlowSave(z) {
+    const f = z.fields;
+    let item = z.item;
+    if (!item && f.barcode) { const r = await api("api/scan?code=" + encodeURIComponent(f.barcode)).catch(() => null); if (r && r.type === "wine") item = r.wine; }
+    if (!item) item = await api("api/wines", { method: "POST", body: Object.assign({}, f, { label_image: z.label || "", size_ml: f.size_ml ? +f.size_ml : null }) });
+    S.wiz = null; S.tab = "scan";
+    await flowAdd(item);
   }
   function wizScan(code) {
     const z = S.wiz;
@@ -788,6 +996,7 @@
         h("div", { class: "hh-card" }, wines.slice(0, 10).map(w => h("button", { class: "hh-row", onclick: async () => {
           try {
             await api("api/wines/" + w.id, { method: "PATCH", body: { barcode: z.barcode } });
+            if (z.flow) { S.wiz = null; S.tab = "scan"; await flowAdd(w); return; }
             feedback(true, "Barcode saved", title(w)); S.wiz = null; reopen(w.id);
           } catch (e) { feedback(false, e.message); }
         } }, h("span", { class: "grow hh-t" }, title(w)), h("span", { class: "hh-n" }, String(w.in_stock))))));
@@ -861,6 +1070,26 @@
   }
   function wiz3(z) {
     const k = K(z.kind), f = z.fields;
+    if (z.flow && !z.editing) {
+      const LBL = { producer: k.producer, name: k.name, vintage: k.vintage || "Vintage", style: "Style", wine_type: "Type", main_grape: "Grape", region: "Region", country: "Country", abv: "ABV" };
+      const typeName = t => ((window.WINE_TYPES || []).find(x => x[0] === t) || [, t])[1];
+      const rows = Object.keys(LBL).filter(key => f[key] && (k.fields.includes(key) || key === "producer" || key === "name"))
+        .map(key => h("div", { class: "hh-ft" }, h("span", {}, LBL[key]), h("b", {}, key === "wine_type" ? typeName(f[key]) : String(f[key]))));
+      if (f.size_ml && !k.fixedSize) rows.push(h("div", { class: "hh-ft" }, h("span", {}, "Size"), h("b", {}, f.size_ml >= 1000 ? f.size_ml / 1000 + " L" : f.size_ml + " ml")));
+      const ok = h("button", { class: "hh-btn primary big wide", onclick: async () => {
+        if (!f.producer && !f.name) { z.editing = true; feedback(false, `Add the ${k.producer.toLowerCase()} or ${k.name.toLowerCase()}`); show("add"); return; }
+        if ((z.kind === "spirit" || z.kind === "mixer") && !f.style) { z.editing = true; feedback(false, "Add the style", "Cocktails need it"); show("add"); return; }
+        ok.disabled = true; ok.textContent = "Adding…";
+        try { await wizFlowSave(z); } catch (e) { feedback(false, e.message); ok.disabled = false; ok.textContent = "OK"; }
+      } }, "OK");
+      return [h("h1", { style: "font-size:26px" }, "Is this right?"),
+        z.readOk ? h("div", { class: "hh-pill green", style: "align-self:flex-start;font-size:14px;padding:8px 12px" }, ic("check", 14, "currentColor", 3), "Claude read the label") : null,
+        h("div", { style: "display:flex;gap:12px;align-items:center" }, picture({ label_image: z.label, category: z.kind, colour: f.colour }, 72, 96),
+          h("div", { style: "font-size:19px;font-weight:700;line-height:1.25" }, title(f))),
+        h("div", { class: "hh-card pad" }, rows.length ? rows : h("div", { class: "hh-s" }, "Nothing read yet")),
+        h("div", { class: "hh-s", style: "font-size:14px" }, "OK adds one to " + S.flow.shelf.where + "."),
+        h("div", { class: "hh-cta" }, ok, h("button", { class: "hh-btn big wide", onclick: () => { z.editing = true; show("add"); } }, "Edit details"))];
+    }
     const LABEL = { producer: k.producer, name: k.name, vintage: k.vintage || "Vintage", style: "Style", colour: "Colour", wine_type: "Type", main_grape: "Main grape", alcohol_free: "Alcohol-free", region: "Region", country: "Country", grapes: "Grapes", abv: "ABV", drink_from: "Drink from", drink_to: "Drink until" };
     const inputs = {};
     const field = key => {
@@ -919,8 +1148,9 @@
       h("div", { class: "hh-cta" }, h("button", { class: "hh-btn primary big wide", onclick: () => {
         if (!f.producer && !f.name) { feedback(false, `Add the ${k.producer.toLowerCase()} or ${k.name.toLowerCase()}`); return; }
         if ((z.kind === "spirit" || z.kind === "mixer") && !f.style) { feedback(false, "Add the style", "Cocktails need it"); return; }
+        if (z.flow) { z.editing = false; show("add"); return; }
         z.step = 4; show("add");
-      } }, "Next"))];
+      } }, z.flow ? "Done" : "Next"))];
   }
   function wiz4(z) {
     const k = K(z.kind);

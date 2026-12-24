@@ -1,3 +1,12 @@
+## 0.1.116
+
+- Handheld Scan now opens with three jobs: Add stock, Move and Remove. No keyboard on any scan screen.
+- Add stock: scan a location and tap OK; every bottle scanned after that adds one there, with a running count, the last few listed and Undo last. A new barcode goes through the category list and label photo, then a simple "Is this right?" list with OK, and you're straight back to scanning. Scan the same location again, or End location scan, to finish. Scanning a different location asks before switching.
+- Move: scan where it is, the bottle, and where it's going, then OK on a From / To page. Remove: scan the location and the bottle, then Confirm removal (an opened bottle is marked finished). Both stay on the same location, ready for the next bottle.
+- A bottle that isn't on the scanned location says where it actually is; a barcode we don't stock says so; nothing changes on a wrong scan.
+- "Won't scan? Find it by photo": Claude reads the label and you pick the match.
+- Scanning on the Scan home screen just shows what something is (it no longer adds stock to a remembered shelf).
+
 ## 0.1.115
 
 - Receipt matching understands supermarket shorthand: Claude now sees each item's type, grape, region and style (not just producer and name), so a generic line such as Aldi's "WINE WHT ALBARINO" matches the one Albariño we keep, and items with no price yet (likely just bought) are preferred.

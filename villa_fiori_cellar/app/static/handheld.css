@@ -236,3 +236,35 @@ body.hh-body #app-version { bottom: 1px; right: 6px; font-size: 9px; z-index: 6;
 .hh-find-big { font-size: 44px; font-weight: 800; letter-spacing: -0.02em; }
 .hh-find-sub { font-size: 18px; font-weight: 600; opacity: .9; }
 @keyframes hh-find-flash { 0% { background: #ff453a; } 50% { background: #0a84ff; } }
+
+/* Scan: the three workflows */
+.hh-flows { display: flex; flex-direction: column; gap: 12px; }
+.hh-flowbtn { display: flex; align-items: center; gap: 16px; min-height: 96px; padding: 16px 18px; border: none; border-radius: 20px; background: var(--card); color: var(--label); text-align: left; }
+.hh-flowbtn .ic { width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center; flex: none; }
+.hh-flowbtn.add .ic { background: rgba(48,209,88,.16); color: var(--green); }
+.hh-flowbtn.move .ic { background: rgba(10,132,255,.16); color: var(--tint2); }
+.hh-flowbtn.remove .ic { background: rgba(255,69,58,.16); color: #ff6961; }
+.hh-flowbtn .tx { display: flex; flex-direction: column; gap: 3px; }
+.hh-flowbtn b { font-size: 21px; }
+.hh-flowbtn small { font-size: 14px; color: var(--label2); }
+.hh-flowbtn:active { filter: brightness(1.25); }
+.hh-flowtag { font-size: 15px; font-weight: 700; padding: 6px 12px; border-radius: 999px; }
+.hh-flowtag.add { background: rgba(48,209,88,.16); color: var(--green); }
+.hh-flowtag.move { background: rgba(10,132,255,.16); color: var(--tint2); }
+.hh-flowtag.remove { background: rgba(255,69,58,.16); color: #ff6961; }
+.hh-count { display: flex; align-items: baseline; gap: 10px; padding: 2px 4px; }
+.hh-count b { font-size: 40px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.hh-count span { font-size: 15px; color: var(--label2); }
+.hh-link { background: none; border: none; color: var(--tint2); font-size: 15px; font-weight: 600; height: 40px; }
+.hh-ft { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid rgba(84,84,88,.35); font-size: 15px; }
+.hh-ft:first-child { border-top: none; }
+.hh-ft span { color: var(--label2); }
+.hh-ft b { text-align: right; }
+.hh-confirm { display: flex; flex-direction: column; gap: 6px; }
+.hh-row.dim { opacity: .6; }
+.hh-ready.compact { flex-direction: row; text-align: left; padding: 16px; gap: 14px; }
+.hh-ready.compact .hh-ring { width: 72px; height: 72px; flex: none; }
+.hh-ready.compact .hh-ring span { width: 58px; height: 58px; }
+.hh-ready.compact .hh-ring svg { width: 30px; height: 30px; }
+.hh-ready.compact > div:last-child > div:first-child { font-size: 19px !important; }
+.hh-ready.compact .hh-s { font-size: 13px !important; }
