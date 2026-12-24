@@ -1,3 +1,7 @@
+## 0.1.108
+
+- Kitchen Hub Wine page: the frame is see-through again (it was painted black), "Just added" becomes "Added this month" with a true count, and the last tab reads "Bottles in the cellar".
+
 ## 0.1.107
 
 - New touch-only Wine page for the kitchen Nest Hub Max (/cellar/hub), which has no keyboard: Open next on the left, and five tabs: Open now (oldest-opened first), Drink soon, At its peak, Just added (newest bottles first, with when) and In the cellar (every bottle, with type chips to narrow it down). No search boxes; refreshes every 5 minutes. Takes its display key after `#` like the board.

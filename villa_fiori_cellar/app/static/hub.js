@@ -48,8 +48,8 @@
     peak: { label: "At its peak", col: "#30d158", empty: "Nothing at its peak right now.",
       rows: d => d.inStock.filter(r => r.window === "peak").sort((a, b) => b.badges.length - a.badges.length || (b.score || 0) - (a.score || 0)),
       sub: r => [r.type_label, grape(r), r.region] },
-    added: { label: "Just added", col: "#64d2ff", empty: "Nothing added lately.",
-      rows: d => d.inStock.filter(r => r.last_added).sort((a, b) => b.last_added - a.last_added).slice(0, 30),
+    added: { label: "Added this month", col: "#64d2ff", empty: "Nothing added in the last 30 days.",
+      rows: d => d.inStock.filter(r => r.last_added && Date.now() / 1000 - r.last_added < 30 * 86400).sort((a, b) => b.last_added - a.last_added),
       sub: r => ["Added " + ago(r.last_added), r.type_label, grape(r)] },
     cellar: { label: "In the cellar", col: "#ffd08a", empty: "None of those in the cellar.",
       rows: d => d.inStock.filter(r => !type || r.wine_type === type).sort((a, b) => (a.type_label || "").localeCompare(b.type_label || "") || title(a).localeCompare(title(b))),
@@ -70,7 +70,7 @@
         : h("div", { class: "empty card" }, "Nothing urgent: everything is in its window.")));
     const tabs = h("div", { class: "tabs" }, Object.entries(lists).map(([k, l]) =>
       h("div", { class: "tab card" + (tab === k ? " on" : ""), style: `--c:${l.col}`, onclick: () => { tab = k; type = ""; render(); } },
-        h("b", {}, count(k)), h("span", {}, l.label + (k === "cellar" ? " (bottles)" : "")))));
+        h("b", {}, count(k)), h("span", {}, k === "cellar" ? "Bottles in the cellar" : l.label))));
     const kids = [tabs];
     if (tab === "cellar" && data.types.length > 1) {
       kids.push(h("div", { class: "chips" }, [["", "All"], ...data.types].map(([k, label]) =>

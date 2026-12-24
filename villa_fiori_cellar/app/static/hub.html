@@ -6,7 +6,8 @@
 <title>Wine · Kitchen Hub</title>
 <style>
   /* Touch only: no inputs anywhere. Sized for a Home Assistant iframe on the kitchen Nest Hub Max (~1240×690). */
-  :root { color-scheme: dark; --sub: rgba(223,231,241,0.62); --card: rgba(15,20,30,0.55); --line: rgba(255,255,255,0.08); }
+  /* No color-scheme: a dark scheme inside a light Home Assistant page makes Chrome paint the frame opaque black. */
+  :root { --sub: rgba(223,231,241,0.62); --card: rgba(15,20,30,0.55); --line: rgba(255,255,255,0.08); }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: transparent; color: #fff; overflow: hidden;
     font: 16px/1.35 Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; user-select: none; }
