@@ -119,6 +119,8 @@
     const cats = CATS.filter(([k]) => state.items.some(i => i.cat === k));
     if (!state.cat || !cats.some(([k]) => k === state.cat)) state.cat = cats.length ? cats[0][0] : null;
 
+    // Tablet mode (the kitchen tablet): the till sits under the tablet's own header, in the house design.
+    if (state.till && document.documentElement.classList.contains("tab") && window.Cellar.tabletHeader) root.append(window.Cellar.tabletHeader("Take an order"));
     const bg = h("div", { class: "sg-bg" }, h("img", { src: "static/bar-blur.jpg", alt: "" }));
     const main = h("div", { class: "sg-main" });
     const page = h("div", { class: "sg" + (C.phone ? "" : " sg-wide") }, bg, sideBar(cats), main, orderPanel());

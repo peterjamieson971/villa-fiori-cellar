@@ -1,3 +1,8 @@
+## 0.1.113
+
+- Tablet mode "Take an order": the till on the kitchen tablet now sits under the tablet's header (Back to the bar home, "Take an order", the bar switch) in the house design: categories on the left, drinks in the middle (scrolling on their own), the order on the right, navy cards and blue for the button to press. Drink details and serve choices open as navy sheets. Same menu, same orders and everything else unchanged.
+- The till everywhere else, guests' phones (QR code) and a tablet set to "Bar – guest menu" keep the Stagger Inn look exactly as before.
+
 ## 0.1.112
 
 - Tablet mode: the bar home fits the kitchen tablet's screen without scrolling (a tighter status card with its two buttons side by side, slightly shorter tiles).

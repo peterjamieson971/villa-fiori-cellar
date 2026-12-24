@@ -446,7 +446,7 @@ const ADM_TITLES = { Stock: "Stock in & out", Bar: "Bar & cocktails" };
 
 /* The tablet's header: Back tile, title card, bar switch. On the bar home Back returns to the tablet's own
    page (HA navigates without reloading); everywhere else it goes up within the app. */
-const TAB_SUBS = { orders: "Queue, guests and tonight", bar: "PerfectDraft, slushy, cocktails", levels: "What's open, what's low",
+const TAB_SUBS = { till: "Ordering for guests: everything, Private included", orders: "Queue, guests and tonight", bar: "PerfectDraft, slushy, cocktails", levels: "What's open, what's low",
   reports: "Drink now, windows, research", stock: "Scan bottles and shelves", wines: "Everything you keep", wine: "Stock list",
   depots: "Fridges, racks, labels", depot: "Depots & shelves", displays: "Screens and their roles", settings: "Guest level and alerts" };
 function tabletHome(e) {
@@ -2199,7 +2199,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.112";
+const APP_VERSION = "0.1.113";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
@@ -2220,7 +2220,7 @@ document.addEventListener("DOMContentLoaded", checkVersion);
 setInterval(checkVersion, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
 
-window.Cellar = { C, api, h, toast, liveLabel, cropEditor, pickPicture, liveCameraOK, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, printLabels, shrink, mode: C.mode };
+window.Cellar = { C, api, h, toast, tabletHeader, liveLabel, cropEditor, pickPicture, liveCameraOK, route, viewStock, onScan, page, confirmBox, handleScan, dialog, stepper, wineTitle, printLabels, shrink, mode: C.mode };
 
 
 /* ------------------------------------------------------------------ research, acclaim and the change log */

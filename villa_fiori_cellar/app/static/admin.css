@@ -330,7 +330,7 @@ html.adm .adm-status.closed { position: relative; inset: auto; display: flex; fl
    (black), which is what stopped the tablet's navy showing through. Inputs and lists are styled explicitly. */
 html.adm.tab { color-scheme: normal; }
 html.adm.tab, html.adm.tab body { background: transparent !important; }
-html.adm.tab:not(.till-on) body::before, html.adm.tab:not(.till-on) body::after { content: none !important; }
+html.adm.tab body::before, html.adm.tab body::after { content: none !important; }
 html.adm.tab #app-version { display: none; }
 html.adm.tab main { padding: 12px 0 30px; max-width: none; margin: 0; }
 html.adm.tab .tb-head { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 12px; align-items: stretch; margin: 0; }
@@ -359,3 +359,78 @@ html.adm.tab .adm-stat { min-height: 0; }
 html.adm.tab .adm-sec { margin: 2px 4px 8px; }
 html.adm.tab .adm-hero { margin-bottom: 14px; }
 html.adm.tab .tile { min-height: 112px; }
+
+/* ================================================================ tablet till ("Take an order")
+   The guest menu, in tablet mode only, in the house design: under the tablet header, categories on the
+   left, the order on the right, the drinks scrolling in between; navy cards, blue for the thing to press.
+   Guests' own screens (phones, the bar iPad) never load this file, so they keep the Stagger Inn look. */
+html.adm.tab.till-on, html.adm.tab.till-on body { overflow: hidden; }
+html.adm.tab:has(.sg) { background: transparent; }
+html.adm.tab .sg, html.adm.tab .sg-sheet-bg {
+  --sub: #aab6c5; --faint: rgba(170, 182, 197, 0.6); --sep: rgba(255, 255, 255, 0.08);
+  --amber: #2196f3; --on-amber: #fff; --green: #4caf50; --gold: #2196f3;
+  --glass: rgba(15, 20, 30, 0.55); --glass-line: rgba(255, 255, 255, 0.08);
+  --card: rgba(15, 20, 30, 0.55); --card-line: rgba(255, 255, 255, 0.08);
+  --serif: var(--sans);
+  font-family: var(--sans); letter-spacing: 0;
+}
+html.adm.tab .sg { min-height: 0; }
+html.adm.tab .sg-bg { display: none; }
+html.adm.tab .sg .g-glass, html.adm.tab .sg .g-card, html.adm.tab .sg .g-sheet {
+  background: rgba(15, 20, 30, 0.55); -webkit-backdrop-filter: none; backdrop-filter: none;
+  border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+/* Layout under the 72px header: categories | drinks | the order */
+@media (min-width: 900px) {
+  html.adm.tab .sg-wide .sg-side { top: 84px; left: 0; bottom: 6px; width: 220px; border-radius: 20px; padding: 14px 10px 10px; }
+  html.adm.tab .sg-wide .sg-panel { top: 84px; right: 0; bottom: 6px; width: 300px; border-radius: 20px; padding: 18px 16px 16px; }
+  html.adm.tab .sg-wide .sg-main { margin: 0 312px 0 232px; padding: 12px 2px 24px 0; height: calc(100vh - 84px); overflow-y: auto; gap: 14px; scrollbar-width: none; }
+  html.adm.tab .sg-wide .sg-main::-webkit-scrollbar { display: none; }
+}
+html.adm.tab .sg-side .till-home, html.adm.tab .sg-side .eb, html.adm.tab .sg-side .ttl { display: none !important; }
+html.adm.tab .sg-side .cat { height: 46px; border-radius: 14px; font-size: 16px; font-weight: 500; }
+html.adm.tab .sg-side .cat.on { background: #2196f3; color: #fff; }
+html.adm.tab .sg-side .subcats { border-left-color: rgba(255, 255, 255, 0.1); }
+html.adm.tab .sg-side .subcat.on { background: rgba(33, 150, 243, 0.25); }
+/* Search, hero, cards */
+html.adm.tab .sg-search { border-radius: 14px; }
+html.adm.tab .sg-hero, html.adm.tab .sg-wide .sg-hero { border-radius: 20px; border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); height: 200px; }
+html.adm.tab .sg-hero > img { opacity: 0.55; }
+html.adm.tab .sg-wide .sg-hero::after { background: linear-gradient(90deg, rgba(15, 20, 30, 0.95) 0%, rgba(15, 20, 30, 0.7) 45%, rgba(15, 20, 30, 0.25) 100%); }
+html.adm.tab .sg-kicker { color: #ffd08a; font-weight: 500; letter-spacing: 0.12em; }
+html.adm.tab .sg-wide .sg-hero h2 { font-size: 32px; font-weight: 600; }
+html.adm.tab .sg-hero .pour, html.adm.tab .sg-wide .sg-hero .pour { border-radius: 14px; background: #2196f3; color: #fff; font-weight: 600; }
+html.adm.tab .sg-h2, html.adm.tab .sg-wide .sg-h2 { font-size: 20px; font-weight: 600; }
+html.adm.tab .sg-sec { font-size: 12px; font-weight: 500; letter-spacing: 0.12em; }
+html.adm.tab .sg-open, html.adm.tab .sg-card { border-radius: 20px; }
+html.adm.tab .sg-card .t { font-weight: 600; }
+html.adm.tab .sg-tag { background: rgba(15, 20, 30, 0.6); border-color: rgba(255, 255, 255, 0.15); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.adm.tab .sg-chip, html.adm.tab .sg-wt-b, html.adm.tab .sg-recent button, html.adm.tab .sg-nudge .opts button { border-radius: 14px; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.1) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.adm.tab .sg-chip.on, html.adm.tab .sg-wt-b.on { background: #2196f3; color: #fff; border-color: #2196f3 !important; }
+html.adm.tab .sg-seg { border-radius: 14px; background: rgba(255, 255, 255, 0.05); }
+html.adm.tab .sg-seg button { border-radius: 11px; }
+html.adm.tab .sg-seg button.on { background: #2196f3; color: #fff; }
+/* The order panel */
+html.adm.tab .sg-panel .hd { font-size: 20px; font-weight: 600; }
+html.adm.tab .sg-field { border-radius: 12px; background: rgba(0, 0, 0, 0.25) !important; border: 1px solid rgba(255, 255, 255, 0.1) !important; box-shadow: none !important; }
+html.adm.tab .sg-cta, html.adm.tab .sg-ghost, html.adm.tab .sg-dock .go { border-radius: 14px; }
+html.adm.tab .g-amber { background: #2196f3; color: #fff; font-weight: 600; }
+html.adm.tab .sg-step { border-radius: 14px; }
+html.adm.tab .sg-list { border-radius: 16px; }
+html.adm.tab .sg-li .sg-tile { border-radius: 12px; }
+html.adm.tab .sg-avatar { background: #2196f3; color: #fff; }
+html.adm.tab .sg-link { color: #64b5f6; }
+/* Sheets (a drink's details, choosing a serve) */
+html.adm.tab .sg-sheet-bg { background: rgba(5, 10, 20, 0.55); }
+html.adm.tab .sg-sheet-bg .g-sheet { background: #1a2638; border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.adm.tab .sg-sheet-bg .g-glass, html.adm.tab .sg-sheet-bg .g-card { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.adm.tab .sg-sheet { border-radius: 24px; }
+html.adm.tab .sg-sheet-bg .sg-x.g-glass { background: rgba(15, 20, 30, 0.7); }
+html.adm.tab .sg-li.pick.on .tick { box-shadow: inset 0 0 0 4px #1a2638; }
+html.adm.tab .sg-stp .c, html.adm.tab .sg-stp.on .c { background: #1a2638; }
+/* The menu's own text boxes sit inside its fields: no second box from the admin input style */
+html.adm.tab .sg input, html.adm.tab .sg-sheet-bg input, html.adm.tab .sg textarea, html.adm.tab .sg-sheet-bg textarea {
+  background: none; border: none; border-radius: 0; min-height: 0; padding: 0; box-shadow: none; }
+html.adm.tab .sg input:focus, html.adm.tab .sg-sheet-bg input:focus { box-shadow: none; }
+html.adm.tab .sg-field:focus-within { border-color: #2196f3 !important; }
+html.adm.tab .sg label.sg-search, html.adm.tab .sg .sg-search { height: 46px; margin: 0; font-size: 17px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--sub); flex: none; }
