@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wine · Kitchen Hub</title>
+<style>
+  /* Touch only: no inputs anywhere. Sized for a Home Assistant iframe on the kitchen Nest Hub Max (~1240×690). */
+  :root { color-scheme: dark; --sub: rgba(223,231,241,0.62); --card: rgba(15,20,30,0.55); --line: rgba(255,255,255,0.08); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: transparent; color: #fff; overflow: hidden;
+    font: 16px/1.35 Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; user-select: none; }
+  #app { height: 100%; display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; padding: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+  h2 { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--sub); margin: 2px 4px 10px; font-weight: 500; }
+  .left { display: flex; flex-direction: column; min-height: 0; }
+  .picks { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+  .pick { padding: 12px; display: flex; gap: 12px; align-items: center; }
+  .pick img, .pick .ph { width: 56px; height: 84px; object-fit: contain; border-radius: 8px; background: rgba(255,255,255,0.06); flex: none;
+    display: flex; align-items: center; justify-content: center; font-size: 26px; }
+  .why { font-size: 13px; margin-top: 6px; color: #ffd08a; }
+  .right { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 12px; }
+  .tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .tab { padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-height: 84px; justify-content: center; }
+  .tab b { font-size: 30px; font-weight: 400; color: var(--c); line-height: 1.05; }
+  .tab span { color: var(--sub); font-size: 14px; }
+  .tab.on { background: rgba(80,140,220,0.28); border-color: rgba(143,211,255,0.35); }
+  .tab.on span { color: #fff; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { padding: 10px 16px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--sub); font-size: 15px; cursor: pointer; }
+  .chip.on { background: rgba(80,140,220,0.35); color: #fff; border-color: rgba(143,211,255,0.35); }
+  .list { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-content: start;
+    -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+  .item { padding: 10px 14px; display: flex; gap: 12px; align-items: center; min-height: 78px; }
+  .item img, .item .ph { width: 40px; height: 58px; object-fit: contain; border-radius: 6px; background: rgba(255,255,255,0.06); flex: none;
+    display: flex; align-items: center; justify-content: center; font-size: 20px; }
+  .t { font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s { color: var(--sub); font-size: 13px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .grow { flex: 1; min-width: 0; }
+  .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+  .pill { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .n { font-size: 13px; color: var(--sub); }
+  .empty { color: var(--sub); padding: 20px; text-align: center; grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<div id="app"><div class="empty">Loading the cellar…</div></div>
+<script src="static/hub.js"></script>
+</body>
+</html>

@@ -122,10 +122,12 @@ def wine_rows(category: str = "wine") -> list[dict]:
     where = "w.category='wine'" if category == "wine" else "1=1"
     rows = db.rows(f"SELECT w.* FROM wines w WHERE {where} AND w.untracked=0")
     stock = {}
-    for b in db.rows("SELECT b.wine_id, b.level_ml, b.opened_at, s.name AS shelf, d.name AS depot FROM bottles b "
+    for b in db.rows("SELECT b.wine_id, b.level_ml, b.opened_at, b.added_at, s.name AS shelf, d.name AS depot FROM bottles b "
                      "LEFT JOIN shelves s ON s.id=b.shelf_id LEFT JOIN depots d ON d.id=s.depot_id WHERE b.status='in'"):
-        st = stock.setdefault(b["wine_id"], {"n": 0, "open": 0, "where": {}, "opened_at": None})
+        st = stock.setdefault(b["wine_id"], {"n": 0, "open": 0, "where": {}, "opened_at": None, "last_added": None})
         st["n"] += 1
+        if b["added_at"]:
+            st["last_added"] = max(st["last_added"] or 0, b["added_at"])
         if b["level_ml"] is not None and b["level_ml"] > 0:
             st["open"] += 1
             st["opened_at"] = min(x for x in (st["opened_at"], b["opened_at"]) if x) if b["opened_at"] else st["opened_at"]
@@ -133,7 +135,7 @@ def wine_rows(category: str = "wine") -> list[dict]:
         st["where"][key] = st["where"].get(key, 0) + 1
     out = []
     for w in rows:
-        st = stock.get(w["id"], {"n": 0, "open": 0, "where": {}, "opened_at": None})
+        st = stock.get(w["id"], {"n": 0, "open": 0, "where": {}, "opened_at": None, "last_added": None})
         status, words = wt.window_status(w) if w["category"] == "wine" else ("", "")
         try:
             acc = json.loads(w["acclaim"] or "[]")
@@ -154,7 +156,7 @@ def wine_rows(category: str = "wine") -> list[dict]:
             "window": status, "window_text": words, "window_basis": w["window_basis"], "confidence": w["window_confidence"],
             "sources": srcs, "acclaim": [a.get("text") for a in acc], "score": score, "badges": badges(w),
             "tom_verdict": w["tom_verdict"], "tom_url": w["tom_url"],
-            "in_stock": st["n"], "open": st["open"], "opened_at": st["opened_at"],
+            "in_stock": st["n"], "open": st["open"], "opened_at": st["opened_at"], "last_added": st["last_added"],
             "where": [f"{k} ({v})" if v > 1 else k for k, v in st["where"].items()],
             "value": round((w["price"] or 0) * st["n"], 2), "researched_at": w["researched_at"], "created_at": w["created_at"],
             "needs_look": bool(st["n"]) and bool(look_reason(w)), "look_reason": look_reason(w) if st["n"] else "",

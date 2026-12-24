@@ -233,6 +233,12 @@ def board():
     return FileResponse(STATIC / "board.html", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/hub", response_class=HTMLResponse)
+def hub():
+    """The Kitchen Hub (Nest Hub Max) Wine page: touch only, no keyboard, sized for a dashboard frame."""
+    return FileResponse(STATIC / "hub.html", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/d", response_class=HTMLResponse)
 def launcher():
     return FileResponse(STATIC / "launcher.html", headers={"Cache-Control": "no-cache"})

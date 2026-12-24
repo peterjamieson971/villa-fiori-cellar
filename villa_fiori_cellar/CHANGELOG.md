@@ -1,3 +1,8 @@
+## 0.1.107
+
+- New touch-only Wine page for the kitchen Nest Hub Max (/cellar/hub), which has no keyboard: Open next on the left, and five tabs: Open now (oldest-opened first), Drink soon, At its peak, Just added (newest bottles first, with when) and In the cellar (every bottle, with type chips to narrow it down). No search boxes; refreshes every 5 minutes. Takes its display key after `#` like the board.
+- The wines report now says when a bottle of each wine was last added (`last_added`).
+
 ## 0.1.106
 
 - The Wine board no longer saves a `#key=…` to the browser. Saving it made any browser that opened the page count as that screen, so the role watcher began steering its Home Assistant tabs to the screen's role.
