@@ -1,3 +1,12 @@
+## 0.1.117
+
+- Handheld Scan: every job now finishes with a big green Finish button at the bottom (with the count, e.g. "Finish · 3 moved") instead of a small End link at the top. Cancel buttons sit in the same place.
+- New Enquire job: scan a location to see what's on it and its history (added, moved in or out, finished, taken off, newest first), or scan an item to see all about it. A barcode we don't have says "Stock not found" with "Add it to stock", which goes into Add stock and identifies it once you've scanned where it's going. Scanning on the Scan home screen does an Enquire.
+- New "No item barcode" menu: Add, Move and Remove using a photo of the item instead of its barcode (you still scan the location labels).
+- Stock history is now recorded for every bottle change, wherever it happens (handheld, admin counts, pours that finish a bottle, the level reader). History before today is rebuilt from what we know: when each bottle went in and came out.
+- Undo last on the handheld now takes the bottle off as if it was never added, so it leaves nothing in the history.
+- Scan screens tidied: the job buttons line up, buttons in a row are the same size, and the bottom buttons stay put with nothing scrolling underneath.
+
 ## 0.1.116
 
 - Handheld Scan now opens with three jobs: Add stock, Move and Remove. No keyboard on any scan screen.

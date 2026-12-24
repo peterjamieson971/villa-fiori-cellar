@@ -352,6 +352,7 @@ def init() -> None:
             c.execute("INSERT INTO taps(name, keg_ml, kind) VALUES ('Ninja SLUSHi', ?, 'slushy')", (SLUSHY_ML,))
         c.execute("UPDATE taps SET code = printf('VFC-T%04d', id) WHERE code = ''")   # blank barcodes collided
         c.execute("UPDATE taps SET keg_ml=6000 WHERE keg_ml=30000 AND item_id IS NULL")
+        _stock_log_v1(c)
         _tidy_soft_v1(c)
         _seed_colas_v1(c)
         if not c.execute("SELECT 1 FROM settings WHERE key='colas_always_v1'").fetchone():
@@ -359,6 +360,61 @@ def init() -> None:
             for producer, name, _, _ in SEEDED_COLAS:
                 c.execute("UPDATE wines SET untracked=1 WHERE producer=? AND name=? AND category='soft'", (producer, name))
             c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('colas_always_v1', '1')")
+
+
+# Stock history: one row per bottle per event, written by triggers so every path that changes a bottle
+# (handheld, admin counts, pours finishing a bottle, the level reader) is recorded the same way.
+# kind: added | moved (shelf_id = where it went, from_shelf = where it was) | finished | removed.
+# Undoing something takes its row away rather than adding a counter-row: an Add undone (the bottle is
+# deleted) or a finished bottle put back ('in' again) disappears from the history.
+_NOW = "((julianday('now') - 2440587.5) * 86400.0)"
+STOCK_LOG = f"""
+CREATE TABLE IF NOT EXISTS stock_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          REAL NOT NULL,
+    kind        TEXT NOT NULL,
+    bottle_id   INTEGER,
+    wine_id     INTEGER,
+    shelf_id    INTEGER,
+    from_shelf  INTEGER,
+    backfilled  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS stock_log_shelf ON stock_log(shelf_id, ts);
+CREATE INDEX IF NOT EXISTS stock_log_from ON stock_log(from_shelf, ts);
+CREATE INDEX IF NOT EXISTS stock_log_wine ON stock_log(wine_id, ts);
+CREATE TRIGGER IF NOT EXISTS stock_log_add AFTER INSERT ON bottles WHEN NEW.status = 'in' BEGIN
+    INSERT INTO stock_log(ts, kind, bottle_id, wine_id, shelf_id) VALUES (COALESCE(NEW.added_at, {_NOW}), 'added', NEW.id, NEW.wine_id, NEW.shelf_id);
+END;
+CREATE TRIGGER IF NOT EXISTS stock_log_move AFTER UPDATE OF shelf_id ON bottles
+    WHEN NEW.status = 'in' AND NEW.shelf_id IS NOT OLD.shelf_id BEGIN
+    INSERT INTO stock_log(ts, kind, bottle_id, wine_id, shelf_id, from_shelf) VALUES ({_NOW}, 'moved', NEW.id, NEW.wine_id, NEW.shelf_id, OLD.shelf_id);
+END;
+CREATE TRIGGER IF NOT EXISTS stock_log_out AFTER UPDATE OF status ON bottles
+    WHEN OLD.status = 'in' AND NEW.status IN ('consumed', 'removed') BEGIN
+    INSERT INTO stock_log(ts, kind, bottle_id, wine_id, shelf_id)
+    VALUES (COALESCE(NEW.removed_at, {_NOW}), CASE NEW.status WHEN 'consumed' THEN 'finished' ELSE 'removed' END, NEW.id, NEW.wine_id, NEW.shelf_id);
+END;
+CREATE TRIGGER IF NOT EXISTS stock_log_back AFTER UPDATE OF status ON bottles
+    WHEN OLD.status IN ('consumed', 'removed') AND NEW.status = 'in' BEGIN
+    DELETE FROM stock_log WHERE id = (SELECT id FROM stock_log WHERE bottle_id = NEW.id AND kind IN ('finished', 'removed') ORDER BY ts DESC, id DESC LIMIT 1);
+END;
+CREATE TRIGGER IF NOT EXISTS stock_log_gone AFTER DELETE ON bottles BEGIN
+    DELETE FROM stock_log WHERE bottle_id = OLD.id;
+END;
+"""
+
+
+def _stock_log_v1(c) -> None:
+    fresh = not c.execute("SELECT 1 FROM sqlite_master WHERE name='stock_log'").fetchone()
+    c.executescript(STOCK_LOG)
+    if fresh:
+        # What we can rebuild from the bottles themselves: when each went in, and when each came out.
+        # Moves before today weren't recorded, so a moved bottle shows as added where it is now.
+        c.execute("INSERT INTO stock_log(ts, kind, bottle_id, wine_id, shelf_id, backfilled) "
+                  "SELECT added_at, 'added', id, wine_id, shelf_id, 1 FROM bottles")
+        c.execute("INSERT INTO stock_log(ts, kind, bottle_id, wine_id, shelf_id, backfilled) "
+                  "SELECT removed_at, CASE status WHEN 'consumed' THEN 'finished' ELSE 'removed' END, id, wine_id, shelf_id, 1 "
+                  "FROM bottles WHERE status IN ('consumed', 'removed') AND removed_at IS NOT NULL")
 
 
 SEEDED_COLAS = [

@@ -1113,6 +1113,45 @@ def scan(request: Request, code: str):
     return {"type": "unknown", "code": code}
 
 
+@app.get("/api/shelves/{shelf_id}/history")
+def shelf_history(shelf_id: int, request: Request, limit: int = 40):
+    """What's happened on one location, newest first: bottles added, moved in or out, finished, taken out.
+    Rows for the same thing at the same moment (three bottles put away in one go) come back as one, with n."""
+    require_display_or_admin(request)
+    if not db.row("SELECT 1 FROM shelves WHERE id=?", (shelf_id,)):
+        raise HTTPException(404, "No such location")
+    rows = db.rows(
+        "SELECT l.ts, l.kind, l.wine_id, l.shelf_id, l.from_shelf, l.backfilled, w.producer, w.name, w.vintage, w.category "
+        "FROM stock_log l LEFT JOIN wines w ON w.id=l.wine_id "
+        "WHERE l.shelf_id=? OR l.from_shelf=? ORDER BY l.ts DESC, l.id DESC LIMIT 600", (shelf_id, shelf_id))
+    where = {r["id"]: f"{r['depot']} · {r['name']}" for r in db.rows(
+        "SELECT s.id, s.name, d.name AS depot FROM shelves s JOIN depots d ON d.id=s.depot_id")}
+    out: list[dict] = []
+    for r in rows:
+        kind = r["kind"]
+        other = None
+        if kind == "moved":
+            if r["from_shelf"] == shelf_id:
+                kind, other = "moved_out", where.get(r["shelf_id"], "no location")
+            else:
+                kind, other = "moved_in", where.get(r["from_shelf"], "no location")
+        last = out[-1] if out else None
+        if last and last["kind"] == kind and last["wine_id"] == r["wine_id"] and last["other"] == other \
+                and abs(last["_ts"] - r["ts"]) < 90:
+            last["n"] += 1
+            last["_ts"] = r["ts"]
+            continue
+        if len(out) >= limit:
+            break
+        out.append({"ts": r["ts"], "_ts": r["ts"], "kind": kind, "wine_id": r["wine_id"], "n": 1, "other": other,
+                    "what": " ".join(x for x in (r["producer"], r["name"] if r["name"] != r["producer"] else "", r["vintage"]) if x) or "Something deleted",
+                    "producer": r["producer"] or "", "name": r["name"] or "", "vintage": r["vintage"] or "",
+                    "category": r["category"], "rebuilt": bool(r["backfilled"])})
+    for o in out:
+        o.pop("_ts")
+    return {"events": out}
+
+
 # --------------------------------------------------------------------------- wines & bottles
 
 class WineIn(BaseModel):
@@ -1558,6 +1597,7 @@ class RemoveIn(BaseModel):
     shelf_id: Optional[int] = None
     count: int = Field(default=1, ge=1, le=120)
     status: str = "consumed"
+    undo: bool = False      # taking back the last "add": the newest bottle goes, as if never added
 
 
 @app.post("/api/bottles/remove")
@@ -1572,11 +1612,18 @@ def bottles_remove(request: Request, body: RemoveIn):
     ids = [r["id"] for r in db.rows(
         f"SELECT id FROM bottles WHERE wine_id=? AND status='in'{cond} ORDER BY added_at LIMIT ?",
         (*args, body.count))]
+    if body.undo:
+        ids = [r["id"] for r in db.rows(
+            f"SELECT id FROM bottles WHERE wine_id=? AND status='in' AND opened_at IS NULL{cond} ORDER BY added_at DESC, id DESC LIMIT ?",
+            (*args, body.count))]
     if len(ids) < body.count:
         raise HTTPException(409, f"Only {len(ids)} bottles to take out")
     with db.tx() as c:
-        c.executemany("UPDATE bottles SET status=?, removed_at=? WHERE id=?",
-                      [(body.status, time.time(), i) for i in ids])
+        if body.undo:
+            c.executemany("DELETE FROM bottles WHERE id=?", [(i,) for i in ids])
+        else:
+            c.executemany("UPDATE bottles SET status=?, removed_at=? WHERE id=?",
+                          [(body.status, time.time(), i) for i in ids])
     hub.push_all({"type": "menu"})
     levels.check()
     return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (body.wine_id,)))

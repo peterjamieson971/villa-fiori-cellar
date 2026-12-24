@@ -894,4 +894,23 @@ check(fx["prices"] == 1 and c.get(f"api/wines/{w1}", headers=A).json()["price"] 
 check(c.post("api/receipts/read", headers=A, files=[("images", (f"r{i}.jpg", _jpg, "image/jpeg")) for i in range(5)]).status_code == 400, "five photos refused")
 
 print("\n%d failures" % len(fails))
+# --- stock history per location, and Undo last on the handheld
+sh7 = c.post("api/depots", headers=A, json={"name": "History test", "kind": "dry", "room": "Cellar", "shelves": 2}).json()["shelves"]
+hw = c.post("api/wines", headers=A, json={"producer": "Hist", "name": "Test", "vintage": "2020"}).json()
+c.post("api/bottles", headers=A, json={"wine_id": hw["id"], "shelf_id": sh7[0]["id"], "count": 3})
+c.post("api/bottles/move", headers=A, json={"wine_id": hw["id"], "from_shelf": sh7[0]["id"], "to_shelf": sh7[1]["id"], "count": 1})
+c.post("api/bottles/remove", headers=A, json={"wine_id": hw["id"], "shelf_id": sh7[0]["id"], "count": 1, "status": "consumed"})
+ev = c.get(f"api/shelves/{sh7[0]['id']}/history", headers=A).json()["events"]
+kinds = [(e["kind"], e["n"]) for e in ev]
+check(kinds == [("finished", 1), ("moved_out", 1), ("added", 3)], f"location history newest first, grouped: {kinds}")
+check(ev[1]["other"].endswith(sh7[1]["name"]), "moved out says where to")
+ev2 = c.get(f"api/shelves/{sh7[1]['id']}/history", headers=A).json()["events"]
+check([e["kind"] for e in ev2] == ["moved_in"], "the other location shows it moved in")
+c.post("api/bottles", headers=A, json={"wine_id": hw["id"], "shelf_id": sh7[0]["id"], "count": 1})
+u = c.post("api/bottles/remove", headers=A, json={"wine_id": hw["id"], "shelf_id": sh7[0]["id"], "count": 1, "status": "removed", "undo": True})
+check(u.status_code == 200 and u.json()["in_stock"] == 2, "undo last takes the bottle back off")
+ev3 = c.get(f"api/shelves/{sh7[0]['id']}/history", headers=A).json()["events"]
+check([(e["kind"], e["n"]) for e in ev3] == kinds, "an undone add leaves no trace in the history")
+check(c.get("api/shelves/99999/history", headers=A).status_code == 404, "unknown location history is 404")
+
 sys.exit(1 if fails else 0)
