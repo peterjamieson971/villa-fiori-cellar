@@ -1,3 +1,7 @@
+## 0.1.106
+
+- The Wine board no longer saves a `#key=…` to the browser. Saving it made any browser that opened the page count as that screen, so the role watcher began steering its Home Assistant tabs to the screen's role.
+
 ## 0.1.105
 
 - The Wine board (/cellar/board) can run inside a Home Assistant dashboard on a Nest Hub: a paired screen can pass its display key as `#key=…` in the address (the part after # never reaches the server or its logs), and the board no longer stops if the browser blocks storage inside the frame.

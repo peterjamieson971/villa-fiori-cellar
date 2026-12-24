@@ -5,7 +5,8 @@
   const HASH_KEY = new URLSearchParams(location.hash.slice(1)).get("key") || "";
   let STORED = "";
   try { STORED = localStorage.getItem("cellar_display_key") || ""; } catch (e) { /* storage blocked in some iframes */ }
-  if (HASH_KEY && HASH_KEY !== STORED) { try { localStorage.setItem("cellar_display_key", HASH_KEY); } catch (e) { /* fine: the fragment is enough */ } }
+  // Never save a #key to storage: this browser would then count as that screen everywhere on home.apj.me, and
+  // the role watcher on Home Assistant's pages would start steering its tabs to the screen's role.
   const KEY = HASH_KEY || STORED;
   let TOKEN = "";     // an admin looking at it on a Mac
   try { TOKEN = sessionStorage.getItem("cellar_admin_token") || ""; } catch (e) { /* storage blocked */ }
