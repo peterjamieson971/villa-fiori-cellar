@@ -4,8 +4,15 @@
 const backParam = new URLSearchParams(location.search).get("back");
 if (backParam) sessionStorage.setItem("cellar_back", backParam);
 
+// Tablet mode: the kitchen tablet opens the app as /cellar/?tablet=<its home page>. The app then drops its
+// own frame (top bar, big title, background) and draws the tablet's own header (Back tile, title card),
+// so it looks like one more tablet page. Only the query string switches it on; nothing is saved.
+const tabletParam = new URLSearchParams(location.search).get("tablet");
+if (tabletParam && (window.CELLAR_MODE || "admin") === "admin") document.documentElement.classList.add("tab");
+
 const C = {
   mode: window.CELLAR_MODE || "admin",          // "admin" or "display"
+  tablet: tabletParam && tabletParam.startsWith("/") ? tabletParam : "",  // tablet page Back returns to (same site only)
   back: sessionStorage.getItem("cellar_back") || "",  // where the Back button goes (e.g. the Kitchen dashboard)
   key: localStorage.getItem("cellar_display_key") || "",
   token: sessionStorage.getItem("cellar_admin_token") || "",
@@ -408,7 +415,9 @@ const root = () => document.getElementById("app");
 function page(title, ...content) {
   const r = root();
   r.innerHTML = "";
-  if (C.mode === "admin") {
+  if (C.mode === "admin" && C.tablet) {
+    r.append(tabletHeader(title));
+  } else if (C.mode === "admin") {
     const hs = location.hash || "";
     const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : "#/";
     const back = title ? h("a", { class: "btn adm-back", href: up, title: "Back", "aria-label": "Back" }) : null;
@@ -421,7 +430,8 @@ function page(title, ...content) {
       h("span", { class: "spacer" }),
       barSwitch()));
     if (title) content.unshift(h("div", { class: "adm-title" }, h("h1", {}, ADM_TITLES[title] || title)));
-  } else {
+  }
+  if (C.mode !== "admin") {
     const nav = [["Orders", () => window.Cellar.viewOrders()], ["Stock", () => viewStock()], ["Levels", () => window.Cellar.viewLevels()], ["Bar", () => window.Cellar.viewBar()]];
     r.append(h("header", { class: "top svc" },
       h("span", { class: "brand" }, "Bar service"),
@@ -433,6 +443,32 @@ function page(title, ...content) {
 }
 
 const ADM_TITLES = { Stock: "Stock in & out", Bar: "Bar & cocktails" };
+
+/* The tablet's header: Back tile, title card, bar switch. On the bar home Back returns to the tablet's own
+   page (HA navigates without reloading); everywhere else it goes up within the app. */
+const TAB_SUBS = { orders: "Queue, guests and tonight", bar: "PerfectDraft, slushy, cocktails", levels: "What's open, what's low",
+  reports: "Drink now, windows, research", stock: "Scan bottles and shelves", wines: "Everything you keep", wine: "Stock list",
+  depots: "Fridges, racks, labels", depot: "Depots & shelves", displays: "Screens and their roles", settings: "Guest level and alerts" };
+function tabletHome(e) {
+  if (e) e.preventDefault();
+  try {
+    const top = window.top;
+    top.history.pushState(null, "", C.tablet);
+    top.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  } catch (_) { window.top.location.href = C.tablet; }
+}
+function tabletHeader(title) {
+  const hs = location.hash || "";
+  const view = (hs.match(/^#\/([^/]*)/) || [])[1] || "";
+  const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : "#/";
+  const back = title ? h("a", { class: "tb-back", href: up }) : h("a", { class: "tb-back", href: C.tablet, onclick: tabletHome });
+  back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg><span>Back</span>';
+  const name = title ? (ADM_TITLES[title] || title) : "Bar & wine";
+  const sub = title ? (TAB_SUBS[view] || "The Stagger Inn") : "The Stagger Inn";
+  return h("header", { class: "tb-head" }, back,
+    h("div", { class: "tb-title" }, h("b", {}, name), h("small", {}, sub)),
+    h("div", { class: "tb-bar" }, barSwitch()));
+}
 
 const GUEST_LEVELS = [
   ["house", "House only", "Everyday bottles and drinks"],
@@ -516,7 +552,7 @@ function viewHome() {
   const sOrders = stat("#/orders", "orders to make"), sGuests = stat("#/orders", "guests here now"),
         sDrinks = stat("#/orders", "drinks this session"), sCheck = stat("#/levels", "open bottles to check");
   page("",
-    h("div", { class: "adm-title" }, h("div", { class: "eb" }, hello), h("h1", {}, "The Stagger Inn")),
+    C.tablet ? null : h("div", { class: "adm-title" }, h("div", { class: "eb" }, hello), h("h1", {}, "The Stagger Inn")),
     h("div", { class: "adm-hero" }, status, h("div", { class: "adm-stats" }, sOrders.a, sGuests.a, sDrinks.a, sCheck.a)),
     h("div", { class: "adm-sec" }, "Behind the bar"),
     h("div", { class: "tiles" },
@@ -2163,7 +2199,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.110";
+const APP_VERSION = "0.1.111";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

@@ -321,3 +321,30 @@ html.adm label.row:has(> input[type="checkbox"]) { flex-wrap: nowrap; text-trans
    fixed to the whole screen) was leaking onto it. Keep it a normal card. */
 html.adm .adm-status.closed { position: relative; inset: auto; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end;
   text-align: left; font-family: var(--sans); font-size: 17px; color: var(--text); }
+
+/* ================================================================ tablet mode
+   The kitchen tablet shows the app inside its own page (/cellar/?tablet=…). No frame of our own: the
+   tablet's navy shows through, the header is the tablet's (Back tile, title card) and the spacing
+   matches its cards, so it reads as one more tablet page. */
+/* No colour-scheme here: an iframe whose colour scheme differs from the page around it is painted opaque
+   (black), which is what stopped the tablet's navy showing through. Inputs and lists are styled explicitly. */
+html.adm.tab { color-scheme: normal; }
+html.adm.tab, html.adm.tab body { background: transparent !important; }
+html.adm.tab:not(.till-on) body::before, html.adm.tab:not(.till-on) body::after { content: none !important; }
+html.adm.tab #app-version { display: none; }
+html.adm.tab main { padding: 12px 0 30px; max-width: none; margin: 0; }
+html.adm.tab .tb-head { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 12px; align-items: stretch; margin: 0; }
+html.adm.tab .tb-head > * { background: var(--card); border: 1px solid var(--card-line); border-radius: 20px; box-shadow: var(--card-shadow); min-height: 72px; }
+html.adm.tab a.tb-back { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #fff; text-decoration: none; font-size: 16px; font-weight: 400; }
+html.adm.tab a.tb-back svg { width: 30px; height: 30px; color: #cfe3ff; }
+html.adm.tab a.tb-back:active { background: rgba(255, 255, 255, 0.08); }
+html.adm.tab .tb-title { display: flex; flex-direction: column; justify-content: center; padding: 0 34px; min-width: 0; }
+html.adm.tab .tb-title b { font-size: 20px; font-weight: 700; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.adm.tab .tb-title small { font-size: 14px; color: var(--muted); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.adm.tab .tb-bar { display: flex; align-items: center; padding: 0 12px 0 6px; }
+html.adm.tab .tb-bar .adm-bar { background: none; border: none; height: auto; font-size: 16px; font-weight: 400; }
+/* Page bodies: the tablet's 12px card spacing */
+html.adm.tab .adm-hero { gap: 12px; margin-bottom: 18px; }
+html.adm.tab .adm-sec { margin: 4px 4px 10px; }
+html.adm.tab .tiles { gap: 12px; }
+html.adm.tab .card { margin-bottom: 12px; }
