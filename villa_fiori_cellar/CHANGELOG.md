@@ -1,3 +1,10 @@
+## 0.1.109
+
+- Behind the bar (the kitchen admin app) now uses the house design: the navy background, cards, type and plain coloured icons of the kitchen tablet and Kitchen Hub. Home tiles show the icon on its own (no coloured square), the numbers are an "at a glance" panel, and the bar status keeps the photo, dimmed under the navy. Every screen and every control is unchanged.
+- Selected tabs and main buttons (Queue, Add stock, Served, Open the bar…) are highlighted again: their style was being overridden by the plain button style.
+- Tick boxes (e.g. "Special: one of ours") sit beside their words instead of showing as a large grey square on a line of their own.
+- The till ("Take an order") and every guest screen keep the Stagger Inn look.
+
 ## 0.1.108
 
 - Kitchen Hub Wine page: the frame is see-through again (it was painted black), "Just added" becomes "Added this month" with a true count, and the last tab reads "Bottles in the cellar".

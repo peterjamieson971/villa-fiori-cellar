@@ -568,7 +568,7 @@ function viewHome() {
     }).catch(() => {});
 }
 function tile(href, icon, colour, title, sub) {
-  const ico = h("span", { class: "ico", style: `background:linear-gradient(160deg, ${colour}, ${colour}cc)` });
+  const ico = h("span", { class: "ico", style: `background:linear-gradient(160deg, ${colour}, ${colour}cc);color:${colour}` });
   ico.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TILE_ICONS[icon]}</svg>`;
   return h("a", { class: "tile", href }, ico, h("span", {}, h("div", { class: "big" }, title), h("div", { class: "muted small" }, sub)));
 }
@@ -2161,7 +2161,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.108";
+const APP_VERSION = "0.1.109";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
