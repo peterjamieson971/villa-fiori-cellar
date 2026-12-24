@@ -419,7 +419,7 @@ function page(title, ...content) {
     r.append(tabletHeader(title));
   } else if (C.mode === "admin") {
     const hs = location.hash || "";
-    const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : "#/";
+    const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : hs.startsWith("#/receipt") ? "#/stock" : "#/";
     const back = title ? h("a", { class: "btn adm-back", href: up, title: "Back", "aria-label": "Back" }) : null;
     if (back) back.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
     const mark = h("span", { class: "mark" });
@@ -442,11 +442,11 @@ function page(title, ...content) {
   window.scrollTo(0, 0);
 }
 
-const ADM_TITLES = { Stock: "Stock in & out", Bar: "Bar & cocktails" };
+const ADM_TITLES = { Stock: "Stock in & out", Bar: "Bar & cocktails", Receipt: "Import a receipt" };
 
 /* The tablet's header: Back tile, title card, bar switch. On the bar home Back returns to the tablet's own
    page (HA navigates without reloading); everywhere else it goes up within the app. */
-const TAB_SUBS = { till: "Ordering for guests: everything, Private included", orders: "Queue, guests and tonight", bar: "PerfectDraft, slushy, cocktails", levels: "What's open, what's low",
+const TAB_SUBS = { till: "Ordering for guests: everything, Private included", receipt: "Photos of a shop receipt set what we paid", orders: "Queue, guests and tonight", bar: "PerfectDraft, slushy, cocktails", levels: "What's open, what's low",
   reports: "Drink now, windows, research", stock: "Scan bottles and shelves", wines: "Everything you keep", wine: "Stock list",
   depots: "Fridges, racks, labels", depot: "Depots & shelves", displays: "Screens and their roles", settings: "Guest level and alerts" };
 function tabletHome(e) {
@@ -460,7 +460,7 @@ function tabletHome(e) {
 function tabletHeader(title) {
   const hs = location.hash || "";
   const view = (hs.match(/^#\/([^/]*)/) || [])[1] || "";
-  const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : "#/";
+  const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : hs.startsWith("#/receipt") ? "#/stock" : "#/";
   const back = title ? h("a", { class: "tb-back", href: up }) : h("a", { class: "tb-back", href: C.tablet, onclick: tabletHome });
   back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg><span>Back</span>';
   const name = title ? (ADM_TITLES[title] || title) : "Bar & wine";
@@ -609,6 +609,132 @@ function tile(href, icon, colour, title, sub) {
   const ico = h("span", { class: "ico", style: `background:linear-gradient(160deg, ${colour}, ${colour}cc);color:${colour}` });
   ico.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TILE_ICONS[icon]}</svg>`;
   return h("a", { class: "tile", href }, ico, h("span", {}, h("div", { class: "big" }, title), h("div", { class: "muted small" }, sub)));
+}
+
+/* ------------------------------------------------------------------ receipt import
+   Photos of a shop receipt (up to four for a long one). Claude lists the lines, works out the price per
+   bottle after any multi-buy, and matches each drink to the stock list. Nothing changes until Save: then
+   the price paid per bottle is updated (in the change log, so it can be undone) and, if ticked, the guest
+   level follows the price (under £15 House, £15–40 Good, over £40 Special; Private is never changed). */
+
+const TIER_NAMES = { house: "House", good: "Good", special: "Special", private: "Private" };
+async function viewReceipt() {
+  const photos = [];
+  const thumbs = h("div", { class: "rc-thumbs" });
+  const file = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none" });
+  const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
+  const readBtn = h("button", { class: "primary", disabled: true }, "Read the receipt");
+  const drawThumbs = () => {
+    thumbs.innerHTML = "";
+    photos.forEach((p, i) => thumbs.append(h("div", { class: "rc-thumb" }, h("img", { src: URL.createObjectURL(p), alt: "" }),
+      h("button", { class: "small", title: "Remove", onclick: () => { photos.splice(i, 1); drawThumbs(); } }, "×"))));
+    readBtn.disabled = !photos.length;
+    readBtn.textContent = photos.length > 1 ? `Read the receipt (${photos.length} photos)` : "Read the receipt";
+  };
+  const add = async list => {
+    for (const f of list) { if (photos.length < 4) photos.push(await shrink(f, 2200)); }
+    if (list.length && photos.length >= 4) toast("Up to four photos for one receipt");
+    drawThumbs();
+  };
+  file.addEventListener("change", () => { add([...file.files]); file.value = ""; });
+  cam.addEventListener("change", () => { add([...cam.files]); cam.value = ""; });
+  const result = h("div", { id: "rc-result" });
+  readBtn.onclick = async () => {
+    readBtn.disabled = true;
+    result.innerHTML = "";
+    result.append(h("div", { class: "card" }, h("div", { class: "spinner" }), h("div", { class: "muted", style: "text-align:center" }, "Reading the receipt…")));
+    try {
+      const fd = new FormData();
+      photos.forEach((p, i) => fd.append("images", p, `receipt-${i + 1}.jpg`));
+      const [r, list] = await Promise.all([api("api/receipts/read", { method: "POST", body: fd }), api("api/wines?stock=any")]);
+      result.innerHTML = "";
+      result.append(receiptReview(r, list.wines || list));
+      result.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) { result.innerHTML = ""; toast(e.message, true); }
+    readBtn.disabled = !photos.length;
+  };
+  let past = null;
+  try { past = (await api("api/receipts")).receipts; } catch (_) { past = []; }
+  page("Receipt",
+    h("div", { class: "card" },
+      h("h3", {}, "Photograph the receipt"),
+      h("div", { class: "muted small", style: "margin:4px 0 14px" }, "Flat and well lit, the whole width in the picture. A long receipt can be up to four photos, top to bottom. Nothing changes until you check the matches and press Save."),
+      thumbs,
+      h("div", { class: "row", style: "margin-top:12px" },
+        h("button", { onclick: () => cam.click() }, "Take a photo"),
+        h("button", { onclick: () => file.click() }, "Choose photos"),
+        h("span", { class: "grow" }), readBtn),
+      file, cam),
+    result,
+    past && past.length ? h("div", { class: "card" }, h("h3", {}, "Receipts imported"),
+      h("div", { class: "list", style: "margin-top:8px" }, past.map(p => h("div", { class: "item" },
+        h("div", { class: "grow" }, h("div", { class: "title" }, p.retailer || "Receipt"),
+          h("div", { class: "muted small" }, [p.bought_on ? new Date(p.bought_on + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "",
+            `${p.matched} of ${p.lines} lines matched`].filter(Boolean).join(" · "))),
+        p.total != null ? h("span", { class: "count" }, "£" + Number(p.total).toFixed(2)) : null)))) : null);
+}
+
+function receiptReview(r, wines) {
+  const sorted = [...wines].filter(w => !w.untracked).sort((a, b) => wineTitle(a).localeCompare(wineTitle(b)));
+  const money = v => v == null || v === "" ? "–" : "£" + Number(v).toFixed(2);
+  const drinks = r.lines.filter(l => l.drink), other = r.lines.filter(l => !l.drink);
+  const rows = [];
+  const rowFor = l => {
+    const sel = h("select", {}, h("option", { value: "" }, "Not one of ours / skip"),
+      sorted.map(w => h("option", { value: w.id, selected: w.id === l.wine_id }, wineTitle(w))));
+    const price = h("input", { type: "number", step: "0.01", min: "0", value: l.unit_price == null ? "" : Number(l.unit_price).toFixed(2), inputmode: "decimal", class: "rc-price" });
+    const tierBox = h("input", { type: "checkbox" });
+    const tierLbl = h("span", {});
+    const now = h("div", { class: "muted small" });
+    const refresh = () => {
+      const w = wines.find(x => String(x.id) === sel.value);
+      const p = parseFloat(price.value);
+      const t = isNaN(p) ? null : p < 15 ? "house" : p <= 40 ? "good" : "special";
+      now.textContent = w ? `Now ${money(w.price)} · ${TIER_NAMES[w.tier] || w.tier}` : "";
+      const can = w && t && w.tier !== "private" && w.tier !== t;
+      tierBox.disabled = !can; if (!can) tierBox.checked = false;
+      tierLbl.textContent = !w ? "" : w.tier === "private" ? "Private stays Private" : !t ? "" : w.tier === t ? `Already ${TIER_NAMES[t]}` : `Make it ${TIER_NAMES[t]}`;
+    };
+    sel.onchange = refresh; price.oninput = refresh;
+    const el = h("div", { class: "rc-row" + (l.wine_id ? "" : " unmatched") },
+      h("div", { class: "rc-what" }, h("div", { class: "title" }, l.product || l.text),
+        h("div", { class: "muted small" }, [l.text, l.qty > 1 ? `× ${l.qty}` : "", l.note].filter(Boolean).join(" · "))),
+      h("div", { class: "rc-match" }, sel, now),
+      h("label", { class: "rc-p" }, h("span", {}, "£ each"), price),
+      h("label", { class: "row rc-tier" }, tierBox, tierLbl));
+    refresh();
+    rows.push({ l, sel, price, tierBox });
+    return el;
+  };
+  const save = h("button", { class: "primary" }, "Save prices");
+  save.onclick = async () => {
+    save.disabled = true;
+    const lines = r.lines.map(l => {
+      const x = rows.find(y => y.l === l);
+      if (!x) return { text: l.text, qty: l.qty, unit_price: l.unit_price, wine_id: null };
+      const p = parseFloat(x.price.value);
+      return { text: l.text, qty: l.qty, unit_price: isNaN(p) ? null : p, wine_id: x.sel.value ? Number(x.sel.value) : null, set_tier: x.tierBox.checked };
+    });
+    try {
+      const out = await api("api/receipts/apply", { method: "POST", body: { retailer: r.retailer, date: r.date, total: r.total, images: r.images, lines } });
+      toast(`Saved: ${out.prices} price${out.prices === 1 ? "" : "s"}` + (out.tiers ? `, ${out.tiers} guest level${out.tiers === 1 ? "" : "s"}` : ""));
+      viewReceipt();
+    } catch (e) { toast(e.message, true); save.disabled = false; }
+  };
+  const matched = drinks.filter(l => l.wine_id).length;
+  return h("div", {},
+    h("div", { class: "card" },
+      h("div", { class: "row between" },
+        h("div", {}, h("h3", { style: "margin:0" }, r.retailer || "Receipt"),
+          h("div", { class: "muted small" }, [r.date ? new Date(r.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "No date found",
+            r.total != null ? "Total " + money(r.total) : "", `${drinks.length} drink${drinks.length === 1 ? "" : "s"}, ${matched} matched`].filter(Boolean).join(" · "))),
+        save),
+      r.error ? h("div", { class: "muted", style: "margin-top:10px" }, r.error) : null),
+    drinks.length ? h("div", { class: "card" }, h("h3", {}, "Drinks"),
+      h("div", { class: "muted small", style: "margin:2px 0 10px" }, "Check each match and price. Choose \"Not one of ours\" for anything that isn't in the stock list."),
+      h("div", { class: "rc-list" }, drinks.map(rowFor))) : null,
+    other.length ? h("details", { class: "card rc-other" }, h("summary", {}, `${other.length} other line${other.length === 1 ? "" : "s"} (food and the rest), left out`),
+      h("div", { class: "rc-list" }, other.map(rowFor))) : null);
 }
 
 /* ------------------------------------------------------------------ stock in & out */
@@ -1119,6 +1245,7 @@ function shelfScanButton(select, onPick) {
 function viewStock() {
   const modeBtns = [["add", "Add stock"], ["out", "Take out"], ["move", "Move"]].map(([m, l]) =>
     h("button", { class: stock.mode === m ? "primary small" : "small", onclick: () => { stock.mode = m; viewStock(); } }, l));
+  modeBtns.push(h("button", { class: "small", onclick: () => { location.hash = "#/receipt"; } }, "Import a receipt"));
   const manual = h("input", { placeholder: "Or type a barcode", inputmode: "numeric", pattern: "[0-9]*", autocomplete: "off" });
   manual.addEventListener("keydown", e => { if (e.key === "Enter" && manual.value.trim()) { handleScan(manual.value.trim()); manual.value = ""; } });
   const photoBtn = h("button", { onclick: () => newItemFlow("") }, "＋ Add something without a barcode");
@@ -1234,6 +1361,9 @@ function wineCard(w, extra) {
             h("div", { class: "grow" }, `${l.depot} · ${l.shelf}`), h("span", { class: "count" }, l.n))))
       : null,
     w.unplaced ? h("div", { class: "muted small", style: "margin-top:8px" }, `${w.unplaced} not on a shelf yet`) : null,
+    w.last_bought ? h("div", { class: "muted small", style: "margin-top:8px" }, "Last bought" + (w.last_bought.retailer ? " at " + w.last_bought.retailer : "") +
+      (w.last_bought.bought_on ? ", " + new Date(w.last_bought.bought_on + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "") +
+      (w.last_bought.unit_price != null ? ` · £${Number(w.last_bought.unit_price).toFixed(2)} each` : "")) : null,
     w.opened ? levelControl(w) : null,
     extra || null);
 }
@@ -2182,6 +2312,7 @@ async function route() {
     if (C.mode === "display") { viewStock(); return; }
     if (!view) return viewHome();
     if (view === "stock") return viewStock();
+    if (view === "receipt") return await viewReceipt();
     if (view === "wines") return await viewWines();
     if (view === "wine") return await viewWine(arg);
     if (view === "depots") return await viewDepots();
@@ -2199,7 +2330,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.113";
+const APP_VERSION = "0.1.114";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

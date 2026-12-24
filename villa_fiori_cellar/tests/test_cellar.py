@@ -861,5 +861,29 @@ _ws2 = [{"id": 11, "producer": "Veuve Clicquot", "name": "Brut", "vintage": ""},
         {"id": 15, "producer": "Tempus Two", "name": "Copper Series", "vintage": "2021"}]
 _m2 = {x["wine_id"]: x for x in _tom.match("Veuve Clicquot Rosé NV\nPASS\nTempus Two Copper Series 2021\nCLASS", _ws2)}
 check(set(_m2) == {12, 15}, f"general names must match too (Brut, Rich Rosé, Shiraz stay out): {sorted(_m2)}")
+# ---------------------------------------------------------------- receipt import
+import io as _io
+from PIL import Image as _Image
+_b = _io.BytesIO(); _Image.new("RGB", (300, 900), "white").save(_b, "JPEG"); _jpg = _b.getvalue()
+r = c.post("api/receipts/read", headers=A, files=[("images", ("r1.jpg", _jpg, "image/jpeg"))])
+check(r.status_code == 200, f"receipt read: {r.status_code} {r.text[:200]}")
+rr = r.json()
+drink_lines = [l for l in rr["lines"] if l["drink"]]
+check(rr["retailer"] == "Majestic" and rr["date"] == "2026-12-20" and len(drink_lines) == 2 and all(l["wine_id"] for l in drink_lines),
+      f"receipt lines read and matched: {rr['retailer']} {rr['date']} {[(l['product'], l['wine_id']) for l in rr['lines']]}")
+check(any(not l["drink"] for l in rr["lines"]), "food line marked as not a drink")
+check(drink_lines[0]["suggested_tier"] == "good" and drink_lines[1]["suggested_tier"] == "house", f"tier suggested from price: {[l['suggested_tier'] for l in drink_lines]}")
+w1 = drink_lines[0]["wine_id"]
+before = c.get(f"api/wines/{w1}", headers=A).json()
+lines = [{"text": l["text"], "qty": l["qty"], "unit_price": l["unit_price"], "wine_id": l["wine_id"], "set_tier": i == 0} for i, l in enumerate(drink_lines)]
+ap = c.post("api/receipts/apply", headers=A, json={"retailer": rr["retailer"], "date": rr["date"], "total": rr["total"], "images": rr["images"], "lines": lines}).json()
+after = c.get(f"api/wines/{w1}", headers=A).json()
+check(after["price"] == 18.99 and ap["prices"] >= 1, f"price paid set from the receipt: {before.get('price')} -> {after['price']}")
+check(after["last_bought"] and after["last_bought"]["retailer"] == "Majestic" and after["last_bought"]["unit_price"] == 18.99, f"last bought shown: {after.get('last_bought')}")
+expect_tier = "good" if before.get("tier") != "private" else "private"
+check(after["tier"] == expect_tier, f"tier follows price when asked (private never changes): {before.get('tier')} -> {after['tier']}")
+check(len(c.get("api/receipts", headers=A).json()["receipts"]) >= 1, "receipt kept")
+check(c.post("api/receipts/read", headers=A, files=[("images", (f"r{i}.jpg", _jpg, "image/jpeg")) for i in range(5)]).status_code == 400, "five photos refused")
+
 print("\n%d failures" % len(fails))
 sys.exit(1 if fails else 0)

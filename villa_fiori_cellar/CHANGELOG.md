@@ -1,3 +1,9 @@
+## 0.1.114
+
+- Receipt import, from Stock in & out ("Import a receipt"): photograph a shop receipt (up to four photos for a long one). Claude lists every line, works out the price per bottle after any multi-buy discount, and matches each drink to the stock list. Check the matches and prices, choose "Not one of ours" for anything that isn't, then Save: each matched item's price paid per bottle is updated (in the change log, so it can be undone). Tick "Make it Good/House/Special" to let the guest level follow the price (under £15 House, £15–40 Good, over £40 Special); Private is never changed.
+- Each item's page shows where and when it was last bought and what it cost; past receipts are listed on the receipt screen.
+- Uses the Anthropic API key when one is set (all photos in one go), otherwise Home Assistant's AI task.
+
 ## 0.1.113
 
 - Tablet mode "Take an order": the till on the kitchen tablet now sits under the tablet's header (Back to the bar home, "Take an order", the bar switch) in the house design: categories on the left, drinks in the middle (scrolling on their own), the order on the right, navy cards and blue for the button to press. Drink details and serve choices open as navy sheets. Same menu, same orders and everything else unchanged.

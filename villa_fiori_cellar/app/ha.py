@@ -41,6 +41,17 @@ async def call_service(domain: str, service: str, data: dict[str, Any],
             if task == "Wine details":
                 w = _mock_wine()
                 return {"service_response": {"data": {k: w.get(k, "") for k in ENRICH_STRUCTURE} | {"description": "Spiced, savoury and long"}}}
+            if task == "Read receipt":
+                import json as _json
+                ours = _json.loads(data["instructions"].split("OUR STOCK LIST: ", 1)[1])
+                wines = [w for w in ours if w["kind"] == "wine"][:2]
+                lines = [{"text": (w["what"][:18].upper() + " 75CL"), "product": w["what"], "qty": 2 if i == 0 else 1,
+                          "unit_price": 18.99 if i == 0 else 9.5, "line_total": 37.98 if i == 0 else 9.5,
+                          "note": "", "drink": True, "wine_id": w["id"], "match": "high"} for i, w in enumerate(wines)]
+                lines.append({"text": "SOURDOUGH LOAF", "product": "Sourdough loaf", "qty": 1, "unit_price": 3.2,
+                              "line_total": 3.2, "note": "", "drink": False, "wine_id": None, "match": ""})
+                return {"service_response": {"data": {"retailer": "Majestic", "date": "2026-12-20", "total": "50.68",
+                                                      "lines": _json.dumps(lines)}}}
             if task == "Write cocktails":
                 import json as _json
                 return {"service_response": {"data": {"recipes": _json.dumps([

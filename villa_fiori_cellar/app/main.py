@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import barcode, db, ha, phone, printing
+from . import barcode, db, ha, phone, printing, receipts
 from . import wine_types as wt
 from .version import VERSION
 
@@ -1252,7 +1252,9 @@ def wine_get(request: Request, wine_id: int):
     w = db.row("SELECT * FROM wines WHERE id=?", (wine_id,))
     if not w:
         raise HTTPException(404, "No such wine")
-    return _wine_summary(w)
+    out = _wine_summary(w)
+    out["last_bought"] = receipts.last_bought(wine_id)
+    return out
 
 
 def _check_wine(body: WineIn) -> dict:
@@ -2272,5 +2274,7 @@ levels.register(app, require_display_or_admin=require_display_or_admin, require_
 phone.register(app, static_dir=STATIC, opts=OPTS, hub=hub)
 from . import reports as _reports  # noqa: E402
 _reports.register(app, require_display_or_admin=require_display_or_admin, opts=OPTS)
+receipts.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role,
+                  label_dir=LABEL_DIR, opts=OPTS, tier_for_price=tier_for_price, tiers=TIERS)
 from . import sessions  # noqa: E402
 sessions.register(app, require_display_or_admin=require_display_or_admin, effective_role=effective_role, hub=hub)
