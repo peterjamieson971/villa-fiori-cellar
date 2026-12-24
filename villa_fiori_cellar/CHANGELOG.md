@@ -1,3 +1,7 @@
+## 0.1.105
+
+- The Wine board (/cellar/board) can run inside a Home Assistant dashboard on a Nest Hub: a paired screen can pass its display key as `#key=…` in the address (the part after # never reaches the server or its logs), and the board no longer stops if the browser blocks storage inside the frame.
+
 
 ## 0.1.104
 

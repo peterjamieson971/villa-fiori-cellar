@@ -1,7 +1,14 @@
 /* The kitchen tablet's Wine board: what to open tonight, what's urgent, find a bottle, pair with dinner. Read-only. */
 (function () {
-  const KEY = localStorage.getItem("cellar_display_key") || "";
-  const TOKEN = sessionStorage.getItem("cellar_admin_token") || "";     // an admin looking at it on a Mac
+  // A screen that can't run the launcher (e.g. a Nest Hub showing an HA dashboard, where this page sits in an
+  // iframe with its own storage) passes its display key as #key=… ; the fragment never reaches the server or logs.
+  const HASH_KEY = new URLSearchParams(location.hash.slice(1)).get("key") || "";
+  let STORED = "";
+  try { STORED = localStorage.getItem("cellar_display_key") || ""; } catch (e) { /* storage blocked in some iframes */ }
+  if (HASH_KEY && HASH_KEY !== STORED) { try { localStorage.setItem("cellar_display_key", HASH_KEY); } catch (e) { /* fine: the fragment is enough */ } }
+  const KEY = HASH_KEY || STORED;
+  let TOKEN = "";     // an admin looking at it on a Mac
+  try { TOKEN = sessionStorage.getItem("cellar_admin_token") || ""; } catch (e) { /* storage blocked */ }
   const app = document.getElementById("app");
   const WIN = { past: ["Past its best", "#ff453a"], soon: ["Drink soon", "#ff9f0a"], peak: ["At its peak", "#30d158"], ready: ["Ready", "#30d158"], young: ["Too young", "#0a84ff"] };
   const BADGE = { special: "Special", acclaimed: "Acclaimed", award: "Award winner", notable: "Notable producer" };
