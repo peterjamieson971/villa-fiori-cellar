@@ -316,3 +316,8 @@ html.adm [style*="background:#3a302d"] { background: rgba(255, 255, 255, 0.1) !i
 /* Tick boxes: a real tick box beside its words (they rendered as a large grey square on their own line) */
 html.adm input[type="checkbox"]:not(.rep-switch):not(.switch input) { width: 24px; height: 24px; min-height: 0; padding: 0; flex: none; margin: 0; accent-color: var(--accent); border-radius: 6px; }
 html.adm label.row:has(> input[type="checkbox"]) { flex-wrap: nowrap; text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 400; color: var(--text); margin: 12px 0 4px; }
+
+/* The bar status card when the bar is closed: the guest "closed" screen's .closed rule (centred serif,
+   fixed to the whole screen) was leaking onto it. Keep it a normal card. */
+html.adm .adm-status.closed { position: relative; inset: auto; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end;
+  text-align: left; font-family: var(--sans); font-size: 17px; color: var(--text); }

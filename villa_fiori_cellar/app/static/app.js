@@ -542,7 +542,8 @@ function viewHome() {
       const tapNow = (tp.taps || []).filter(t => t.item);
       const line = tapNow.map(t => t.kind === "slushy" ? `${t.item.name} in the slushy machine` : `${[t.item.producer, t.item.name].filter(Boolean).join(" ")} on draught`).join(" · ");
       status.innerHTML = "";
-      status.append(h("img", { src: "static/bar.jpg", alt: "" }),
+      // Element.append() writes null as the text "null", so the missing guests chip (bar closed) is filtered out.
+      const statusParts = [h("img", { src: "static/bar.jpg", alt: "" }),
         h("div", { class: "k" }, open ? "The bar is open" : "The bar is closed"),
         h("h2", {}, open ? (ss.current ? `Open since ${new Date(ss.current.session.opened_at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : "Open") : "Lights off"),
         h("div", { class: "s" }, open ? (line || "Nothing on draught or in the slushy machine.") : "Guests can't order, and the Stagger Inn Wi-Fi has no internet."),
@@ -560,7 +561,8 @@ function viewHome() {
         h("button", { class: "go " + (open ? "" : "primary"), onclick: async () => {
           try { if (await setBar(!open)) viewHome(); }
           catch (e) { toast(e.message, true); }
-        } }, open ? "Close the bar" : "Open the bar"));
+        } }, open ? "Close the bar" : "Open the bar")];
+      status.append(...statusParts.filter(Boolean));
       sOrders.set(o.orders.length, o.orders.length > 0);
       sGuests.set(g ? g.online : 0);
       sDrinks.set(ss.current ? ss.current.totals.drinks : 0);
@@ -2161,7 +2163,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.109";
+const APP_VERSION = "0.1.110";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

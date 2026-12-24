@@ -1,3 +1,7 @@
+## 0.1.110
+
+- Behind the bar home, bar closed: the status card no longer shows "null" under the message, and it keeps the new card style (the guest "bar closed" screen's centred serif style was leaking onto it).
+
 ## 0.1.109
 
 - Behind the bar (the kitchen admin app) now uses the house design: the navy background, cards, type and plain coloured icons of the kitchen tablet and Kitchen Hub. Home tiles show the icon on its own (no coloured square), the numbers are an "at a glance" panel, and the bar status keeps the photo, dimmed under the navy. Every screen and every control is unchanged.
