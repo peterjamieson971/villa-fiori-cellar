@@ -1,3 +1,7 @@
+## 0.1.112
+
+- Tablet mode: the bar home fits the kitchen tablet's screen without scrolling (a tighter status card with its two buttons side by side, slightly shorter tiles).
+
 ## 0.1.111
 
 - Tablet mode for behind the bar: opened as `/cellar/?tablet=<tablet page>`, the app drops its own top bar, big title and background, and draws the kitchen tablet's header instead (Back tile, title and subtitle card, bar switch tile), with the tablet's spacing and a see-through background. Back on the bar home returns to the tablet page; on other screens it goes back to the bar home. Opened any other way, the app is unchanged.

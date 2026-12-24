@@ -348,3 +348,14 @@ html.adm.tab .adm-hero { gap: 12px; margin-bottom: 18px; }
 html.adm.tab .adm-sec { margin: 4px 4px 10px; }
 html.adm.tab .tiles { gap: 12px; }
 html.adm.tab .card { margin-bottom: 12px; }
+/* The bar home fits the tablet's screen without scrolling, like its other pages */
+html.adm.tab .adm-status { min-height: 200px; padding: 18px 22px; }
+html.adm.tab .adm-stat { min-height: 94px; }
+html.adm.tab .tile { min-height: 120px; padding: 12px; gap: 8px; }
+html.adm.tab .adm-status { display: block; min-height: 0; padding: 22px 24px 20px; }
+html.adm.tab .adm-status .level-chip, html.adm.tab .adm-status .go { display: inline-flex; vertical-align: middle; margin: 14px 10px 0 0; }
+html.adm.tab .adm-stats { grid-auto-rows: 1fr; }
+html.adm.tab .adm-stat { min-height: 0; }
+html.adm.tab .adm-sec { margin: 2px 4px 8px; }
+html.adm.tab .adm-hero { margin-bottom: 14px; }
+html.adm.tab .tile { min-height: 112px; }
