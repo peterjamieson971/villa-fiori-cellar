@@ -57,3 +57,7 @@ CELLAR_DATA_DIR=/tmp/cdata CELLAR_MEDIA_DIR=/tmp/cmedia CELLAR_HA_MOCK=1 \
 ```
 
 `CELLAR_HA_MOCK=1` logs Home Assistant calls instead of sending them and returns a sample wine for label reads. Put an `options.json` with `admin_pin` in the data folder to test the PIN.
+
+## Villa Fiori Heating
+
+Room-by-room heating on top of the Hive: choose the thermometer that runs the heating, set a weekly schedule, and let it drive the boiler (or just watch first). See `villa_fiori_heating/CHANGELOG.md`.

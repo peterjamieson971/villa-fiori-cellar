@@ -1,0 +1,30 @@
+name: Villa Fiori Heating
+version: "0.1.0"
+slug: villa_fiori_heating
+description: Room-by-room heating for Villa Fiori. Choose which thermometer runs the heating, set a weekly schedule, and let it drive the Hive.
+url: https://github.com/peterjamieson971/villa-fiori-cellar
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:radiator
+panel_title: Heating
+panel_admin: true
+homeassistant_api: true
+ports:
+  8099/tcp: 8767
+ports_description:
+  8099/tcp: Heating app for the kitchen tablet (through the home.apj.me/heating proxy)
+map:
+  - type: share
+    read_only: false
+options:
+  proxy_path: "/heating"
+  proxy_upstream: "http://192.168.1.95:8767"
+schema:
+  proxy_path: str?
+  proxy_upstream: url?

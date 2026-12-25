@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0
+
+- First version of the heating app.
+- Choose which thermometer runs the heating (the Hive in the hall, the Snug's Velux sensor, or any new one), with a backup if it stops reporting.
+- Weekly schedule: each day is a list of times and temperatures; copy a day to the weekdays, weekend or every day.
+- Boost: warmer for an hour or two, or until the next change; Away mode uses its own temperature.
+- Three modes: Off (Hive on its own schedule), Watch (works out what it would do and logs it, changes nothing) and In control.
+- In control the Hive is held in manual heat at a safety-net temperature (15° by default); when the chosen room needs heat it's asked for a 30-minute boost at 25°, renewed every 10 minutes. If the app stops, the boost runs out and the house sits at the safety net. Leaving control puts the Hive back on its own schedule.
+- Minimum run and rest times so the boiler doesn't short-cycle; a 24-hour chart and an activity log.
+- Serves itself at https://home.apj.me/heating/ (writes its own NGINX proxy snippet) and opens on the kitchen tablet with a Back button.

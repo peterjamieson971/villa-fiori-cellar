@@ -1,0 +1,165 @@
+"""Tests for the heating app, against a pretend Home Assistant. Run: python3 tests/test_heating.py"""
+import asyncio
+import os
+import sys
+import tempfile
+import time
+from datetime import datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+tmp = tempfile.mkdtemp()
+os.environ.update(HEATING_HA_MOCK="1", HEATING_DB=os.path.join(tmp, "h.db"), HEATING_NO_LOOP="1",
+                  HEATING_OPTIONS=os.path.join(tmp, "options.json"), HEATING_NGINX_SNIPPET=os.path.join(tmp, "share", "x.conf"))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import control, db, ha  # noqa: E402
+from app.main import app, controller  # noqa: E402
+
+fails = []
+
+
+def check(cond, msg):
+    print(("PASS " if cond else "FAIL ") + msg)
+    if not cond:
+        fails.append(msg)
+
+
+clock = [time.time()]
+controller.now = lambda: clock[0]
+
+
+def calls(service=None):
+    return [c for c in ha.mock_calls if service is None or c["service"] == service]
+
+
+def hive(**kw):
+    a = {"current_temperature": 21.0, "temperature": 19.0, "preset_mode": "none", "hvac_action": "idle",
+         "hvac_modes": ["auto", "heat", "off"], "friendly_name": "Thermostat 1"}
+    a.update(kw.pop("attrs", {}))
+    ha.mock_set("climate.thermostat_1", kw.get("state", "auto"), **a)
+
+
+hive()
+ha.mock_set("sensor.snug_snug_room_temperature", 18.0, device_class="temperature", friendly_name="Snug room temperature")
+ha.mock_set("sensor.pod_pod_temperature", 9.7, device_class="temperature", friendly_name="Pod temperature")
+ha.mock_set("sensor.dullatur_road_cpu_temperature_2", 55, device_class="temperature")
+ha.mock_set("input_select.house_mode", "Home")
+
+today = datetime.fromtimestamp(clock[0]).weekday()
+
+with TestClient(app) as c:
+    # --- schedule: every day 20° from midnight
+    for d in range(7):
+        r = c.put(f"/api/schedule/{d}", json={"points": [{"at": "00:00", "temp": 20}]})
+    check(r.status_code == 200, "schedule saved")
+    check(c.put("/api/schedule/0", json={"points": [{"at": "07:00", "temp": 20}, {"at": "07:00", "temp": 18}]}).status_code == 400,
+          "two changes at the same time refused")
+    check(c.put("/api/schedule/0", json={"points": [{"at": "25:00", "temp": 20}]}).status_code == 422, "impossible time refused")
+    c.put("/api/schedule/0", json={"points": [{"at": "00:00", "temp": 20}]})
+
+    # --- thermometers
+    th = c.get("/api/thermometers").json()["thermometers"]
+    ids = [t["entity_id"] for t in th]
+    check("sensor.snug_snug_room_temperature" in ids and "climate.thermostat_1" in ids, "room thermometers listed (Snug, Hive)")
+    check("sensor.dullatur_road_cpu_temperature_2" not in ids, "processor temperature left out")
+    check(th[0]["primary"] and th[0]["entity_id"] == "sensor.snug_snug_room_temperature", "Snug is the default primary, listed first")
+
+    # --- watch mode: works it out, never touches the Hive
+    st = c.post("/api/check").json()
+    check(st["mode"] == "watch" and st["demand"] is True and st["temp"] == 18.0 and st["target"] == 20.0, "watch: 18° vs 20° → heat wanted")
+    check(calls() == [], "watch: no Hive calls")
+    check(any("watching only" in e["message"] for e in c.get("/api/events").json()["events"]), "watch: logged what it would do")
+
+    # --- control mode: takes charge and boosts
+    st = c.post("/api/settings", json={"mode": "control"}).json()
+    check([x["service"] for x in calls()] == ["set_hvac_mode", "set_temperature", "boost_heating_on"],
+          f"control: manual heat, floor, boost → {[x['service'] for x in calls()]}")
+    check(calls("set_temperature")[0]["data"]["temperature"] == 15.0, "control: safety floor 15°")
+    b = calls("boost_heating_on")[0]["data"]
+    check(b["temperature"] == 25.0 and b["time_period"] == "00:30:00" and b["entity_id"] == "climate.thermostat_1", "control: 30-min boost at 25°")
+
+    # boost renewed only after 10 min
+    n = len(calls("boost_heating_on"))
+    clock[0] += 120; c.post("/api/check")
+    check(len(calls("boost_heating_on")) == n, "boost not resent within 10 minutes")
+    clock[0] += 9 * 60; c.post("/api/check")
+    check(len(calls("boost_heating_on")) == n + 1, "boost renewed after 10 minutes")
+
+    # warm: but min run not passed yet? (11 min passed, min_on 6) → off
+    ha.mock_set("sensor.snug_snug_room_temperature", 20.3, device_class="temperature", friendly_name="Snug room temperature")
+    st = c.post("/api/check").json()
+    check(st["demand"] is False and len(calls("boost_heating_off")) == 1, "20.3° vs 20° → boost cancelled")
+
+    # cools quickly: minimum rest holds it off
+    ha.mock_set("sensor.snug_snug_room_temperature", 19.5, device_class="temperature", friendly_name="Snug room temperature")
+    clock[0] += 60
+    st = c.post("/api/check").json()
+    check(st["demand"] is False and "Waiting" in st["reason"], "minimum rest: doesn't restart within 6 minutes")
+    clock[0] += 6 * 60
+    st = c.post("/api/check").json()
+    check(st["demand"] is True, "after the rest, heat again")
+
+    # stale primary → backup (Hive hall 21°) → warm enough
+    ha.mock_set("sensor.snug_snug_room_temperature", 19.5, age_s=3 * 3600, device_class="temperature", friendly_name="Snug room temperature")
+    clock[0] = time.time() + 30 * 60   # move on so the minimum run doesn't hold it
+    controller.changed_at = 0
+    st = c.post("/api/check").json()
+    check(st["source"] == "climate.thermostat_1" and st["note"] and "hasn't reported" in st["note"], "stale Snug → backup Hive reading used")
+    ha.mock_set("sensor.snug_snug_room_temperature", 18.0, device_class="temperature", friendly_name="Snug room temperature")
+    clock[0] = time.time()
+
+    # boost from the app (override)
+    st = c.post("/api/boost", json={"temp": 22, "minutes": 60}).json()
+    check(st["target"] == 22 and "Boost" in st["target_why"], "app boost: target 22° for an hour")
+    st = c.delete("/api/boost").json()
+    check(st["target"] == 20, "back to the schedule")
+    st = c.post("/api/boost", json={"temp": 21}).json()
+    check(st["target"] == 21 and st["override"]["until"] > time.time(), "warmer until the next change")
+    c.delete("/api/boost")
+
+    # Away
+    ha.mock_set("input_select.house_mode", "Away")
+    st = c.post("/api/check").json()
+    check(st["target"] == 15 and st["target_why"] == "House is set to Away", "Away → 15°")
+    ha.mock_set("input_select.house_mode", "Home")
+
+    # primary choice
+    st = c.post("/api/settings", json={"primary": "climate.thermostat_1"}).json()
+    check(st["primary"] == "climate.thermostat_1", "primary switched to the Hive")
+    st = c.get("/api/state").json()
+    check(st["source"] == "climate.thermostat_1" and st["temp"] == 21.0, "now following the hall")
+
+    # leave control → Hive handed back
+    ha.mock_calls.clear()
+    hive(state="heat", attrs={"preset_mode": "boost", "temperature": 25})
+    c.post("/api/settings", json={"mode": "watch"})
+    svc = [x["service"] for x in calls()]
+    check(svc == ["boost_heating_off", "set_hvac_mode"] and calls("set_hvac_mode")[0]["data"]["hvac_mode"] == "auto",
+          f"back to watch → boost off, Hive auto → {svc}")
+
+    # settings validation
+    check(c.post("/api/settings", json={"mode": "chaos"}).status_code == 400, "unknown mode refused")
+    check(c.post("/api/settings", json={"floor": 25}).status_code == 422, "silly safety net refused")
+
+    # schedule maths: the target in force walks back to the previous day
+    for d in range(7):
+        c.put(f"/api/schedule/{d}", json={"points": []})
+    c.put(f"/api/schedule/{(today - 1) % 7}", json={"points": [{"at": "22:00", "temp": 16.5}]})
+    sch = controller.scheduled()
+    check(sch["temp"] == 16.5, "yesterday's last change still in force today")
+    check(sch["next"] and sch["next"]["temp"] == 16.5, "next change found up to a week ahead")
+
+    # copy
+    c.put("/api/schedule/0", json={"points": [{"at": "06:30", "temp": 20}, {"at": "22:30", "temp": 16}]})
+    r = c.post("/api/schedule/0/copy", json={"days": [1, 2, 3, 4]}).json()
+    check(all(len(d["points"]) == 2 for d in r["days"][:5]), "Monday copied to the weekdays")
+
+    # history and page
+    check(len(c.get("/api/history").json()["samples"]) > 5, "history recorded")
+    check(c.get("/").status_code == 200 and "app.js" in c.get("/").text, "page served")
+    check(c.get("/static/app.js").status_code == 200, "script served")
+
+print(f"\n{len(fails)} failures")
+sys.exit(1 if fails else 0)

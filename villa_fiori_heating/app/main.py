@@ -1,0 +1,244 @@
+"""Villa Fiori Heating: the web app and its API."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import db
+from .control import DAYS, Controller
+from .version import VERSION
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+log = logging.getLogger("heating")
+
+STATIC = Path(__file__).parent / "static"
+OPTIONS_FILE = os.environ.get("HEATING_OPTIONS", "/data/options.json")
+NGINX_SNIPPET = os.environ.get("HEATING_NGINX_SNIPPET", "/share/nginx_proxy_default_villa_fiori_heating.conf")
+
+controller = Controller()
+
+
+def options() -> dict[str, Any]:
+    try:
+        return json.loads(Path(OPTIONS_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_nginx_snippet() -> None:
+    """Let the NGINX SSL proxy serve this app at https://home.apj.me/heating/ (same origin as the tablet).
+
+    The proxy reads nginx_proxy_default*.conf from /share inside its main server block; it picks this up
+    the next time it restarts.
+    """
+    opts = options()
+    path = (opts.get("proxy_path") or "").rstrip("/")
+    upstream = (opts.get("proxy_upstream") or "").rstrip("/")
+    if not path or not upstream or not os.path.isdir(os.path.dirname(NGINX_SNIPPET)):
+        return
+    body = (f"# Written by the Villa Fiori Heating add-on. Serves the heating app at {path}/\n"
+            f"location {path}/ {{\n"
+            f"    proxy_pass {upstream}/;\n"
+            "    proxy_http_version 1.1;\n"
+            "    proxy_set_header Host $host;\n"
+            "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
+            "    proxy_set_header X-Forwarded-Proto $scheme;\n"
+            "}\n")
+    try:
+        old = Path(NGINX_SNIPPET).read_text() if os.path.exists(NGINX_SNIPPET) else ""
+        if old != body:
+            Path(NGINX_SNIPPET).write_text(body)
+            log.info("Wrote %s (restart the NGINX proxy add-on to pick it up)", NGINX_SNIPPET)
+    except OSError as e:
+        log.warning("Couldn't write the NGINX snippet: %s", e)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    db.conn()
+    write_nginx_snippet()
+    db.log_event("app", f"Heating app {VERSION} started in {db.get('mode')} mode")
+    if os.environ.get("HEATING_NO_LOOP") != "1":
+        controller.start()
+    yield
+
+
+app = FastAPI(title="Villa Fiori Heating", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def no_cache(request, call_next):
+    resp = await call_next(request)
+    if request.url.path.endswith((".js", ".css", ".html")) or request.url.path in ("/", ""):
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# --------------------------------------------------------------------------- state
+@app.get("/api/version")
+def version():
+    return {"version": VERSION}
+
+
+@app.get("/api/state")
+async def state():
+    if not controller.status:
+        await controller.tick()
+    return controller.status | {"version": VERSION}
+
+
+@app.post("/api/check")
+async def check_now():
+    """Run a decision straight away (after a settings change) rather than waiting for the minute."""
+    return await controller.tick()
+
+
+@app.get("/api/thermometers")
+async def thermometers():
+    return {"thermometers": await controller.thermometers()}
+
+
+@app.get("/api/history")
+def history(hours: float = 24):
+    rows = db.samples(time.time() - hours * 3600)
+    return {"samples": [{k: r[k] for k in ("ts", "temp", "target", "demand", "boiler")} for r in rows]}
+
+
+@app.get("/api/events")
+def events(limit: int = 60):
+    return {"events": db.events(limit)}
+
+
+# --------------------------------------------------------------------------- settings
+class SettingsIn(BaseModel):
+    mode: str | None = None
+    primary: str | None = None
+    fallback: str | None = None
+    rooms: list[str] | None = None
+    names: dict[str, str] | None = None
+    hysteresis: float | None = Field(None, ge=0.1, le=2)
+    overshoot: float | None = Field(None, ge=0, le=2)
+    min_on: float | None = Field(None, ge=2, le=30)
+    min_off: float | None = Field(None, ge=2, le=30)
+    boost_temp: float | None = Field(None, ge=20, le=30)
+    floor: float | None = Field(None, ge=7, le=19)
+    away_temp: float | None = Field(None, ge=7, le=20)
+    stale_minutes: float | None = Field(None, ge=15, le=240)
+
+
+@app.get("/api/settings")
+def get_settings():
+    return db.all_settings()
+
+
+@app.post("/api/settings")
+async def save_settings(body: SettingsIn):
+    changes = body.model_dump(exclude_none=True)
+    if "mode" in changes and changes["mode"] not in ("off", "watch", "control"):
+        raise HTTPException(400, "Mode must be off, watch or control")
+    before = db.all_settings()
+    for k, v in changes.items():
+        db.put(k, v)
+    if "mode" in changes and changes["mode"] != before["mode"]:
+        words = {"off": "Off: the Hive runs on its own schedule", "watch": "Watching: working out what to do, not touching the Hive",
+                 "control": "In control: running the boiler from the chosen thermometer"}
+        db.log_event("mode", words[changes["mode"]])
+    if "primary" in changes and changes["primary"] != before["primary"]:
+        db.log_event("primary", f"The heating now follows {changes['primary']}")
+    await controller.tick()
+    return db.all_settings()
+
+
+# --------------------------------------------------------------------------- schedule
+class Point(BaseModel):
+    at: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    temp: float = Field(ge=5, le=28)
+
+
+class DayIn(BaseModel):
+    points: list[Point]
+
+
+class CopyIn(BaseModel):
+    days: list[int]
+
+
+@app.get("/api/schedule")
+def get_schedule():
+    sch = db.schedule()
+    return {"days": [{"day": d, "name": DAYS[d], "points": sch[d]} for d in range(7)], "now": controller.scheduled()}
+
+
+@app.put("/api/schedule/{day}")
+async def put_day(day: int, body: DayIn):
+    if not 0 <= day <= 6:
+        raise HTTPException(404, "No such day")
+    ats = [p.at for p in body.points]
+    if len(ats) != len(set(ats)):
+        raise HTTPException(400, "Two changes at the same time")
+    db.set_day(day, [p.model_dump() for p in body.points])
+    db.log_event("schedule", f"{DAYS[day]}'s schedule changed")
+    await controller.tick()
+    return get_schedule()
+
+
+@app.post("/api/schedule/{day}/copy")
+async def copy_day(day: int, body: CopyIn):
+    pts = db.schedule()[day]
+    for d in body.days:
+        if 0 <= d <= 6 and d != day:
+            db.set_day(d, pts)
+    db.log_event("schedule", f"Copied {DAYS[day]} to {', '.join(DAYS[d] for d in body.days if d != day)}")
+    await controller.tick()
+    return get_schedule()
+
+
+# --------------------------------------------------------------------------- boost
+class BoostIn(BaseModel):
+    temp: float = Field(ge=10, le=26)
+    minutes: int | None = Field(None, ge=15, le=12 * 60)   # None: until the next schedule change
+
+
+@app.post("/api/boost")
+async def boost(body: BoostIn):
+    if body.minutes:
+        until, label = time.time() + body.minutes * 60, f"Boost to {body.temp:g}°"
+    else:
+        nxt = controller.scheduled()["next"]
+        until, label = (nxt["ts"] if nxt else time.time() + 3 * 3600), f"{body.temp:g}° until the next change"
+    db.put("override", {"temp": body.temp, "until": until, "label": label})
+    db.log_event("boost", f"{label}, until {time.strftime('%H:%M', time.localtime(until))}")
+    return await controller.tick()
+
+
+@app.delete("/api/boost")
+async def cancel_boost():
+    if db.get("override"):
+        db.put("override", None)
+        db.log_event("boost", "Back to the schedule")
+    return await controller.tick()
+
+
+# --------------------------------------------------------------------------- the page
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.exception_handler(Exception)
+async def oops(_req, exc):
+    log.exception("error")
+    return JSONResponse({"detail": str(exc)}, status_code=500)

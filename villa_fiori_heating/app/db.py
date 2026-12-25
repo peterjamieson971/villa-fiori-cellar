@@ -1,0 +1,150 @@
+"""SQLite storage: settings, the weekly schedule, minute-by-minute samples and an activity log."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from typing import Any, Iterator
+
+DB_PATH = os.environ.get("HEATING_DB", "/data/heating.db")
+_lock = threading.RLock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS schedule (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day INTEGER NOT NULL,          -- 0 = Monday … 6 = Sunday
+    at TEXT NOT NULL,              -- "HH:MM", the time this target starts
+    temp REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS schedule_day ON schedule(day, at);
+CREATE TABLE IF NOT EXISTS samples (
+    ts REAL PRIMARY KEY,
+    temp REAL, target REAL, demand INTEGER, boiler INTEGER, source TEXT, temps TEXT
+);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL
+);
+"""
+
+# A sensible UK starting point: warm mornings and evenings, cooler days and nights.
+WEEKDAY = [("06:30", 20.0), ("08:30", 18.0), ("16:30", 20.5), ("22:30", 16.0)]
+WEEKEND = [("07:30", 20.0), ("23:00", 16.0)]
+
+DEFAULTS: dict[str, Any] = {
+    "mode": "watch",                    # off | watch | control
+    "primary": "sensor.snug_snug_room_temperature",
+    "fallback": "climate.thermostat_1",
+    "rooms": [],                        # entity ids shown in the room list (empty = all found)
+    "names": {},                        # entity id -> friendly name chosen in the app
+    "boiler": "climate.thermostat_1",   # the Hive thermostat that switches the boiler
+    "house_mode": "input_select.house_mode",
+    "hysteresis": 0.3,                  # °C below target before the heat comes on
+    "overshoot": 0.2,                   # °C above target before it goes off
+    "min_on": 6,                        # minutes: once on, stay on at least this long
+    "min_off": 6,                       # minutes: once off, stay off at least this long
+    "boost_temp": 25.0,                 # what the Hive is asked for while we want heat
+    "floor": 15.0,                      # the Hive's own setting while we don't (also the safety net)
+    "away_temp": 15.0,                  # target when the house is set to Away
+    "stale_minutes": 90,                # a thermometer quieter than this is ignored
+    "override": None,                   # {"temp": 21, "until": ts, "label": "..."}
+}
+
+
+def connect() -> sqlite3.Connection:
+    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
+    c = sqlite3.connect(DB_PATH, check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+_conn: sqlite3.Connection | None = None
+
+
+def conn() -> sqlite3.Connection:
+    global _conn
+    if _conn is None:
+        _conn = connect()
+        _conn.executescript(SCHEMA)
+        if not _conn.execute("SELECT 1 FROM schedule LIMIT 1").fetchone():
+            for d in range(7):
+                for at, t in (WEEKDAY if d < 5 else WEEKEND):
+                    _conn.execute("INSERT INTO schedule(day, at, temp) VALUES (?,?,?)", (d, at, t))
+        _conn.commit()
+    return _conn
+
+
+@contextmanager
+def tx() -> Iterator[sqlite3.Connection]:
+    with _lock:
+        c = conn()
+        try:
+            yield c
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+
+
+def get(key: str) -> Any:
+    with _lock:
+        r = conn().execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return json.loads(r["value"]) if r else DEFAULTS.get(key)
+
+
+def all_settings() -> dict[str, Any]:
+    out = dict(DEFAULTS)
+    with _lock:
+        for r in conn().execute("SELECT key, value FROM settings"):
+            out[r["key"]] = json.loads(r["value"])
+    return out
+
+
+def put(key: str, value: Any) -> None:
+    with tx() as c:
+        c.execute("INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                  (key, json.dumps(value)))
+
+
+def schedule() -> dict[int, list[dict[str, Any]]]:
+    out: dict[int, list[dict[str, Any]]] = {d: [] for d in range(7)}
+    with _lock:
+        for r in conn().execute("SELECT day, at, temp FROM schedule ORDER BY day, at"):
+            out[r["day"]].append({"at": r["at"], "temp": r["temp"]})
+    return out
+
+
+def set_day(day: int, points: list[dict[str, Any]]) -> None:
+    with tx() as c:
+        c.execute("DELETE FROM schedule WHERE day=?", (day,))
+        for p in sorted(points, key=lambda p: p["at"]):
+            c.execute("INSERT INTO schedule(day, at, temp) VALUES (?,?,?)", (day, p["at"], float(p["temp"])))
+
+
+def log_event(kind: str, message: str) -> None:
+    with tx() as c:
+        c.execute("INSERT INTO events(ts, kind, message) VALUES (?,?,?)", (time.time(), kind, message))
+        c.execute("DELETE FROM events WHERE id < (SELECT MAX(id) - 1000 FROM events)")
+
+
+def events(limit: int = 60) -> list[dict[str, Any]]:
+    with _lock:
+        return [dict(r) for r in conn().execute("SELECT ts, kind, message FROM events ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def add_sample(row: dict[str, Any]) -> None:
+    with tx() as c:
+        c.execute("INSERT OR REPLACE INTO samples(ts, temp, target, demand, boiler, source, temps) VALUES (?,?,?,?,?,?,?)",
+                  (row["ts"], row["temp"], row["target"], int(row["demand"]), int(row["boiler"]), row["source"],
+                   json.dumps(row["temps"])))
+        c.execute("DELETE FROM samples WHERE ts < ?", (time.time() - 8 * 86400,))
+
+
+def samples(since: float) -> list[dict[str, Any]]:
+    with _lock:
+        rows = conn().execute("SELECT ts, temp, target, demand, boiler, source, temps FROM samples WHERE ts >= ? ORDER BY ts",
+                              (since,)).fetchall()
+    return [dict(r) | {"temps": json.loads(r["temps"] or "{}")} for r in rows]
