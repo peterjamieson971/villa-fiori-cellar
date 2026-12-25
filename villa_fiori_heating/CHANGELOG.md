@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Rooms list: hide a thermometer you don't want to see; new thermometers (the Zigbee ones as they arrive) show up by themselves.
+
 ## 0.1.0
 
 - First version of the heating app.

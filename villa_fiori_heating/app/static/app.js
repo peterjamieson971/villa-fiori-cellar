@@ -194,10 +194,9 @@
     return h("div", {}, card, extra);
   }
   async function toggleShown(t, show) {
-    const all = S.therm.map(x => x.entity_id);
-    let rooms = (S.settings.rooms && S.settings.rooms.length) ? [...S.settings.rooms] : all;
-    rooms = show ? [...new Set([...rooms, t.entity_id])] : rooms.filter(e => e !== t.entity_id);
-    await saveSettings({ rooms }, show ? `${t.name} shown` : `${t.name} hidden`);
+    let hidden = [...(S.settings.hidden || [])];
+    hidden = show ? hidden.filter(e => e !== t.entity_id) : [...new Set([...hidden, t.entity_id])];
+    await saveSettings({ hidden }, show ? `${t.name} shown` : `${t.name} hidden`);
   }
   async function saveSettings(body, msg) {
     try { S.settings = await api("api/settings", { method: "POST", body }); await load(["state", "therm", "events"]); render(); if (msg) toast(msg); }

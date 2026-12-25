@@ -139,6 +139,14 @@ with TestClient(app) as c:
     check(svc == ["boost_heating_off", "set_hvac_mode"] and calls("set_hvac_mode")[0]["data"]["hvac_mode"] == "auto",
           f"back to watch → boost off, Hive auto → {svc}")
 
+    # hiding a thermometer
+    c.post("/api/settings", json={"hidden": ["sensor.pod_pod_temperature"]})
+    th = {t["entity_id"]: t for t in c.get("/api/thermometers").json()["thermometers"]}
+    check(th["sensor.pod_pod_temperature"]["shown"] is False and th["sensor.snug_snug_room_temperature"]["shown"], "Pod hidden, others still shown")
+    ha.mock_set("sensor.new_zigbee_temperature", 19.9, device_class="temperature", friendly_name="New one")
+    th = {t["entity_id"]: t for t in c.get("/api/thermometers").json()["thermometers"]}
+    check(th["sensor.new_zigbee_temperature"]["shown"], "a new thermometer shows up by itself")
+
     # settings validation
     check(c.post("/api/settings", json={"mode": "chaos"}).status_code == 400, "unknown mode refused")
     check(c.post("/api/settings", json={"floor": 25}).status_code == 422, "silly safety net refused")

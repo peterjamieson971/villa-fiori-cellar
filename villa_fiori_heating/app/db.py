@@ -38,7 +38,7 @@ DEFAULTS: dict[str, Any] = {
     "mode": "watch",                    # off | watch | control
     "primary": "sensor.snug_snug_room_temperature",
     "fallback": "climate.thermostat_1",
-    "rooms": [],                        # entity ids shown in the room list (empty = all found)
+    "hidden": [],                       # thermometers hidden from the Rooms list (new ones show up by themselves)
     "names": {},                        # entity id -> friendly name chosen in the app
     "boiler": "climate.thermostat_1",   # the Hive thermostat that switches the boiler
     "house_mode": "input_select.house_mode",

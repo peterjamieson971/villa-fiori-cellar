@@ -1,5 +1,5 @@
 name: Villa Fiori Heating
-version: "0.1.0"
+version: "0.1.1"
 slug: villa_fiori_heating
 description: Room-by-room heating for Villa Fiori. Choose which thermometer runs the heating, set a weekly schedule, and let it drive the Hive.
 url: https://github.com/peterjamieson971/villa-fiori-cellar

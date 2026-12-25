@@ -124,7 +124,7 @@ class SettingsIn(BaseModel):
     mode: str | None = None
     primary: str | None = None
     fallback: str | None = None
-    rooms: list[str] | None = None
+    hidden: list[str] | None = None
     names: dict[str, str] | None = None
     hysteresis: float | None = Field(None, ge=0.1, le=2)
     overshoot: float | None = Field(None, ge=0, le=2)

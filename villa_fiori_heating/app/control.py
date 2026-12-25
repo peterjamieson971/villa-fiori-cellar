@@ -134,7 +134,7 @@ class Controller:
                         "temp": t, "updated": upd, "age_min": round(age / 60) if age is not None else None,
                         "fresh": t is not None and age is not None and age <= stale,
                         "primary": st["entity_id"] == s["primary"], "fallback": st["entity_id"] == s["fallback"],
-                        "shown": not s.get("rooms") or st["entity_id"] in s["rooms"]})
+                        "shown": st["entity_id"] not in (s.get("hidden") or [])})
         out.sort(key=lambda r: (not r["primary"], not r["fallback"], r["name"].lower()))
         return out
 
