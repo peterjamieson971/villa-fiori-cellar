@@ -33,7 +33,8 @@ def _now_iso(age_s: float = 0) -> str:
 
 def mock_set(entity_id: str, state: Any, age_s: float = 0, **attributes: Any) -> None:
     mock_states[entity_id] = {"entity_id": entity_id, "state": str(state), "attributes": attributes,
-                              "last_updated": _now_iso(age_s), "last_changed": _now_iso(age_s)}
+                              "last_updated": _now_iso(age_s), "last_changed": _now_iso(age_s),
+                              "last_reported": _now_iso(age_s)}
 
 
 async def states() -> list[dict[str, Any]]:

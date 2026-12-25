@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- Screens restyled to match the rest of the kitchen tablet: 72px header tiles (Back, Heating, mode), section tiles with icons and a green tick on the one you're on, tile-style quick changes, and thermometers shown as tiles with big readings.
+- Schedule shows each day as a labelled 24-hour bar with a marker for now, and the times underneath.
+- The 24-hour chart scales to the data it has, so a new install isn't a flat line at the right-hand edge.
+- A thermometer holding a steady reading no longer shows as "not reporting" (it now uses when the device last reported, not when the value last changed).
+
 ## 0.1.1
 
 - Rooms list: hide a thermometer you don't want to see; new thermometers (the Zigbee ones as they arrive) show up by themselves.

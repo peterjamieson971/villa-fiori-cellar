@@ -30,10 +30,28 @@
   const deg = v => v == null ? "–" : `${Number(v).toFixed(1)}°`;
   const hhmm = ts => new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   function ago(min) { if (min == null) return "never"; if (min < 1) return "just now"; if (min < 60) return `${min} min ago`; const hrs = Math.round(min / 60); return hrs < 48 ? `${hrs} h ago` : `${Math.round(hrs / 24)} days ago`; }
-  const ICON = {
-    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
-    flame: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2s5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5.5 1-8.5z"/></svg>',
+  const P = {
+    back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+    radiator: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 6v12M11 6v12M15 6v12M19 18v2M5 18v2"/>',
+    thermo: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 9v7"/>',
+    rooms: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    cog: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    power: '<path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/>',
+    flame: '<path d="M12 22a6 6 0 0 0 6-6c0-4-3-6.5-4-10-1.5 2-2 3.5-2 5.5C10.5 10 10 8.5 10 7c-2.5 2-4 5-4 9a6 6 0 0 0 6 6z"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+    down: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+    check: '<circle cx="12" cy="12" r="10" fill="#4caf50" stroke="none"/><path d="M7 12.5l3.2 3.2L17 9" stroke="#fff"/>',
+    undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+    shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+    star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+    eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.7 17.7 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 4.4-1"/>',
   };
+  const ic = (name, size = 24, color = "currentColor", width = 2) =>
+    `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${P[name]}</svg>`;
+  const icEl = (name, size, color, width) => { const s = document.createElement("span"); s.className = "ic"; s.innerHTML = ic(name, size, color, width); return s; };
 
   function goHome() {
     try {
@@ -57,33 +75,32 @@
 
   // ---------------------------------------------------------------- page
   function statusWords(st) {
-    if (!st) return ["Starting…", ""];
-    const room = st.source_name || "No thermometer";
+    if (!st) return ["Starting…", "pill"];
     if (st.temp == null) return ["No reading", "pill"];
-    if (st.mode === "off") return ["Off: the Hive is on its own schedule", "pill"];
-    if (st.mode === "watch") return [st.demand ? "Would be heating" : "Warm enough", "pill watch"];
-    return st.demand ? ["Heating", "pill heat"] : ["Warm enough", "pill ok"];
+    if (st.mode === "off") return ["Hive in charge", "pill"];
+    return st.demand ? [st.mode === "control" ? "Heating" : "Would heat", "pill heat"] : ["Warm enough", "pill ok"];
   }
-  const MODE_WORD = { off: "Off", watch: "Watching", control: "In control" };
+  const MODE = { off: ["Off", "power", "#90a4ae"], watch: ["Watching", "eye", "#ffb74d"], control: ["In control", "radiator", "#81c784"] };
 
   function header() {
     const st = S.state;
     const [word] = statusWords(st);
-    const kids = [];
-    if (TABLET) kids.push(h("button", { class: "hcard back", onclick: goHome, html: ICON.back + "<span>Back</span>" }));
-    kids.push(h("div", { class: "hcard title" }, h("b", {}, "Heating"),
-      h("small", {}, st && st.temp != null ? `${st.source_name} ${deg(st.temp)} · ${word}` : word)));
     const mode = st ? st.mode : "watch";
-    kids.push(h("button", { class: "hcard mode", onclick: () => { S.tab = "settings"; render(); } },
-      h("span", { class: "dot " + mode }), MODE_WORD[mode] || mode));
+    const [mword, micon, mcol] = MODE[mode] || MODE.watch;
+    const kids = [];
+    if (TABLET) kids.push(h("button", { class: "hcard tile", onclick: goHome }, icEl("back", 26, "#fff", 2.4), h("span", {}, "Back")));
+    kids.push(h("div", { class: "hcard title" }, icEl("radiator", 30, "#ff8a3d", 1.8),
+      h("div", {}, h("b", {}, "Heating"), h("small", {}, st && st.temp != null ? `${st.source_name} ${deg(st.temp)} · ${word}` : word))));
+    kids.push(h("button", { class: "hcard tile", onclick: () => { S.tab = "settings"; render(); } }, icEl(micon, 26, mcol, 2.2), h("span", {}, mword)));
     const head = h("div", { class: "head" }, kids);
-    if (!TABLET) head.style.gridTemplateColumns = "1fr auto";
+    if (!TABLET) head.style.gridTemplateColumns = "1fr 150px";
     return head;
   }
 
   function tabs() {
-    const t = [["now", "Now"], ["rooms", "Rooms"], ["schedule", "Schedule"], ["settings", "Settings"]];
-    return h("div", { class: "tabs" }, t.map(([k, label]) => h("button", { class: S.tab === k ? "on" : "", onclick: () => { S.tab = k; render(); } }, label)));
+    const t = [["now", "Now", "thermo"], ["rooms", "Thermometers", "rooms"], ["schedule", "Schedule", "calendar"], ["settings", "Settings", "cog"]];
+    return h("div", { class: "nav" }, t.map(([k, label, icon]) => h("button", { class: "navtile" + (S.tab === k ? " on" : ""), onclick: () => { S.tab = k; render(); } },
+      S.tab === k ? icEl("check", 24, "none", 2.4) : icEl(icon, 22, "#cfe3ff", 2), h("span", {}, label))));
   }
 
   // ---------------------------------------------------------------- Now
@@ -91,37 +108,40 @@
     const st = S.state || {};
     const [word, cls] = statusWords(st);
     const b = st.boiler || {};
-    const hero = h("div", { class: "card" },
-      h("div", { class: "sec" }, "Now"),
-      h("div", { class: "hero" },
-        h("div", { class: "big" }, st.temp == null ? "–" : Number(st.temp).toFixed(1), h("small", {}, "°")),
+    const watching = st.mode === "watch";
+    const hero = h("div", { class: "card hero" },
+      h("div", { class: "hero-top" },
         h("div", {},
-          h("div", { class: "room" }, st.source_name ? `${st.source_name}${st.note ? "" : ""}` : "No thermometer"),
-          h("div", { style: "margin-top:8px" }, h("span", { class: cls, html: (st.demand ? ICON.flame : "") + word })),
-        )),
+          h("div", { class: "sec" }, st.source_name || "No thermometer"),
+          h("div", { class: "big" }, st.temp == null ? "–" : Number(st.temp).toFixed(1), h("small", {}, "°"))),
+        h("div", { class: "hero-side" },
+          h("span", { class: cls }, st.demand ? icEl("flame", 16, "currentColor", 2.4) : null, word),
+          watching ? h("div", { class: "muted", style: "font-size:13px;margin-top:6px" }, "Watching only: the Hive is unchanged") : null)),
       h("div", { class: "facts" },
-        h("div", { class: "fact" }, h("span", {}, "Target"), h("b", {}, deg(st.target)), h("span", {}, st.target_why === "Schedule" && st.target_until ? `until ${hhmm(st.target_until)}` : (st.target_why || ""))),
-        h("div", { class: "fact" }, h("span", {}, "Boiler"), h("b", {}, b.firing ? "Firing" : "Idle"), h("span", {}, b.preset === "boost" ? "Hive boosting" : (b.state ? `Hive ${b.state} at ${deg(b.setpoint)}` : ""))),
-        h("div", { class: "fact" }, h("span", {}, "Hall (Hive)"), h("b", {}, deg(b.hall)), h("span", {}, "where the old thermostat reads")),
-      ),
+        fact("thermo", "#64b5f6", "Target", deg(st.target), st.target_why === "Schedule" ? (st.target_until ? `until ${hhmm(st.target_until)}` : "schedule") : (st.target_why || "")),
+        fact("flame", b.firing ? "#ff8a3d" : "#90a4ae", "Boiler", b.firing ? "Firing" : "Idle", b.preset === "boost" ? "Hive boosting" : (b.state ? `Hive ${b.state} · ${deg(b.setpoint)}` : "")),
+        fact("rooms", "#cfd8dc", "Hall (Hive)", deg(b.hall), "old thermostat")),
       st.note ? h("div", { class: "note" }, st.note) : null,
-      st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null,
-    );
+      st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null);
 
     const ov = st.override && st.override.until * 1000 > Date.now() ? st.override : null;
-    const t = st.target || 20;
+    const t = st.target || 20, warm = Math.max(21, Math.round(t));
     const boost = h("div", { class: "card" },
-      h("div", { class: "sec" }, ov ? `${ov.label} · until ${hhmm(ov.until)}` : "Warm it up"),
-      h("div", { class: "btns" },
-        h("button", { class: "btn heat", onclick: () => doBoost(Math.max(21, t), 60) }, `${Math.max(21, t).toFixed(0)}° for 1 hour`),
-        h("button", { class: "btn heat", onclick: () => doBoost(Math.max(21, t), 120) }, `${Math.max(21, t).toFixed(0)}° for 2 hours`),
-        h("button", { class: "btn", onclick: () => doBoost(Math.round((t + 1) * 2) / 2, null) }, `+1° until the next change`),
-        h("button", { class: "btn", onclick: () => doBoost(Math.max(10, Math.round((t - 2) * 2) / 2), null) }, `Cooler until the next change`),
-      ),
-      ov ? h("button", { class: "btn primary", style: "width:100%;margin-top:10px", onclick: cancelBoost }, "Back to the schedule") : null);
+      h("div", { class: "sec" }, ov ? `${ov.label} · until ${hhmm(ov.until)}` : "Quick changes"),
+      h("div", { class: "tiles4" },
+        bigTile("flame", "#ff8a3d", `${warm}° for 1 hour`, "Boost", () => doBoost(warm, 60)),
+        bigTile("clock", "#ff8a3d", `${warm}° for 2 hours`, "Boost", () => doBoost(warm, 120)),
+        bigTile("up", "#64b5f6", `${(Math.round((t + 1) * 2) / 2).toFixed(1)}°`, "Warmer till next change", () => doBoost(Math.round((t + 1) * 2) / 2, null)),
+        bigTile("down", "#4dd0e1", `${Math.max(10, Math.round((t - 2) * 2) / 2).toFixed(1)}°`, "Cooler till next change", () => doBoost(Math.max(10, Math.round((t - 2) * 2) / 2), null))),
+      ov ? h("button", { class: "btn primary", style: "width:100%;margin-top:10px", onclick: cancelBoost }, icEl("undo", 20, "#fff"), "Back to the schedule") : null);
 
-    const right = h("div", {}, chartCard(), eventsCard(8));
-    return h("div", { class: "grid2" }, h("div", {}, hero, boost), right);
+    return h("div", { class: "grid2" }, h("div", {}, hero, boost), h("div", {}, chartCard(), eventsCard(6)));
+  }
+  function fact(icon, col, label, value, sub) {
+    return h("div", { class: "fact" }, h("div", { class: "row", style: "gap:8px" }, icEl(icon, 18, col, 2.2), h("span", {}, label)), h("b", {}, value), h("small", {}, sub || ""));
+  }
+  function bigTile(icon, col, title, sub, fn) {
+    return h("button", { class: "btile", onclick: fn }, icEl(icon, 26, col, 2.2), h("b", {}, title), h("small", {}, sub));
   }
   async function doBoost(temp, minutes) {
     try { S.state = await api("api/boost", { method: "POST", body: { temp, minutes } }); toast(minutes ? `${temp}° for ${minutes / 60} h` : `${temp}° until the next change`); await load(["events", "hist"]); render(); }
@@ -131,27 +151,32 @@
 
   function chartCard() {
     const rows = S.hist.filter(r => r.temp != null || r.target != null);
-    const card = h("div", { class: "card chart" }, h("div", { class: "sec" }, "Last 24 hours"));
-    if (rows.length < 2) { card.append(h("div", { class: "muted" }, "The chart fills in as readings come in, one a minute.")); return card; }
-    const W = 600, H = 190, P = 26;
-    const t0 = Date.now() / 1000 - 24 * 3600, t1 = Date.now() / 1000;
-    const vals = rows.flatMap(r => [r.temp, r.target]).filter(v => v != null);
+    const card = h("div", { class: "card chart" });
+    if (rows.length < 3) { card.append(h("div", { class: "sec" }, "Temperature"), h("div", { class: "empty" }, icEl("thermo", 28, "#64b5f6"), h("div", {}, "The chart fills in as readings come in, one a minute."))); return card; }
+    const now = Date.now() / 1000;
+    const span = Math.min(24 * 3600, Math.max(2 * 3600, now - rows[0].ts));
+    card.append(h("div", { class: "sec" }, span >= 23 * 3600 ? "Last 24 hours" : `Since ${hhmm(now - span)}`));
+    const W = 600, H = 190, Pd = 30;
+    const t0 = now - span, t1 = now;
+    const vis = rows.filter(r => r.ts >= t0);
+    const vals = vis.flatMap(r => [r.temp, r.target]).filter(v => v != null);
     let lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5);
     if (hi - lo < 4) { const m = (hi + lo) / 2; lo = Math.floor(m - 2); hi = Math.ceil(m + 2); }
-    const x = ts => P + (ts - t0) / (t1 - t0) * (W - P - 6);
+    const x = ts => Pd + (ts - t0) / (t1 - t0) * (W - Pd - 6);
     const y = v => 8 + (hi - v) / (hi - lo) * (H - 30);
-    let bands = "", tempPath = "", tgtPath = "";
-    let start = null;
-    rows.forEach((r, i) => {
+    let bands = "", tempPath = "", tgtPath = "", start = null, prev = null;
+    vis.forEach((r, i) => {
       if (r.demand && start == null) start = r.ts;
-      if ((!r.demand || i === rows.length - 1) && start != null) { bands += `<rect x="${x(start)}" y="8" width="${Math.max(1, x(r.ts) - x(start))}" height="${H - 30}" fill="rgba(255,138,61,0.16)"/>`; start = null; }
+      if ((!r.demand || i === vis.length - 1) && start != null) { bands += `<rect x="${x(start)}" y="8" width="${Math.max(1.5, x(r.ts) - x(start))}" height="${H - 30}" fill="rgba(255,138,61,0.18)"/>`; start = null; }
+      if (r.temp != null) tempPath += `${tempPath ? "L" : "M"}${x(r.ts).toFixed(1)},${y(r.temp).toFixed(1)}`;
+      if (r.target != null) { tgtPath += prev == null ? `M${x(r.ts).toFixed(1)},${y(r.target).toFixed(1)}` : `L${x(r.ts).toFixed(1)},${y(prev).toFixed(1)}L${x(r.ts).toFixed(1)},${y(r.target).toFixed(1)}`; prev = r.target; }
     });
-    rows.forEach((r, i) => { if (r.temp != null) tempPath += `${tempPath ? "L" : "M"}${x(r.ts).toFixed(1)},${y(r.temp).toFixed(1)}`; });
-    let prev = null;
-    rows.forEach(r => { if (r.target == null) return; tgtPath += prev == null ? `M${x(r.ts).toFixed(1)},${y(r.target).toFixed(1)}` : `L${x(r.ts).toFixed(1)},${y(prev).toFixed(1)}L${x(r.ts).toFixed(1)},${y(r.target).toFixed(1)}`; prev = r.target; });
     let grid = "";
-    for (let v = lo; v <= hi; v++) if ((v - lo) % (hi - lo > 8 ? 2 : 1) === 0) grid += `<line x1="${P}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,0.07)"/><text x="${P - 6}" y="${y(v) + 4}" fill="#8796a8" font-size="11" text-anchor="end">${v}°</text>`;
-    for (let k = 0; k <= 24; k += 6) { const ts = t0 + k * 3600; grid += `<text x="${x(ts)}" y="${H - 6}" fill="#8796a8" font-size="11" text-anchor="middle">${hhmm(ts)}</text>`; }
+    const stepV = hi - lo > 8 ? 2 : 1;
+    for (let v = lo; v <= hi; v += stepV) grid += `<line x1="${Pd}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,0.07)"/><text x="${Pd - 6}" y="${y(v) + 4}" fill="#8796a8" font-size="11" text-anchor="end">${v}°</text>`;
+    const stepH = span > 12 * 3600 ? 6 : span > 6 * 3600 ? 3 : 1;
+    const first = Math.ceil(t0 / (stepH * 3600)) * stepH * 3600;
+    for (let ts = first; ts <= t1; ts += stepH * 3600) grid += `<text x="${x(ts)}" y="${H - 6}" fill="#8796a8" font-size="11" text-anchor="middle">${hhmm(ts)}</text>`;
     card.append(h("div", { html: `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}${bands}<path d="${tgtPath}" fill="none" stroke="#64b5f6" stroke-width="2" stroke-dasharray="5 4"/><path d="${tempPath}" fill="none" stroke="#fff" stroke-width="2.2"/></svg>` }),
       h("div", { class: "legend" }, h("span", {}, h("i", { style: "background:#fff" }), "Room"), h("span", {}, h("i", { style: "background:#64b5f6" }), "Target"),
         h("span", {}, h("i", { style: "background:rgba(255,138,61,.6);height:10px" }), "Heat wanted")));
@@ -169,29 +194,27 @@
 
   // ---------------------------------------------------------------- Rooms
   function viewRooms() {
-    const set = S.settings || {};
     const shown = S.therm.filter(t => t.shown || t.primary || t.fallback);
     const hidden = S.therm.filter(t => !(t.shown || t.primary || t.fallback));
-    const row = t => h("div", { class: "item" },
-      h("div", { class: "grow" },
-        h("div", { class: "t" }, t.name),
-        h("div", { class: "s" }, `${t.entity_id} · ${t.fresh ? "updated " + ago(t.age_min) : "not reporting (" + ago(t.age_min) + ")"}`)),
-      t.primary ? h("span", { class: "tag primary" }, "Runs the heating") : null,
-      t.fallback ? h("span", { class: "tag fallback" }, "Backup") : null,
-      !t.fresh ? h("span", { class: "tag stale" }, "Quiet") : null,
-      h("div", { class: "temp" }, deg(t.temp)),
-      h("div", { class: "row", style: "gap:6px" },
-        t.primary ? null : h("button", { class: "btn small primary", disabled: t.temp == null, onclick: () => saveSettings({ primary: t.entity_id }, `${t.name} now runs the heating`) }, "Use"),
-        t.primary || t.fallback ? null : h("button", { class: "btn small", onclick: () => saveSettings({ fallback: t.entity_id }, `${t.name} is the backup`) }, "Backup"),
-        t.primary || t.fallback ? null : h("button", { class: "btn small", onclick: () => toggleShown(t, false) }, "Hide")));
-    const card = h("div", { class: "card" },
-      h("div", { class: "sec" }, "Thermometers"),
-      h("div", { class: "muted", style: "font-size:14px;margin-bottom:6px" }, "Pick the one that runs the heating. If it stops reporting, the backup takes over. New Zigbee thermometers appear here as soon as they're added to Home Assistant."),
-      h("div", { class: "list" }, shown.map(row)));
-    const extra = hidden.length ? h("div", { class: "card" }, h("div", { class: "sec" }, "Hidden"),
-      h("div", { class: "list" }, hidden.map(t => h("div", { class: "item" }, h("div", { class: "grow" }, h("div", { class: "t" }, t.name), h("div", { class: "s" }, t.entity_id)),
-        h("div", { class: "temp" }, deg(t.temp)), h("button", { class: "btn small", onclick: () => toggleShown(t, true) }, "Show"))))) : null;
-    return h("div", {}, card, extra);
+    const tile = t => h("div", { class: "ttile" + (t.primary ? " primary" : "") },
+      h("div", { class: "row" },
+        icEl("thermo", 22, t.primary ? "#64b5f6" : "#cfd8dc", 2),
+        h("div", { class: "grow" }, h("div", { class: "t" }, t.name)),
+        t.primary ? h("span", { class: "tag primary" }, "Runs the heating") : t.fallback ? h("span", { class: "tag fallback" }, "Backup") : null),
+      h("div", { class: "ttemp" }, t.temp == null ? "–" : Number(t.temp).toFixed(1), h("small", {}, "°")),
+      h("div", { class: "s" }, t.fresh ? `Reported ${ago(t.age_min)}` : h("span", { class: "bad" }, `Not reporting · ${ago(t.age_min)}`)),
+      t.primary ? h("div", { class: "s", style: "margin-top:10px" }, "The heating follows this one.") :
+      h("div", { class: "tacts" },
+        h("button", { class: "btn small primary", disabled: t.temp == null, onclick: () => saveSettings({ primary: t.entity_id }, `${t.name} now runs the heating`) }, icEl("star", 16, "#fff"), "Use"),
+        t.fallback ? null : h("button", { class: "btn small", onclick: () => saveSettings({ fallback: t.entity_id }, `${t.name} is the backup`) }, icEl("shield", 16), "Backup"),
+        t.fallback ? null : h("button", { class: "btn small", onclick: () => toggleShown(t, false) }, icEl("eyeoff", 16), "Hide")));
+    const head = h("div", { class: "card", style: "margin-bottom:12px" },
+      h("div", { class: "row" }, icEl("thermo", 22, "#64b5f6"),
+        h("div", { class: "grow muted", style: "font-size:14px" }, "Choose the thermometer that runs the heating, and a backup in case it goes quiet. New Zigbee thermometers appear here by themselves.")));
+    const grid = h("div", { class: "tgrid" }, shown.map(tile));
+    const extra = hidden.length ? h("div", { class: "card", style: "margin-top:12px" }, h("div", { class: "sec" }, `Hidden (${hidden.length})`),
+      h("div", { class: "chips" }, hidden.map(t => h("button", { class: "chip btnchip", onclick: () => toggleShown(t, true) }, `${t.name} ${deg(t.temp)} · Show`)))) : null;
+    return h("div", {}, head, grid, extra);
   }
   async function toggleShown(t, show) {
     let hidden = [...(S.settings.hidden || [])];
@@ -210,25 +233,26 @@
     const sc = S.sched;
     if (!sc) return h("div", { class: "card" }, "Loading…");
     const today = (new Date().getDay() + 6) % 7;
-    const nowAt = sc.now && sc.now.since ? sc.now.since : null;
-    const card = h("div", { class: "card" }, h("div", { class: "sec" }, "Weekly schedule"),
-      h("div", { class: "muted", style: "font-size:14px;margin-bottom:4px" }, "Each time is when that temperature starts. It holds until the next one, overnight included. Tap a day to change it."));
+    const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+    const mins = a => +a.slice(0, 2) * 60 + +a.slice(3);
+    const card = h("div", { class: "card" },
+      h("div", { class: "day scalerow" }, h("div", { class: "sec", style: "margin:0" }, "Weekly schedule"),
+        h("div", { class: "scale" }, ["00:00", "06:00", "12:00", "18:00", "24:00"].map((t, i) => h("span", { style: `left:${i * 25}%` }, t))), h("div", {})));
     const list = h("div", { class: "list" });
     sc.days.forEach(d => {
-      const bar = h("div", { class: "bar" });
-      const pts = d.points;
+      const bar = h("div", { class: "tbar" });
       const prevDay = sc.days[(d.day + 6) % 7].points;
-      let lastT = prevDay.length ? prevDay[prevDay.length - 1].temp : 16;
-      let lastM = 0;
-      const mins = a => +a.slice(0, 2) * 60 + +a.slice(3);
-      pts.forEach(p => { const m = mins(p.at); if (m > lastM) bar.append(h("span", { style: `width:${(m - lastM) / 14.4}%;background:${tempColour(lastT)}` })); lastM = m; lastT = p.temp; });
-      bar.append(h("span", { style: `width:${(1440 - lastM) / 14.4}%;background:${tempColour(lastT)}` }));
-      list.append(h("div", { class: "day" + (d.day === today ? " today" : ""), style: "cursor:pointer", onclick: () => editDay(d) },
-        h("b", {}, d.name),
-        h("div", {}, h("div", { class: "chips" }, pts.length ? pts.map(p => h("span", { class: "chip" + (nowAt && nowAt.day === d.day && nowAt.at === p.at ? " now" : "") }, `${p.at} · ${p.temp.toFixed(1)}°`)) : h("span", { class: "muted" }, "No changes: carries on from the day before")), bar),
-        h("button", { class: "btn small" }, "Change")));
+      let lastT = prevDay.length ? prevDay[prevDay.length - 1].temp : 16, lastM = 0;
+      const seg = (from, to, t) => { if (to <= from) return; const w = (to - from) / 14.4; bar.append(h("span", { style: `width:${w}%;background:${tempColour(t)}` }, w > 6 ? `${t.toFixed(t % 1 ? 1 : 0)}°` : "")); };
+      d.points.forEach(p => { const m = mins(p.at); seg(lastM, m, lastT); lastM = m; lastT = p.temp; });
+      seg(lastM, 1440, lastT);
+      if (d.day === today) bar.append(h("i", { class: "nowmark", style: `left:${nowMin / 14.4}%` }));
+      list.append(h("button", { class: "day" + (d.day === today ? " today" : ""), onclick: () => editDay(d) },
+        h("div", {}, h("b", {}, d.name), h("div", { class: "s" }, d.points.length ? d.points.map(p => p.at).join(" · ") : "Carries on from the day before")),
+        bar,
+        icEl("cog", 20, "#8796a8", 2)));
     });
-    card.append(list);
+    card.append(list, h("div", { class: "muted", style: "font-size:13px;margin-top:8px" }, "Each change holds until the next one, overnight included. Tap a day to change it."));
     return card;
   }
   function editDay(d) {
@@ -277,9 +301,10 @@
   // ---------------------------------------------------------------- Settings
   function viewSettings() {
     const s = S.settings || {};
-    const modes = [["off", "Off", "The Hive runs on its own"], ["watch", "Watch", "Works it out, changes nothing"], ["control", "In control", "Runs the boiler"]];
+    const modes = [["off", "Off", "The Hive runs on its own", "power", "#90a4ae"], ["watch", "Watch", "Works it out, changes nothing", "eye", "#ffb74d"], ["control", "In control", "Runs the boiler", "radiator", "#81c784"]];
     const modeCard = h("div", { class: "card" }, h("div", { class: "sec" }, "Who's in charge"),
-      h("div", { class: "seg" }, modes.map(([k, label, sub]) => h("button", { class: s.mode === k ? "on" : "", onclick: () => setMode(k) }, label, h("small", {}, sub)))),
+      h("div", { class: "seg" }, modes.map(([k, label, sub, icon, col]) => h("button", { class: s.mode === k ? "on" : "", onclick: () => setMode(k) },
+        s.mode === k ? icEl("check", 26, "none") : icEl(icon, 26, col, 2.2), label, h("small", {}, sub)))),
       h("div", { class: "muted", style: "font-size:14px;margin-top:12px;line-height:1.5" },
         s.mode === "control"
           ? `The Hive is held at ${Number(s.floor).toFixed(0)}° as a safety net. When the chosen room needs heat, the app asks the Hive for a 30-minute boost and keeps renewing it; when the room is warm it cancels the boost. If the app ever stops, the boost runs out and the house sits at ${Number(s.floor).toFixed(0)}°.`

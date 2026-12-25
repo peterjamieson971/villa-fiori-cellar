@@ -110,6 +110,13 @@ with TestClient(app) as c:
     ha.mock_set("sensor.snug_snug_room_temperature", 18.0, device_class="temperature", friendly_name="Snug room temperature")
     clock[0] = time.time()
 
+    # a steady reading still counts as reporting (last_reported moves, last_updated doesn't)
+    ha.mock_set("sensor.snug_snug_room_temperature", 18.0, age_s=3 * 3600, device_class="temperature", friendly_name="Snug room temperature")
+    ha.mock_states["sensor.snug_snug_room_temperature"]["last_reported"] = ha._now_iso(60)
+    th = {t["entity_id"]: t for t in c.get("/api/thermometers").json()["thermometers"]}
+    check(th["sensor.snug_snug_room_temperature"]["fresh"] and th["sensor.snug_snug_room_temperature"]["age_min"] <= 2, "steady but reporting → not quiet")
+    ha.mock_set("sensor.snug_snug_room_temperature", 18.0, device_class="temperature", friendly_name="Snug room temperature")
+
     # boost from the app (override)
     st = c.post("/api/boost", json={"temp": 22, "minutes": 60}).json()
     check(st["target"] == 22 and "Boost" in st["target_why"], "app boost: target 22° for an hour")

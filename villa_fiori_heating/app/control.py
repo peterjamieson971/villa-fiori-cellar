@@ -47,8 +47,15 @@ def reading(st: dict[str, Any] | None) -> tuple[float | None, float | None]:
     try:
         t = float(v)
     except (TypeError, ValueError):
-        return None, _parse_ts(st.get("last_updated"))
-    return t, _parse_ts(st.get("last_updated"))
+        return None, _seen(st)
+    return t, _seen(st)
+
+
+def _seen(st: dict[str, Any]) -> float | None:
+    """When the device last reported. last_updated only moves when the value changes, so a thermometer
+    sitting at a steady 20.0° would look silent; last_reported moves on every report."""
+    ts = [t for t in (_parse_ts(st.get("last_reported")), _parse_ts(st.get("last_updated"))) if t]
+    return max(ts) if ts else None
 
 
 def is_room_thermometer(st: dict[str, Any]) -> bool:
