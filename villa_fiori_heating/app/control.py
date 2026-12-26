@@ -8,6 +8,11 @@ How the Hive is driven (control mode):
   * When the room is warm, the boost is cancelled and the Hive drops back to the floor.
   * Leaving control mode cancels any boost and puts the Hive back on its own schedule (auto).
 Watch mode works everything out and logs what it would do, but never touches the Hive.
+
+Rooms in use (watch only, for now): each room has a list of lights and media. A room is in use while any of them
+is on (a TV on, music playing). In the evening, a room with nothing on for `empty_after` minutes counts as empty, and
+the log says it would turn that room down by `setback` degrees; it says so again when the room is back in use.
+This changes nothing yet: it builds a record to check the rule against how the rooms are really used.
 """
 from __future__ import annotations
 
@@ -71,6 +76,14 @@ def is_room_thermometer(st: dict[str, Any]) -> bool:
     return not any(s in eid for s in skip)
 
 
+def is_in_use(st: dict[str, Any]) -> bool:
+    """A light or switch that's on, a TV that's on, music that's playing. Paused or idle doesn't count."""
+    state = st.get("state")
+    if st["entity_id"].startswith("media_player."):
+        return state in ("playing", "on")
+    return state == "on"
+
+
 class Controller:
     def __init__(self, now: Callable[[], float] = time.time):
         self.now = now
@@ -80,6 +93,7 @@ class Controller:
         self.last_reassert = 0.0
         self.applied_mode: str | None = None
         self.status: dict[str, Any] = {}
+        self.rooms: dict[str, dict[str, Any]] = {}   # per room: active, last_active, set_back
         self._task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ schedule
@@ -145,6 +159,37 @@ class Controller:
         out.sort(key=lambda r: (not r["primary"], not r["fallback"], r["name"].lower()))
         return out
 
+    # ------------------------------------------------------------------ rooms in use
+    async def occupancy(self, s: dict[str, Any], states: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+        now = self.now()
+        by_id = {st["entity_id"]: st for st in (states if states is not None else await ha.states())}
+        dt = datetime.fromtimestamp(now)
+        m = dt.hour * 60 + dt.minute
+        start, end = _mins(s["evening_from"]), _mins(s["evening_to"])
+        evening = start <= m < end if start <= end else (m >= start or m < end)
+        empty_after = float(s["empty_after"]) * 60
+        out = []
+        for room, ents in (s.get("rooms") or {}).items():
+            on = [by_id[e] for e in ents if e in by_id and is_in_use(by_id[e])]
+            r = self.rooms.setdefault(room, {"active": False, "last_active": now, "set_back": False})
+            if on:
+                r["last_active"] = now
+                if r["set_back"]:
+                    what = on[0].get("attributes", {}).get("friendly_name") or on[0]["entity_id"]
+                    db.log_event("room", f"{room} in use again ({what} on): would bring it back to its target")
+                    r["set_back"] = False
+            elif evening and not r["set_back"] and now - r["last_active"] >= empty_after:
+                mins = round((now - r["last_active"]) / 60)
+                db.log_event("room", f"{room}: nothing on for {mins} min, would turn it down {float(s['setback']):g}°")
+                r["set_back"] = True
+            if not evening:
+                r["set_back"] = False      # daytime: the schedule decides
+            r["active"] = bool(on)
+            out.append({"room": room, "in_use": bool(on), "set_back": r["set_back"],
+                        "idle_min": 0 if on else round((now - r["last_active"]) / 60),
+                        "on": [o.get("attributes", {}).get("friendly_name") or o["entity_id"] for o in on]})
+        return out
+
     # ------------------------------------------------------------------ one decision
     async def tick(self) -> dict[str, Any]:
         s = db.all_settings()
@@ -183,6 +228,8 @@ class Controller:
                 verb = "Heat needed" if want else "Warm enough"
                 db.log_event("demand", f"{verb}: {reason}" + ("" if s["mode"] == "control" else " (watching only, the Hive wasn't changed)"))
 
+        rooms = await self.occupancy(s)
+
         boiler = await ha.state(s["boiler"])
         mode = s["mode"]
         await self.apply(mode, s, boiler)
@@ -197,7 +244,7 @@ class Controller:
             "boiler": {"entity_id": s["boiler"], "state": (boiler or {}).get("state"), "action": b_attr.get("hvac_action"),
                        "setpoint": b_attr.get("temperature"), "preset": b_attr.get("preset_mode"),
                        "hall": b_attr.get("current_temperature"), "firing": firing},
-            "override": s.get("override"),
+            "override": s.get("override"), "rooms": rooms,
         }
         db.add_sample({"ts": now, "temp": temp, "target": target, "demand": self.demand, "boiler": firing,
                        "source": source["entity_id"] if source else "", "temps": {t["entity_id"]: t["temp"] for t in therm if t["temp"] is not None}})

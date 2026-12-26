@@ -176,5 +176,43 @@ with TestClient(app) as c:
     check(c.get("/").status_code == 200 and "app.js" in c.get("/").text, "page served")
     check(c.get("/static/app.js").status_code == 200, "script served")
 
+# ---------------------------------------------------------------- rooms in use (watch only)
+async def _rooms_test():
+    c2 = control.Controller()
+    ev = datetime.fromtimestamp(time.time()).replace(hour=19, minute=0, second=0, microsecond=0).timestamp()
+    t = [ev]
+    c2.now = lambda: t[0]
+    s = db.all_settings()
+    st = [{"entity_id": "light.majlis_spots_scaled", "state": "on", "attributes": {"friendly_name": "Majlis spots"}},
+          {"entity_id": "media_player.majlis_tv", "state": "off", "attributes": {}},
+          {"entity_id": "media_player.kitchen", "state": "paused", "attributes": {}}]
+    r = {x["room"]: x for x in await c2.occupancy(s, st)}
+    check(r["Majlis"]["in_use"] and r["Majlis"]["on"] == ["Majlis spots"], "a light on puts the Majlis in use")
+    check(not r["Kitchen"]["in_use"], "paused music doesn't count as in use")
+    st[0]["state"] = "off"
+    t[0] += 30 * 60
+    r = {x["room"]: x for x in await c2.occupancy(s, st)}
+    check(not r["Majlis"]["set_back"], "30 min with nothing on: not yet empty")
+    t[0] += 11 * 60
+    r = {x["room"]: x for x in await c2.occupancy(s, st)}
+    check(r["Majlis"]["set_back"] and any("Majlis: nothing on for 41 min" in e["message"] for e in db.events(20)),
+          "41 min with nothing on in the evening: logs it would turn the Majlis down")
+    st[1]["state"] = "on"
+    r = {x["room"]: x for x in await c2.occupancy(s, st)}
+    check(not r["Majlis"]["set_back"] and any("Majlis in use again" in e["message"] for e in db.events(20)),
+          "TV back on: logs the Majlis is in use again")
+    day = datetime.fromtimestamp(ev).replace(hour=11).timestamp()
+    t[0] = day
+    st[1]["state"] = "off"
+    c3 = control.Controller(); c3.now = lambda: t[0]
+    await c3.occupancy(s, st)
+    t[0] += 90 * 60
+    r = {x["room"]: x for x in await c3.occupancy(s, st)}
+    check(not r["Majlis"]["set_back"], "daytime with nothing on: no turn-down (the schedule decides)")
+
+asyncio.run(_rooms_test())
+
+
+
 print(f"\n{len(fails)} failures")
 sys.exit(1 if fails else 0)

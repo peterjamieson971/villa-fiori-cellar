@@ -51,6 +51,19 @@ DEFAULTS: dict[str, Any] = {
     "away_temp": 15.0,                  # target when the house is set to Away
     "stale_minutes": 90,                # a thermometer quieter than this is ignored
     "override": None,                   # {"temp": 21, "until": ts, "label": "..."}
+    # Room-in-use watching (logged only for now): a room counts as in use while any of its lights or media is on.
+    "rooms": {
+        "Majlis": ["light.majlis_spots_scaled", "switch.majlislp1", "media_player.majlis_tv",
+                   "media_player.home_theater", "media_player.living_room"],
+        "Snug": ["light.snug_switch_1", "light.snug_switch", "switch.snuglp1", "switch.snuglp2",
+                 "switch.snugtree", "media_player.snug"],
+        "Bar": ["media_player.bar_tv", "media_player.stagger_inn", "switch.handheld_screen"],
+        "Kitchen": ["media_player.kitchen"],
+    },
+    "empty_after": 40,                  # minutes with nothing on before an evening room counts as empty
+    "setback": 2.0,                     # °C an empty room would drop by
+    "evening_from": "17:00",            # only treat "nothing on" as empty in the evening:
+    "evening_to": "23:30",              # in daylight people sit with the lights off
 }
 
 

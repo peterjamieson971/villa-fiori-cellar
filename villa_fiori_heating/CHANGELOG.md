@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Rooms in use (watching only): the Majlis, Snug, Bar and Kitchen count as in use while any of their lights or media is on (a TV on, music playing; paused doesn't count).
+- In the evening (17:00–23:30), a room with nothing on for 40 minutes is logged as "would turn it down 2°", and logged again when it's back in use. Daytime is left to the schedule. Nothing is changed yet: this builds a record to check the rule against how the rooms are used.
+- Now screen shows each room's in-use state.
+
 ## 0.1.2
 
 - Screens restyled to match the rest of the kitchen tablet: 72px header tiles (Back, Heating, mode), section tiles with icons and a green tick on the one you're on, tile-style quick changes, and thermometers shown as tiles with big readings.

@@ -135,7 +135,15 @@
         bigTile("down", "#4dd0e1", `${Math.max(10, Math.round((t - 2) * 2) / 2).toFixed(1)}°`, "Cooler till next change", () => doBoost(Math.max(10, Math.round((t - 2) * 2) / 2), null))),
       ov ? h("button", { class: "btn primary", style: "width:100%;margin-top:10px", onclick: cancelBoost }, icEl("undo", 20, "#fff"), "Back to the schedule") : null);
 
-    return h("div", { class: "grid2" }, h("div", {}, hero, boost), h("div", {}, chartCard(), eventsCard(6)));
+    return h("div", { class: "grid2" }, h("div", {}, hero, boost, roomsCard(st.rooms || [])), h("div", {}, chartCard(), eventsCard(6)));
+  }
+  function roomsCard(rooms) {
+    if (!rooms.length) return null;
+    return h("div", { class: "card" },
+      h("div", { class: "sec" }, "Rooms in use · watching only"),
+      h("div", { class: "rtiles" }, ...rooms.map(r => h("div", { class: "rtile" + (r.in_use ? " on" : "") + (r.set_back ? " back" : "") },
+        h("b", {}, r.room),
+        h("small", {}, r.in_use ? `In use · ${r.on[0] || ""}` : r.set_back ? `Empty ${r.idle_min} min · would turn down` : `Nothing on${r.idle_min ? " · " + r.idle_min + " min" : ""}`)))));
   }
   function fact(icon, col, label, value, sub) {
     return h("div", { class: "fact" }, h("div", { class: "row", style: "gap:8px" }, icEl(icon, 18, col, 2.2), h("span", {}, label)), h("b", {}, value), h("small", {}, sub || ""));

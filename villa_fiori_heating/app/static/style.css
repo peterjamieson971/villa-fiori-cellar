@@ -162,3 +162,11 @@ html.tab #app { padding: 12px 0 30px; }
 .tbar span:last-of-type { border-right: none; }
 .nowmark { position: absolute; top: -2px; bottom: -2px; width: 3px; margin-left: -1px; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
 .seg button { gap: 4px; min-height: 96px; }
+
+/* Rooms in use */
+.rtiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.rtile { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.rtile b { display: block; font-size: 15px; }
+.rtile small { display: block; color: #aab6c5; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rtile.on { border-color: rgba(102,187,106,0.6); background: rgba(102,187,106,0.12); }
+.rtile.back { border-color: rgba(100,181,246,0.6); }
