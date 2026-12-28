@@ -213,6 +213,59 @@ async def _rooms_test():
 asyncio.run(_rooms_test())
 
 
+# ---------------------------------------------------------------- radiators (0.2)
+async def _radiators_test():
+    def valve(slug, name, cur, tgt, action="idle", state="heat"):
+        ha.mock_set(f"climate.{slug}_radiator", state, friendly_name=name, current_temperature=cur, temperature=tgt,
+                    hvac_action=action, hvac_modes=["off", "auto", "heat"])
+        ha.mock_set(f"sensor.{slug}_radiator_local_temperature", cur + 3, device_class="temperature", friendly_name=f"{name} Local temperature")
+        ha.mock_set(f"sensor.{slug}_radiator_battery", 100, device_class="battery")
+    def thermo(slug, name, t, hum=45, batt=100):
+        ha.mock_set(f"sensor.{slug}_thermostat_temperature", t, device_class="temperature", friendly_name=f"{name} Temperature")
+        ha.mock_set(f"sensor.{slug}_thermostat_humidity", hum, device_class="humidity")
+        ha.mock_set(f"sensor.{slug}_thermostat_battery", batt, device_class="battery")
+    valve("kitchen", "Kitchen Radiator", 21.8, 19)
+    thermo("kitchen", "Kitchen Thermostat", 21.8)
+    ha.mock_set("select.kitchen_radiator_temperature_sensor_select", "remote_temperature")
+    valve("hall", "Hall Radiator", 22.1, 25)
+    thermo("bar", "Bar Thermostat", 24.8, batt=12)
+    c4 = control.Controller()
+    rads = {r["slug"]: r for r in await c4.radiators()}
+    check(set(rads) == {"kitchen", "hall", "bar"}, f"rooms found from valves and thermostats → {sorted(rads)}")
+    k = rads["kitchen"]
+    check(k["name"] == "Kitchen" and k["where"] == "thermostat" and k["humidity"] == 45 and k["linked"] and k["target"] == 19,
+          "kitchen: named, reads the room thermostat, linked, target 19")
+    check(rads["hall"]["where"] == "radiator" and not rads["hall"]["has_thermostat"], "hall: valve only, read at the radiator")
+    check(not rads["bar"]["has_valve"] and rads["bar"]["low_battery"] == ["thermo"], "bar: thermostat only, low battery flagged")
+    check(any("Bar thermostat battery is low" in e["message"] for e in db.events(30)), "low battery logged")
+    th = {t["entity_id"] for t in await c4.thermometers()}
+    check("climate.kitchen_radiator" not in th and "sensor.kitchen_radiator_local_temperature" not in th
+          and "sensor.kitchen_thermostat_temperature" in th, "valves and valve-side readings left out of Thermometers")
+    valve("kitchen", "Kitchen Radiator", 18.2, 19, action="heating")
+    rads = {r["slug"]: r for r in await c4.radiators()}
+    check(rads["kitchen"]["heating"] and any("Kitchen radiator is calling for heat" in e["message"] for e in db.events(30)),
+          "valve opening is logged as calling for heat")
+    ha.mock_calls.clear()
+    await c4.set_room_target("kitchen", 20.5)
+    sc = calls("set_temperature")
+    check(sc and sc[-1]["data"] == {"entity_id": "climate.kitchen_radiator", "temperature": 20.5}, "setting a room's target sets its valve")
+    try:
+        await c4.set_room_target("bar", 20)
+        check(False, "a room with no valve refuses a target")
+    except KeyError:
+        check(True, "a room with no valve refuses a target")
+
+asyncio.run(_radiators_test())
+
+with TestClient(app) as c:
+    r = c.get("/api/radiators").json()
+    check(any(x["slug"] == "kitchen" for x in r["rooms"]), "radiators API lists rooms")
+    check(c.post("/api/radiators/kitchen/target", json={"temp": 21}).status_code == 200, "radiators API sets a target")
+    check(c.post("/api/radiators/bar/target", json={"temp": 21}).status_code == 404, "radiators API refuses a room with no valve")
+    check(c.post("/api/radiators/kitchen/target", json={"temp": 45}).status_code == 422, "silly radiator target refused")
+    st = c.post("/api/check").json()
+    check("radiators" in st and "Kitchen" in st["calling"], "state carries the radiators and who's calling")
+
 
 print(f"\n{len(fails)} failures")
 sys.exit(1 if fails else 0)

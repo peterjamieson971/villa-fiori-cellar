@@ -1,4 +1,4 @@
-/* Villa Fiori Heating — one page, four tabs: Now, Rooms, Schedule, Settings. */
+/* Villa Fiori Heating — one page, five tabs: Now, Rooms (radiators), Thermometers, Schedule, Settings. */
 (() => {
   "use strict";
   const $app = document.getElementById("app");
@@ -6,7 +6,7 @@
   const TABLET = (params.get("tablet") || "").startsWith("/") ? params.get("tablet") : "";
   if (TABLET) document.documentElement.classList.add("tab");
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-  const S = { tab: "now", state: null, therm: [], sched: null, settings: null, hist: [], events: [] };
+  const S = { tab: "now", state: null, therm: [], rads: [], pend: {}, sched: null, settings: null, hist: [], events: [] };
 
   // ---------------------------------------------------------------- helpers
   function h(tag, attrs, ...kids) {
@@ -61,10 +61,11 @@
   }
 
   // ---------------------------------------------------------------- data
-  async function load(what = ["state", "therm", "sched", "settings", "hist", "events"]) {
+  async function load(what = ["state", "therm", "rads", "sched", "settings", "hist", "events"]) {
     const jobs = {
       state: () => api("api/state").then(r => S.state = r),
       therm: () => api("api/thermometers").then(r => S.therm = r.thermometers),
+      rads: () => api("api/radiators").then(r => S.rads = r.rooms),
       sched: () => api("api/schedule").then(r => S.sched = r),
       settings: () => api("api/settings").then(r => S.settings = r),
       hist: () => api("api/history?hours=24").then(r => S.hist = r.samples),
@@ -98,7 +99,7 @@
   }
 
   function tabs() {
-    const t = [["now", "Now", "thermo"], ["rooms", "Thermometers", "rooms"], ["schedule", "Schedule", "calendar"], ["settings", "Settings", "cog"]];
+    const t = [["now", "Now", "thermo"], ["rads", "Rooms", "radiator"], ["rooms", "Thermometers", "rooms"], ["schedule", "Schedule", "calendar"], ["settings", "Settings", "cog"]];
     return h("div", { class: "nav" }, t.map(([k, label, icon]) => h("button", { class: "navtile" + (S.tab === k ? " on" : ""), onclick: () => { S.tab = k; render(); } },
       S.tab === k ? icEl("check", 24, "none", 2.4) : icEl(icon, 22, "#cfe3ff", 2), h("span", {}, label))));
   }
@@ -135,7 +136,18 @@
         bigTile("down", "#4dd0e1", `${Math.max(10, Math.round((t - 2) * 2) / 2).toFixed(1)}°`, "Cooler till next change", () => doBoost(Math.max(10, Math.round((t - 2) * 2) / 2), null))),
       ov ? h("button", { class: "btn primary", style: "width:100%;margin-top:10px", onclick: cancelBoost }, icEl("undo", 20, "#fff"), "Back to the schedule") : null);
 
-    return h("div", { class: "grid2" }, h("div", {}, hero, boost, roomsCard(st.rooms || [])), h("div", {}, chartCard(), eventsCard(6)));
+    return h("div", { class: "grid2" }, h("div", {}, hero, radsCard(st), boost, roomsCard(st.rooms || [])), h("div", {}, chartCard(), eventsCard(6)));
+  }
+  function radsCard(st) {
+    const rads = (S.rads && S.rads.length ? S.rads : st.radiators || []).filter(r => r.has_valve);
+    if (!rads.length) return null;
+    const calling = rads.filter(r => r.heating).map(r => r.name);
+    return h("div", { class: "card" },
+      h("div", { class: "sec" }, calling.length ? `Calling for heat: ${calling.join(", ")}` : "No radiator is calling for heat"),
+      h("div", { class: "rtiles" }, ...rads.map(r => h("button", { class: "rtile" + (r.heating ? " heat" : "") + (r.low_battery.length ? " low" : ""), onclick: () => { S.tab = "rads"; render(); } },
+        h("b", {}, r.name),
+        h("small", {}, r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.heating ? " · heating" : ""}` : "Valve not answering")))),
+      h("div", { class: "muted", style: "font-size:12px;margin-top:8px" }, `Each valve looks after its own room. The boiler still follows ${st.source_name || "the chosen thermometer"} for now.`));
   }
   function roomsCard(rooms) {
     if (!rooms.length) return null;
@@ -200,7 +212,54 @@
     return card;
   }
 
-  // ---------------------------------------------------------------- Rooms
+  // ---------------------------------------------------------------- Rooms (radiators)
+  function viewRads() {
+    const st = S.state || {};
+    const head = h("div", { class: "card", style: "margin-bottom:12px" },
+      h("div", { class: "row" }, icEl("radiator", 22, "#ff8a3d"),
+        h("div", { class: "grow muted", style: "font-size:14px" }, `Each radiator valve keeps its room at the temperature set here, using the room's own thermostat where it has one. For now the boiler still runs from ${st.source_name || "the chosen thermometer"}, so a radiator only warms up while the boiler is on. New valves and thermostats appear here by themselves.`)));
+    if (!S.rads.length) return h("div", {}, head, h("div", { class: "card" }, "No radiator valves or room thermostats yet."));
+    return h("div", {}, head, h("div", { class: "tgrid" }, S.rads.map(radTile)));
+  }
+  function radTile(r) {
+    const tag = !r.has_valve ? h("span", { class: "tag" }, "No valve yet")
+      : !r.valve_ok ? h("span", { class: "tag stale" }, "Valve not answering")
+      : r.heating ? h("span", { class: "tag heat" }, "Heating") : h("span", { class: "tag" }, "Shut");
+    const where = r.where === "thermostat" ? `Room thermostat${r.humidity != null ? ` · ${Math.round(r.humidity)}% humidity` : ""}`
+      : r.where === "radiator" ? (r.has_thermostat ? "Thermostat quiet, reading at the radiator" : "Read at the radiator (no room thermostat)")
+      : "No reading";
+    const kids = [
+      h("div", { class: "row" }, icEl("radiator", 22, r.heating ? "#ff8a3d" : "#cfd8dc", 2), h("div", { class: "grow" }, h("div", { class: "t" }, r.name)), tag),
+      h("div", { class: "ttemp" }, r.temp == null ? "–" : Number(r.temp).toFixed(1), h("small", {}, "°")),
+      h("div", { class: "s" }, where)];
+    if (r.has_valve && r.valve_ok) {
+      const val = S.pend[r.slug] != null ? S.pend[r.slug] : r.target;
+      const out = h("output", {}, deg(val));
+      const bump = d => {
+        const cur = S.pend[r.slug] != null ? S.pend[r.slug] : (r.target != null ? r.target : 19);
+        S.pend[r.slug] = Math.max(5, Math.min(30, Math.round((cur + d) * 2) / 2));
+        out.textContent = deg(S.pend[r.slug]);
+        clearTimeout(r._t); r._t = setTimeout(() => sendTarget(r), 1200);
+      };
+      kids.push(h("div", { class: "rad-set" }, h("span", { class: "s" }, "Radiator set to"),
+        h("div", { class: "stepper" }, h("button", { onclick: () => bump(-0.5) }, "−"), out, h("button", { onclick: () => bump(0.5) }, "+"))));
+      if (r.has_thermostat && !r.linked) kids.push(h("div", { class: "s" }, "Not yet using the room thermostat"));
+    }
+    if (r.low_battery.length) kids.push(h("div", { class: "s bad", style: "margin-top:6px" }, `Battery low: ${r.low_battery.map(k => k === "valve" ? "valve" : "thermostat").join(" and ")}`));
+    else if (Object.keys(r.battery).length) kids.push(h("div", { class: "s", style: "margin-top:6px" }, "Battery " + Object.entries(r.battery).map(([k, b]) => `${k === "valve" ? "valve" : "thermostat"} ${Math.round(b)}%`).join(" · ")));
+    return h("div", { class: "ttile" + (r.heating ? " heating" : "") }, kids);
+  }
+  async function sendTarget(r) {
+    const temp = S.pend[r.slug];
+    if (temp == null) return;
+    try {
+      await api(`api/radiators/${r.slug}/target`, { method: "POST", body: { temp } });
+      toast(`${r.name} radiator set to ${temp.toFixed(1)}°`);
+      setTimeout(async () => { delete S.pend[r.slug]; await load(["rads", "events"]); render(); }, 4000);
+    } catch (e) { delete S.pend[r.slug]; toast(e.message); render(); }
+  }
+
+  // ---------------------------------------------------------------- Thermometers
   function viewRooms() {
     const shown = S.therm.filter(t => t.shown || t.primary || t.fallback);
     const hidden = S.therm.filter(t => !(t.shown || t.primary || t.fallback));
@@ -349,7 +408,7 @@
 
   // ---------------------------------------------------------------- render
   function render() {
-    const view = { now: viewNow, rooms: viewRooms, schedule: viewSchedule, settings: viewSettings }[S.tab]();
+    const view = { now: viewNow, rads: viewRads, rooms: viewRooms, schedule: viewSchedule, settings: viewSettings }[S.tab]();
     $app.replaceChildren(header(), tabs(), view);
   }
 
@@ -357,6 +416,6 @@
     $app.append(h("div", { class: "card" }, "Loading the heating…"));
     await load();
     render();
-    setInterval(async () => { if (document.querySelector(".scrim")) return; await load(["state", "therm", "hist", "events"]); render(); }, 30000);
+    setInterval(async () => { if (document.querySelector(".scrim")) return; if (Object.keys(S.pend).length) return; await load(["state", "therm", "rads", "hist", "events"]); render(); }, 30000);
   })();
 })();

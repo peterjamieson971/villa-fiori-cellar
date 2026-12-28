@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0
+
+- New Rooms screen. Each room with a radiator valve or a room thermostat has a tile showing:
+  - its temperature, read from the room thermostat where it has one, otherwise at the radiator;
+  - humidity, and whether the valve is heating or shut;
+  - the radiator's target, with − and + buttons;
+  - battery levels.
+  New valves and thermostats appear by themselves when they're named "<Room> Radiator" and "<Room> Thermostat".
+- Now screen: a Radiators card shows each room's temperature and target, and which radiators are calling for heat.
+- The activity log records when a radiator starts or stops calling for heat, when a room's target is changed, and when a valve or thermostat battery runs low (20% or under). This is watching only: the boiler still follows the chosen thermometer.
+- Thermometers no longer lists the radiator valves or their at-the-radiator readings, and room thermostats show as "Kitchen Thermostat" rather than "Kitchen Thermostat Temperature".
+
 ## 0.1.3
 
 - Rooms in use (watching only): the Majlis, Snug, Bar and Kitchen count as in use while any of their lights or media is on (a TV on, music playing; paused doesn't count).

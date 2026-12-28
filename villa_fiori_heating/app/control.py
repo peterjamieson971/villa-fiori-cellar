@@ -13,11 +13,17 @@ Rooms in use (watch only, for now): each room has a list of lights and media. A 
 is on (a TV on, music playing). In the evening, a room with nothing on for `empty_after` minutes counts as empty, and
 the log says it would turn that room down by `setback` degrees; it says so again when the room is back in use.
 This changes nothing yet: it builds a record to check the rule against how the rooms are really used.
+
+Radiators (0.2): each room with a Zigbee valve ("<Room> Radiator", climate.<room>_radiator) and/or a room thermostat
+("<Room> Thermostat", sensor.<room>_thermostat_temperature) is shown as a room. The valves keep their own room at its
+target; the app shows them, lets you change a room's target, and logs which rooms are calling for heat (watch only:
+the boiler still follows the chosen thermometer until room-by-room control is switched on).
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from datetime import datetime, timedelta
 from typing import Any, Callable
@@ -67,9 +73,12 @@ def is_room_thermometer(st: dict[str, Any]) -> bool:
     eid = st["entity_id"]
     a = st.get("attributes", {})
     if eid.startswith("climate."):
-        return a.get("current_temperature") is not None
+        # A radiator valve isn't a thermometer: it reports its room thermostat's reading (shown under Rooms instead).
+        return a.get("current_temperature") is not None and not eid.endswith("_radiator")
     if not eid.startswith("sensor.") or a.get("device_class") != "temperature":
         return False
+    if eid.endswith("_local_temperature"):
+        return False            # the temperature right at a radiator valve, not the room
     # Leave out machinery: processors, disks, ovens, network kit, batteries, target temperatures.
     skip = ("cpu", "disk", "drive", "volume", "oven", "bridge", "switch_temp", "battery", "target", "nas", "sg_1",
             "processor", "chip", "boiler", "flow", "water")
@@ -84,6 +93,43 @@ def is_in_use(st: dict[str, Any]) -> bool:
     return state == "on"
 
 
+LOW_BATTERY = 20
+_VALVE = re.compile(r"^climate\.(.+)_radiator$")
+_THERMO = re.compile(r"^sensor\.(.+)_thermostat_temperature$")
+
+
+def _num(v: Any) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _strip(name: str, *ends: str) -> str:
+    for e in ends:
+        if name.lower().endswith(e.lower()):
+            return name[: -len(e)].strip()
+    return name
+
+
+def find_rooms(states: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """slug -> {"valve": state, "thermo": state, ...} for every room with a radiator valve or room thermostat."""
+    by_id = {st["entity_id"]: st for st in states}
+    rooms: dict[str, dict[str, Any]] = {}
+    for st in states:
+        eid = st["entity_id"]
+        for kind, rx in (("valve", _VALVE), ("thermo", _THERMO)):
+            m = rx.match(eid)
+            if m:
+                rooms.setdefault(m.group(1), {})[kind] = st
+    for slug, r in rooms.items():
+        r["humidity"] = by_id.get(f"sensor.{slug}_thermostat_humidity")
+        r["valve_battery"] = by_id.get(f"sensor.{slug}_radiator_battery")
+        r["thermo_battery"] = by_id.get(f"sensor.{slug}_thermostat_battery")
+        r["sensor_select"] = by_id.get(f"select.{slug}_radiator_temperature_sensor_select")
+    return rooms
+
+
 class Controller:
     def __init__(self, now: Callable[[], float] = time.time):
         self.now = now
@@ -94,6 +140,8 @@ class Controller:
         self.applied_mode: str | None = None
         self.status: dict[str, Any] = {}
         self.rooms: dict[str, dict[str, Any]] = {}   # per room: active, last_active, set_back
+        self.calling: dict[str, bool] = {}            # radiator rooms: is the valve open, asking for heat
+        self.low_battery: set[str] = set()            # devices already logged as low
         self._task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ schedule
@@ -141,17 +189,20 @@ class Controller:
                 "schedule": sch}
 
     # ------------------------------------------------------------------ thermometers
-    async def thermometers(self) -> list[dict[str, Any]]:
+    async def thermometers(self, states: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
         s = db.all_settings()
         names = s.get("names") or {}
         stale = float(s["stale_minutes"]) * 60
         out = []
-        for st in await ha.states():
+        for st in (states if states is not None else await ha.states()):
             if not is_room_thermometer(st):
                 continue
             t, upd = reading(st)
             age = (self.now() - upd) if upd else None
-            out.append({"entity_id": st["entity_id"], "name": names.get(st["entity_id"]) or st.get("attributes", {}).get("friendly_name") or st["entity_id"],
+            fname = st.get("attributes", {}).get("friendly_name") or st["entity_id"]
+            if _THERMO.match(st["entity_id"]):
+                fname = _strip(fname, " Temperature")      # "Kitchen Thermostat Temperature" -> "Kitchen Thermostat"
+            out.append({"entity_id": st["entity_id"], "name": names.get(st["entity_id"]) or fname,
                         "temp": t, "updated": upd, "age_min": round(age / 60) if age is not None else None,
                         "fresh": t is not None and age is not None and age <= stale,
                         "primary": st["entity_id"] == s["primary"], "fallback": st["entity_id"] == s["fallback"],
@@ -190,11 +241,79 @@ class Controller:
                         "on": [o.get("attributes", {}).get("friendly_name") or o["entity_id"] for o in on]})
         return out
 
+    # ------------------------------------------------------------------ radiators (rooms with valves / thermostats)
+    async def radiators(self, s: dict[str, Any] | None = None, states: list[dict[str, Any]] | None = None,
+                        log_changes: bool = True) -> list[dict[str, Any]]:
+        s = s or db.all_settings()
+        now = self.now()
+        stale = float(s["stale_minutes"]) * 60
+        names = s.get("names") or {}
+        out = []
+        for slug, r in find_rooms(states if states is not None else await ha.states()).items():
+            valve, thermo = r.get("valve"), r.get("thermo")
+            va = (valve or {}).get("attributes", {})
+            vname = va.get("friendly_name") or ""
+            tname = ((thermo or {}).get("attributes", {}) or {}).get("friendly_name") or ""
+            name = names.get(f"room:{slug}") or (_strip(vname, " Radiator") if vname else
+                                                 _strip(tname, " Thermostat Temperature", " Temperature", " Thermostat")) or slug.replace("_", " ").title()
+            t_temp, t_seen = reading(thermo)
+            t_fresh = t_temp is not None and t_seen is not None and now - t_seen <= stale
+            if t_fresh:
+                temp, where = t_temp, "thermostat"
+            else:
+                temp, where = _num(va.get("current_temperature")), ("radiator" if valve else None)
+            v_seen = _seen(valve) if valve else None
+            valve_ok = bool(valve) and valve.get("state") not in ("unavailable", "unknown")
+            heating = valve_ok and va.get("hvac_action") == "heating"
+            batt = {}
+            for kind in ("valve", "thermo"):
+                b = _num((r.get(f"{kind}_battery") or {}).get("state"))
+                if b is not None:
+                    batt[kind] = b
+                    key = f"{slug}:{kind}"
+                    if b <= LOW_BATTERY and key not in self.low_battery and log_changes:
+                        self.low_battery.add(key)
+                        db.log_event("battery", f"{name} {'radiator valve' if kind == 'valve' else 'thermostat'} battery is low ({b:.0f}%)")
+                    elif b > LOW_BATTERY + 10 and log_changes:
+                        self.low_battery.discard(key)
+            if valve_ok and log_changes:
+                was = self.calling.get(slug)
+                if was is not None and was != heating:
+                    tgt = _num(va.get("temperature"))
+                    db.log_event("radiator", f"{name} radiator is {'calling for heat' if heating else 'warm enough'}"
+                                 + (f" ({temp:.1f}° / {tgt:.1f}°)" if temp is not None and tgt is not None else ""))
+                self.calling[slug] = heating
+            sel = (r.get("sensor_select") or {}).get("state")
+            out.append({
+                "slug": slug, "name": name, "temp": temp, "where": where,
+                "humidity": _num((r.get("humidity") or {}).get("state")),
+                "has_valve": bool(valve), "has_thermostat": bool(thermo),
+                "valve": valve["entity_id"] if valve else None, "valve_ok": valve_ok,
+                "target": _num(va.get("temperature")) if valve_ok else None,
+                "valve_mode": valve.get("state") if valve else None,
+                "heating": heating, "linked": sel == "remote_temperature",
+                "thermostat_fresh": t_fresh, "battery": batt,
+                "low_battery": [k for k, b in batt.items() if b <= LOW_BATTERY],
+                "valve_age_min": round((now - v_seen) / 60) if v_seen else None,
+            })
+        out.sort(key=lambda x: x["name"].lower())
+        return out
+
+    async def set_room_target(self, slug: str, temp: float) -> dict[str, Any]:
+        rooms = {r["slug"]: r for r in await self.radiators(log_changes=False)}
+        r = rooms.get(slug)
+        if not r or not r["has_valve"]:
+            raise KeyError(slug)
+        await ha.call_service("climate", "set_temperature", {"entity_id": r["valve"], "temperature": float(temp)})
+        db.log_event("radiator", f"{r['name']} radiator set to {float(temp):g}°")
+        return r | {"target": float(temp)}
+
     # ------------------------------------------------------------------ one decision
     async def tick(self) -> dict[str, Any]:
         s = db.all_settings()
         now = self.now()
-        therm = await self.thermometers()
+        states = await ha.states()
+        therm = await self.thermometers(states)
         by_id = {t["entity_id"]: t for t in therm}
         prim = by_id.get(s["primary"])
         fb = by_id.get(s["fallback"])
@@ -228,7 +347,9 @@ class Controller:
                 verb = "Heat needed" if want else "Warm enough"
                 db.log_event("demand", f"{verb}: {reason}" + ("" if s["mode"] == "control" else " (watching only, the Hive wasn't changed)"))
 
-        rooms = await self.occupancy(s)
+        rooms = await self.occupancy(s, states)
+        rads = await self.radiators(s, states)
+        calling = [r["name"] for r in rads if r["heating"]]
 
         boiler = await ha.state(s["boiler"])
         mode = s["mode"]
@@ -245,6 +366,7 @@ class Controller:
                        "setpoint": b_attr.get("temperature"), "preset": b_attr.get("preset_mode"),
                        "hall": b_attr.get("current_temperature"), "firing": firing},
             "override": s.get("override"), "rooms": rooms,
+            "radiators": rads, "calling": calling,
         }
         db.add_sample({"ts": now, "temp": temp, "target": target, "demand": self.demand, "boiler": firing,
                        "source": source["entity_id"] if source else "", "temps": {t["entity_id"]: t["temp"] for t in therm if t["temp"] is not None}})

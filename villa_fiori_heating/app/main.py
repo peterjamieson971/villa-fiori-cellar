@@ -108,6 +108,24 @@ async def thermometers():
     return {"thermometers": await controller.thermometers()}
 
 
+@app.get("/api/radiators")
+async def radiators():
+    return {"rooms": await controller.radiators(log_changes=False), "calling": controller.status.get("calling", [])}
+
+
+class RoomTargetIn(BaseModel):
+    temp: float = Field(ge=5, le=30)
+
+
+@app.post("/api/radiators/{slug}/target")
+async def room_target(slug: str, body: RoomTargetIn):
+    try:
+        r = await controller.set_room_target(slug, body.temp)
+    except KeyError:
+        raise HTTPException(404, "That room has no radiator valve")
+    return r
+
+
 @app.get("/api/history")
 def history(hours: float = 24):
     rows = db.samples(time.time() - hours * 3600)
