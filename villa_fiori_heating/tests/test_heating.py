@@ -267,5 +267,66 @@ with TestClient(app) as c:
     check("radiators" in st and "Kitchen" in st["calling"], "state carries the radiators and who's calling")
 
 
+# ---------------------------------------------------------------- rooms decide (0.3)
+async def _rooms_decide_test():
+    for k in list(ha.mock_states):
+        if k.startswith(("climate.", "sensor.", "select.")) and k != "climate.thermostat_1":
+            ha.mock_states.pop(k)
+    hive()
+    ha.mock_set("sensor.snug_snug_room_temperature", 21.0, device_class="temperature", friendly_name="Snug room temperature")
+    t = [time.time()]
+    def room(slug, name, tv, tgt):
+        age = time.time() - t[0]
+        ha.mock_set(f"climate.{slug}_radiator", "heat", age_s=age, friendly_name=f"{name} Radiator", current_temperature=tv, temperature=tgt, hvac_action="idle")
+        ha.mock_set(f"sensor.{slug}_thermostat_temperature", tv, age_s=age, device_class="temperature", friendly_name=f"{name} Thermostat Temperature")
+    db.put("strategy", "rooms"); db.put("mode", "watch"); db.put("min_minor_rooms", 2); db.put("room_kinds", {})
+    c6 = control.Controller(); c6.now = lambda: t[0]
+    room("kitchen", "Kitchen", 20.5, 19); room("utility", "Utility", 19.5, 19); room("hall", "Hall", 21, 19)
+    st = await c6.tick()
+    check(st["using_rooms"] and not st["demand"] and "warm enough" in st["reason"], f"all rooms warm → no heat ({st['reason']})")
+    room("utility", "Utility", 18.0, 19)
+    t[0] += 600; st = await c6.tick()
+    check(not st["demand"] and st["minor_wanting"] == ["Utility"] and "only fire the boiler when 2 ask" in st["reason"],
+          f"one smaller room cold → waits for a second ({st['reason']})")
+    room("hall", "Hall", 18.2, 19)
+    t[0] += 600; st = await c6.tick()
+    check(st["demand"] and set(st["minor_wanting"]) == {"Utility", "Hall"}, f"two smaller rooms cold → heat ({st['reason']})")
+    room("utility", "Utility", 19.5, 19); room("hall", "Hall", 19.5, 19)
+    t[0] += 600; st = await c6.tick()
+    check(not st["demand"], "smaller rooms warm again → off")
+    room("kitchen", "Kitchen", 18.4, 19)
+    t[0] += 600; st = await c6.tick()
+    check(st["demand"] and st["main_wanting"] == ["Kitchen"], f"one main room cold → heat on its own ({st['reason']})")
+    room("kitchen", "Kitchen", 19.3, 19)
+    t[0] += 60; st = await c6.tick()
+    check(st["demand"] and "protects the boiler" in st["reason"], f"minimum run time respected ({st['reason']})")
+    t[0] += 600; st = await c6.tick()
+    check(not st["demand"], "kitchen warm and minimum run passed → off")
+    room("kitchen", "Kitchen", 18.4, 19)
+    t[0] += 600; st = await c6.tick()
+    room("kitchen", "Kitchen", 18.9, 19)
+    t[0] += 600; st = await c6.tick()
+    check(st["demand"], "dead band: kitchen at 18.9 keeps asking until it passes its target")
+    room("kitchen", "Kitchen", 19.3, 19)
+    t[0] += 600; st = await c6.tick()
+    check(not st["demand"], "kitchen past its target → off")
+    db.put("room_kinds", {"kitchen": "minor"})
+    room("kitchen", "Kitchen", 18.0, 19)
+    t[0] += 600; st = await c6.tick()
+    check(not st["demand"] and st["minor_wanting"] == ["Kitchen"], f"kitchen marked as a smaller room no longer fires the boiler alone ({st['demand']}, {st['minor_wanting']}, {st['main_wanting']}, {st['reason']})")
+    db.put("room_kinds", {})
+    for slug in ("kitchen", "utility", "hall"):
+        ha.mock_states.pop(f"climate.{slug}_radiator"); ha.mock_states.pop(f"sensor.{slug}_thermostat_temperature")
+    t[0] += 600; st = await c6.tick()
+    check(not st["using_rooms"] and st["note"] and "backup thermometer" in st["note"], "no rooms reporting → backup thermometer decides")
+    db.put("strategy", "thermometer")
+    ha.mock_set("sensor.snug_snug_room_temperature", 21.0, device_class="temperature", friendly_name="Snug room temperature")
+    t[0] = time.time() + 3600; c6.changed_at = 0
+    ha.mock_set("sensor.snug_snug_room_temperature", 21.0, age_s=-3600, device_class="temperature", friendly_name="Snug room temperature")
+    st = await c6.tick()
+    check(not st["using_rooms"] and st["source"] == db.get("primary"), f"thermometer strategy still works ({st['source']}, {st['note']})")
+
+asyncio.run(_rooms_decide_test())
+
 print(f"\n{len(fails)} failures")
 sys.exit(1 if fails else 0)

@@ -152,6 +152,11 @@ class SettingsIn(BaseModel):
     floor: float | None = Field(None, ge=7, le=19)
     away_temp: float | None = Field(None, ge=7, le=20)
     stale_minutes: float | None = Field(None, ge=15, le=240)
+    strategy: str | None = None
+    room_kinds: dict[str, str] | None = None
+    min_minor_rooms: int | None = Field(None, ge=1, le=6)
+    room_hysteresis: float | None = Field(None, ge=0.1, le=2)
+    room_overshoot: float | None = Field(None, ge=0, le=2)
 
 
 @app.get("/api/settings")
@@ -164,13 +169,20 @@ async def save_settings(body: SettingsIn):
     changes = body.model_dump(exclude_none=True)
     if "mode" in changes and changes["mode"] not in ("off", "watch", "control"):
         raise HTTPException(400, "Mode must be off, watch or control")
+    if "strategy" in changes and changes["strategy"] not in ("rooms", "thermometer"):
+        raise HTTPException(400, "Strategy must be rooms or thermometer")
+    if "room_kinds" in changes and any(v not in ("main", "minor") for v in changes["room_kinds"].values()):
+        raise HTTPException(400, "Each room must be main or minor")
     before = db.all_settings()
     for k, v in changes.items():
         db.put(k, v)
     if "mode" in changes and changes["mode"] != before["mode"]:
         words = {"off": "Off: the Hive runs on its own schedule", "watch": "Watching: working out what to do, not touching the Hive",
-                 "control": "In control: running the boiler from the chosen thermometer"}
+                 "control": "In control: running the boiler" + (" from the rooms" if db.get("strategy") == "rooms" else " from the chosen thermometer")}
         db.log_event("mode", words[changes["mode"]])
+    if "strategy" in changes and changes["strategy"] != before.get("strategy"):
+        db.log_event("mode", "Rooms now decide when the boiler runs" if changes["strategy"] == "rooms"
+                     else "One thermometer now decides when the boiler runs")
     if "primary" in changes and changes["primary"] != before["primary"]:
         db.log_event("primary", f"The heating now follows {changes['primary']}")
     await controller.tick()

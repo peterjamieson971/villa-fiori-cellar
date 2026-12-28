@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0
+
+- **Rooms decide.** There's no lead thermometer any more.
+  - Each room with a valve asks for heat when it drops 0.3° below its target, and stops when it's 0.2° above.
+  - The boiler runs when a main room asks, or when two or more smaller rooms ask (adjustable).
+  - Main rooms are the Majlis, snug, dining room, kitchen, bar, office, primary suite and Alison's office. Others are smaller rooms. Each room's tile has a button to change this.
+- Minimum run and rest times still apply.
+- If no room is reporting, the old thermometer choice takes over as a backup, and the Hive's safety setting stays underneath.
+- Now screen: shows how many rooms want heat, which main and smaller rooms are asking, and why the boiler would or wouldn't run.
+- Rooms screen: each tile shows "Wants heat", "Valve open" or "Warm enough", plus the main/smaller setting.
+- Settings: choose the rooms or one thermometer, how many smaller rooms are needed, and the rooms' on/off margins.
+- Still in Watch mode until switched to In control. The schedule currently drives only the backup thermometer; per-room schedules come next.
+
 ## 0.2.0
 
 - New Rooms screen. Each room with a radiator valve or a room thermostat has a tile showing:

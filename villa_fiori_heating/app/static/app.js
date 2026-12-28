@@ -77,7 +77,7 @@
   // ---------------------------------------------------------------- page
   function statusWords(st) {
     if (!st) return ["Starting…", "pill"];
-    if (st.temp == null) return ["No reading", "pill"];
+    if (!st.using_rooms && st.temp == null) return ["No reading", "pill"];
     if (st.mode === "off") return ["Hive in charge", "pill"];
     return st.demand ? [st.mode === "control" ? "Heating" : "Would heat", "pill heat"] : ["Warm enough", "pill ok"];
   }
@@ -91,7 +91,8 @@
     const kids = [];
     if (TABLET) kids.push(h("button", { class: "hcard tile", onclick: goHome }, icEl("back", 26, "#fff", 2.4), h("span", {}, "Back")));
     kids.push(h("div", { class: "hcard title" }, icEl("radiator", 30, "#ff8a3d", 1.8),
-      h("div", {}, h("b", {}, "Heating"), h("small", {}, st && st.temp != null ? `${st.source_name} ${deg(st.temp)} · ${word}` : word))));
+      h("div", {}, h("b", {}, "Heating"), h("small", {}, st && st.using_rooms ? `Rooms deciding · ${(st.rooms_wanting || []).length} of ${st.rooms_counted} want heat · ${word}`
+        : st && st.temp != null ? `${st.source_name} ${deg(st.temp)} · ${word}` : word))));
     kids.push(h("button", { class: "hcard tile", onclick: () => { S.tab = "settings"; render(); } }, icEl(micon, 26, mcol, 2.2), h("span", {}, mword)));
     const head = h("div", { class: "head" }, kids);
     if (!TABLET) head.style.gridTemplateColumns = "1fr 150px";
@@ -110,7 +111,7 @@
     const [word, cls] = statusWords(st);
     const b = st.boiler || {};
     const watching = st.mode === "watch";
-    const hero = h("div", { class: "card hero" },
+    const hero = st.using_rooms ? roomsHero(st, word, cls, b, watching) : h("div", { class: "card hero" },
       h("div", { class: "hero-top" },
         h("div", {},
           h("div", { class: "sec" }, st.source_name || "No thermometer"),
@@ -126,6 +127,7 @@
       st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null);
 
     const ov = st.override && st.override.until * 1000 > Date.now() ? st.override : null;
+    if (st.using_rooms) return h("div", { class: "grid2" }, h("div", {}, hero, radsCard(st), roomsCard(st.rooms || [])), h("div", {}, chartCard(), eventsCard(6)));
     const t = st.target || 20, warm = Math.max(21, Math.round(t));
     const boost = h("div", { class: "card" },
       h("div", { class: "sec" }, ov ? `${ov.label} · until ${hhmm(ov.until)}` : "Quick changes"),
@@ -138,16 +140,35 @@
 
     return h("div", { class: "grid2" }, h("div", {}, hero, radsCard(st), boost, roomsCard(st.rooms || [])), h("div", {}, chartCard(), eventsCard(6)));
   }
+  function roomsHero(st, word, cls, b, watching) {
+    const want = st.rooms_wanting || [];
+    return h("div", { class: "card hero" },
+      h("div", { class: "hero-top" },
+        h("div", {},
+          h("div", { class: "sec" }, "Rooms deciding"),
+          h("div", { class: "big" }, String(want.length), h("small", { style: "font-size:22px" }, ` of ${st.rooms_counted} rooms want heat`))),
+        h("div", { class: "hero-side" },
+          h("span", { class: cls }, st.demand ? icEl("flame", 16, "currentColor", 2.4) : null, word),
+          watching ? h("div", { class: "muted", style: "font-size:13px;margin-top:6px" }, "Watching only: the Hive is unchanged") : null)),
+      h("div", { class: "facts" },
+        fact("rooms", "#ff8a3d", "Main rooms", st.main_wanting.length ? st.main_wanting.join(", ") : "None asking", "fire the boiler on their own"),
+        fact("thermo", "#64b5f6", "Smaller rooms", st.minor_wanting.length ? st.minor_wanting.join(", ") : "None asking", `fire it when ${st.min_minor_rooms} ask`),
+        fact("flame", b.firing ? "#ff8a3d" : "#90a4ae", "Boiler", b.firing ? "Firing" : "Idle", b.preset === "boost" ? "Hive boosting" : (b.state ? `Hive ${b.state} · hall ${deg(b.hall)}` : ""))),
+      st.note ? h("div", { class: "note" }, st.note) : null,
+      st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null);
+  }
   function radsCard(st) {
     const rads = (S.rads && S.rads.length ? S.rads : st.radiators || []).filter(r => r.has_valve);
     if (!rads.length) return null;
-    const calling = rads.filter(r => r.heating).map(r => r.name);
+    const asking = rads.filter(r => r.wants_heat).map(r => r.name);
     return h("div", { class: "card" },
-      h("div", { class: "sec" }, calling.length ? `Calling for heat: ${calling.join(", ")}` : "No radiator is calling for heat"),
-      h("div", { class: "rtiles" }, ...rads.map(r => h("button", { class: "rtile" + (r.heating ? " heat" : "") + (r.low_battery.length ? " low" : ""), onclick: () => { S.tab = "rads"; render(); } },
-        h("b", {}, r.name),
-        h("small", {}, r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.heating ? " · heating" : ""}` : "Valve not answering")))),
-      h("div", { class: "muted", style: "font-size:12px;margin-top:8px" }, `Each valve looks after its own room. The boiler still follows ${st.source_name || "the chosen thermometer"} for now.`));
+      h("div", { class: "sec" }, asking.length ? `Asking for heat: ${asking.join(", ")}` : "No room is asking for heat"),
+      h("div", { class: "rtiles" }, ...rads.map(r => h("button", { class: "rtile" + (r.wants_heat ? " heat" : "") + (r.low_battery.length ? " low" : ""), onclick: () => { S.tab = "rads"; render(); } },
+        h("b", {}, r.name, r.kind === "main" ? h("span", { class: "dot", title: "Main room" }) : null),
+        h("small", {}, r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.wants_heat ? " · wants heat" : r.heating ? " · valve open" : ""}` : "Valve not answering")))),
+      h("div", { class: "muted", style: "font-size:12px;margin-top:8px" }, st.using_rooms
+        ? `A main room (dotted) fires the boiler on its own; smaller rooms fire it when ${st.min_minor_rooms} ask.`
+        : `Each valve looks after its own room. The boiler follows ${st.source_name || "the chosen thermometer"}.`));
   }
   function roomsCard(rooms) {
     if (!rooms.length) return null;
@@ -217,14 +238,16 @@
     const st = S.state || {};
     const head = h("div", { class: "card", style: "margin-bottom:12px" },
       h("div", { class: "row" }, icEl("radiator", 22, "#ff8a3d"),
-        h("div", { class: "grow muted", style: "font-size:14px" }, `Each radiator valve keeps its room at the temperature set here, using the room's own thermostat where it has one. For now the boiler still runs from ${st.source_name || "the chosen thermometer"}, so a radiator only warms up while the boiler is on. New valves and thermostats appear here by themselves.`)));
+        h("div", { class: "grow muted", style: "font-size:14px" }, st.strategy === "rooms"
+          ? `Each room asks for heat when it drops below the temperature set here. A main room fires the boiler on its own; smaller rooms fire it when ${st.min_minor_rooms || 2} of them ask. ${st.mode === "control" ? "" : "Watching only for now: the Hive is unchanged. "}New valves and thermostats appear here by themselves.`
+          : `Each radiator valve keeps its room at the temperature set here. The boiler runs from ${st.source_name || "the chosen thermometer"}, so a radiator only warms up while the boiler is on.`)));
     if (!S.rads.length) return h("div", {}, head, h("div", { class: "card" }, "No radiator valves or room thermostats yet."));
     return h("div", {}, head, h("div", { class: "tgrid" }, S.rads.map(radTile)));
   }
   function radTile(r) {
     const tag = !r.has_valve ? h("span", { class: "tag" }, "No valve yet")
       : !r.valve_ok ? h("span", { class: "tag stale" }, "Valve not answering")
-      : r.heating ? h("span", { class: "tag heat" }, "Heating") : h("span", { class: "tag" }, "Shut");
+      : r.wants_heat ? h("span", { class: "tag heat" }, "Wants heat") : r.heating ? h("span", { class: "tag heat" }, "Valve open") : h("span", { class: "tag" }, "Warm enough");
     const where = r.where === "thermostat" ? `Room thermostat${r.humidity != null ? ` · ${Math.round(r.humidity)}% humidity` : ""}`
       : r.where === "radiator" ? (r.has_thermostat ? "Thermostat quiet, reading at the radiator" : "Read at the radiator (no room thermostat)")
       : "No reading";
@@ -244,10 +267,19 @@
       kids.push(h("div", { class: "rad-set" }, h("span", { class: "s" }, "Radiator set to"),
         h("div", { class: "stepper" }, h("button", { onclick: () => bump(-0.5) }, "−"), out, h("button", { onclick: () => bump(0.5) }, "+"))));
       if (r.has_thermostat && !r.linked) kids.push(h("div", { class: "s" }, "Not yet using the room thermostat"));
+      kids.push(h("div", { class: "rad-kind" },
+        h("span", { class: "s" }, r.kind === "main" ? "Main room: fires the boiler on its own" : "Smaller room: needs company to fire the boiler"),
+        h("button", { class: "btn small", onclick: () => setKind(r, r.kind === "main" ? "minor" : "main") }, r.kind === "main" ? "Make smaller" : "Make main")));
     }
     if (r.low_battery.length) kids.push(h("div", { class: "s bad", style: "margin-top:6px" }, `Battery low: ${r.low_battery.map(k => k === "valve" ? "valve" : "thermostat").join(" and ")}`));
     else if (Object.keys(r.battery).length) kids.push(h("div", { class: "s", style: "margin-top:6px" }, "Battery " + Object.entries(r.battery).map(([k, b]) => `${k === "valve" ? "valve" : "thermostat"} ${Math.round(b)}%`).join(" · ")));
     return h("div", { class: "ttile" + (r.heating ? " heating" : "") }, kids);
+  }
+  async function setKind(r, kind) {
+    const kinds = { ...(S.settings.room_kinds || {}) };
+    kinds[r.slug] = kind;
+    await saveSettings({ room_kinds: kinds }, `${r.name} is now a ${kind === "main" ? "main" : "smaller"} room`);
+    await load(["rads"]); render();
   }
   async function sendTarget(r) {
     const temp = S.pend[r.slug];
@@ -277,7 +309,7 @@
         t.fallback ? null : h("button", { class: "btn small", onclick: () => toggleShown(t, false) }, icEl("eyeoff", 16), "Hide")));
     const head = h("div", { class: "card", style: "margin-bottom:12px" },
       h("div", { class: "row" }, icEl("thermo", 22, "#64b5f6"),
-        h("div", { class: "grow muted", style: "font-size:14px" }, "Choose the thermometer that runs the heating, and a backup in case it goes quiet. New Zigbee thermometers appear here by themselves.")));
+        h("div", { class: "grow muted", style: "font-size:14px" }, (S.settings && S.settings.strategy === "rooms") ? "The rooms decide when the boiler runs. The thermometer chosen here is only used if no room is reporting, with its own backup behind it." : "Choose the thermometer that runs the heating, and a backup in case it goes quiet. New Zigbee thermometers appear here by themselves.")));
     const grid = h("div", { class: "tgrid" }, shown.map(tile));
     const extra = hidden.length ? h("div", { class: "card", style: "margin-top:12px" }, h("div", { class: "sec" }, `Hidden (${hidden.length})`),
       h("div", { class: "chips" }, hidden.map(t => h("button", { class: "chip btnchip", onclick: () => toggleShown(t, true) }, `${t.name} ${deg(t.temp)} · Show`)))) : null;
@@ -374,7 +406,7 @@
         s.mode === k ? icEl("check", 26, "none") : icEl(icon, 26, col, 2.2), label, h("small", {}, sub)))),
       h("div", { class: "muted", style: "font-size:14px;margin-top:12px;line-height:1.5" },
         s.mode === "control"
-          ? `The Hive is held at ${Number(s.floor).toFixed(0)}° as a safety net. When the chosen room needs heat, the app asks the Hive for a 30-minute boost and keeps renewing it; when the room is warm it cancels the boost. If the app ever stops, the boost runs out and the house sits at ${Number(s.floor).toFixed(0)}°.`
+          ? `The Hive is held at ${Number(s.floor).toFixed(0)}° as a safety net. When ${s.strategy === "rooms" ? "the rooms need" : "the chosen room needs"} heat, the app asks the Hive for a 30-minute boost and keeps renewing it; when the room is warm it cancels the boost. If the app ever stops, the boost runs out and the house sits at ${Number(s.floor).toFixed(0)}°.`
           : s.mode === "watch" ? "Watching: the app decides what it would do and logs it, but the Hive keeps running on its own schedule. A good way to check it behaves before letting it take over."
           : "Off: the app only records temperatures. The Hive runs on its own schedule."));
     const num = (key, label, sub, step, unit, min, max) => h("div", { class: "set" },
@@ -386,12 +418,20 @@
     const tuning = h("div", { class: "card" }, h("div", { class: "sec" }, "Temperatures and timing"), h("div", { class: "list" },
       num("floor", "Safety net", "What the Hive holds when no room needs heat, and if the app stops", 0.5, "°", 7, 19),
       num("away_temp", "Away", "Target while the house is set to Away", 0.5, "°", 7, 20),
-      num("hysteresis", "Comes on", "How far below target before the heat comes on", 0.1, "°", 0.1, 2),
-      num("overshoot", "Goes off", "How far above target before it goes off", 0.1, "°", 0, 2),
+      num("hysteresis", "Comes on (backup)", "Backup thermometer: how far below target before the heat comes on", 0.1, "°", 0.1, 2),
+      num("overshoot", "Goes off (backup)", "Backup thermometer: how far above target before it goes off", 0.1, "°", 0, 2),
       num("min_on", "Shortest run", "Once the boiler starts, keep it on at least this long", 1, " min", 2, 30),
       num("min_off", "Shortest rest", "Once it stops, keep it off at least this long", 1, " min", 2, 30),
       num("stale_minutes", "Thermometer timeout", "Ignore a thermometer that hasn't reported for this long", 15, " min", 15, 240)));
-    return h("div", { class: "grid2" }, h("div", {}, modeCard), h("div", {}, tuning, h("div", { class: "muted", style: "margin-top:10px;font-size:12px;text-align:right" }, `Version ${S.state ? S.state.version : ""}`)));
+    const strat = h("div", { class: "card" }, h("div", { class: "sec" }, "What decides when the boiler runs"),
+      h("div", { class: "seg", style: "grid-template-columns:1fr 1fr" }, [["rooms", "The rooms", "Each room asks for heat", "radiator", "#ff8a3d"], ["thermometer", "One thermometer", "The old way, as a backup", "thermo", "#64b5f6"]].map(([k, label, sub, icon, col]) =>
+        h("button", { class: (s.strategy || "rooms") === k ? "on" : "", onclick: () => saveSettings({ strategy: k }, k === "rooms" ? "Rooms now decide" : "One thermometer now decides") },
+          (s.strategy || "rooms") === k ? icEl("check", 26, "none") : icEl(icon, 26, col, 2.2), label, h("small", {}, sub)))),
+      h("div", { class: "list", style: "margin-top:10px" },
+        num("min_minor_rooms", "Smaller rooms needed", "How many smaller rooms must ask before they fire the boiler without a main room", 1, "", 1, 6),
+        num("room_hysteresis", "Room comes on", "How far below its target a room is before it asks for heat", 0.1, "°", 0.1, 2),
+        num("room_overshoot", "Room goes off", "How far above its target a room is before it stops asking", 0.1, "°", 0, 2)));
+    return h("div", { class: "grid2" }, h("div", {}, modeCard, strat), h("div", {}, tuning, h("div", { class: "muted", style: "margin-top:10px;font-size:12px;text-align:right" }, `Version ${S.state ? S.state.version : ""}`)));
   }
   function setMode(k) {
     if (k !== "control") return saveSettings({ mode: k }, k === "off" ? "Off: the Hive is back on its own schedule" : "Watching only");

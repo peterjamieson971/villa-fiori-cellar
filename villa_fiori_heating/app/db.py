@@ -60,6 +60,13 @@ DEFAULTS: dict[str, Any] = {
         "Bar": ["media_player.bar_tv", "media_player.stagger_inn", "switch.handheld_screen"],
         "Kitchen": ["media_player.kitchen"],
     },
+    # 0.3: rooms decide. Each room with a valve asks for heat on its own; the boiler fires when a main room
+    # asks, or when enough of the smaller rooms do. The thermometer above is only the backup.
+    "strategy": "rooms",                # rooms | thermometer
+    "room_kinds": {},                   # room slug -> "main" | "minor" (otherwise guessed from the name)
+    "min_minor_rooms": 2,               # smaller rooms that must be asking before they fire the boiler on their own
+    "room_hysteresis": 0.3,             # °C below a room's target before it asks for heat
+    "room_overshoot": 0.2,              # °C above a room's target before it stops asking
     "empty_after": 40,                  # minutes with nothing on before an evening room counts as empty
     "setback": 2.0,                     # °C an empty room would drop by
     "evening_from": "17:00",            # only treat "nothing on" as empty in the evening:

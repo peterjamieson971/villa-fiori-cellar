@@ -94,6 +94,16 @@ def is_in_use(st: dict[str, Any]) -> bool:
 
 
 LOW_BATTERY = 20
+# Rooms that fire the boiler on their own when they ask for heat. Everything else is a "smaller" room.
+MAIN_ROOMS = ("majlis", "snug", "dining", "kitchen", "bar", "office", "primary", "alison", "living", "lounge")
+
+
+def room_kind(slug: str, kinds: dict[str, str]) -> str:
+    k = (kinds or {}).get(slug)
+    if k in ("main", "minor"):
+        return k
+    return "main" if any(m in slug for m in MAIN_ROOMS) and "guest" not in slug else "minor"
+
 _VALVE = re.compile(r"^climate\.(.+)_radiator$")
 _THERMO = re.compile(r"^sensor\.(.+)_thermostat_temperature$")
 
@@ -142,6 +152,7 @@ class Controller:
         self.rooms: dict[str, dict[str, Any]] = {}   # per room: active, last_active, set_back
         self.calling: dict[str, bool] = {}            # radiator rooms: is the valve open, asking for heat
         self.low_battery: set[str] = set()            # devices already logged as low
+        self.room_want: dict[str, bool] = {}          # rooms deciding: is this room asking for heat
         self._task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ schedule
@@ -284,6 +295,21 @@ class Controller:
                                  + (f" ({temp:.1f}° / {tgt:.1f}°)" if temp is not None and tgt is not None else ""))
                 self.calling[slug] = heating
             sel = (r.get("sensor_select") or {}).get("state")
+            # Rooms deciding: does this room want heat? Needs a valve, a target and a fresh reading.
+            tgt_v = _num(va.get("temperature")) if valve_ok else None
+            v_fresh = v_seen is not None and now - v_seen <= stale
+            counted = valve_ok and tgt_v is not None and temp is not None and (t_fresh or v_fresh) \
+                and valve.get("state") != "off"
+            want = self.room_want.get(slug, False)
+            if counted:
+                if not want and temp <= tgt_v - float(s["room_hysteresis"]):
+                    want = True
+                elif want and temp >= tgt_v + float(s["room_overshoot"]):
+                    want = False
+            else:
+                want = False
+            if log_changes:
+                self.room_want[slug] = want
             out.append({
                 "slug": slug, "name": name, "temp": temp, "where": where,
                 "humidity": _num((r.get("humidity") or {}).get("state")),
@@ -295,6 +321,7 @@ class Controller:
                 "thermostat_fresh": t_fresh, "battery": batt,
                 "low_battery": [k for k, b in batt.items() if b <= LOW_BATTERY],
                 "valve_age_min": round((now - v_seen) / 60) if v_seen else None,
+                "kind": room_kind(slug, s.get("room_kinds") or {}), "counted": counted, "wants_heat": want,
             })
         out.sort(key=lambda x: x["name"].lower())
         return out
@@ -327,29 +354,49 @@ class Controller:
         tgt = await self.target()
         target = tgt["temp"]
 
+        rooms = await self.occupancy(s, states)
+        rads = await self.radiators(s, states)
+        calling = [r["name"] for r in rads if r["heating"]]
+        counted = [r for r in rads if r["counted"]]
+        wanting = [r for r in counted if r["wants_heat"]]
+        main_w = [r["name"] for r in wanting if r["kind"] == "main"]
+        minor_w = [r["name"] for r in wanting if r["kind"] == "minor"]
+        strategy = s.get("strategy") or "rooms"
+        using_rooms = strategy == "rooms" and bool(counted)
+
         # Demand, with a dead band and minimum on/off times so the boiler doesn't short-cycle.
         want = self.demand
         reason = ""
-        if temp is None:
+        if using_rooms:
+            need = int(s["min_minor_rooms"])
+            want = bool(main_w) or len(minor_w) >= need
+            if main_w or minor_w:
+                names = main_w + minor_w
+                listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+                if want:
+                    reason = f"{listed} {'wants' if len(names) == 1 else 'want'} heat"
+                else:
+                    reason = f"{listed} {'wants' if len(names) == 1 else 'want'} heat, but smaller rooms only fire the boiler when {need} ask"
+            else:
+                reason = f"All {len(counted)} rooms are warm enough"
+        elif temp is None:
             want, reason = False, "No reading, so leaving it to the Hive's own safety setting"
         elif not self.demand and temp <= target - float(s["hysteresis"]):
             want, reason = True, f"{temp:.1f}° is below {target:.1f}°"
         elif self.demand and temp >= target + float(s["overshoot"]):
             want, reason = False, f"{temp:.1f}° has reached {target:.1f}°"
+        if strategy == "rooms" and not counted:
+            note = "No room is reporting, so the backup thermometer is deciding" + (f". {note}" if note else "")
         if want != self.demand:
             held = now - self.changed_at
             limit = (float(s["min_on"]) if self.demand else float(s["min_off"])) * 60
-            if self.changed_at and held < limit and temp is not None:
+            if self.changed_at and held < limit and (temp is not None or using_rooms):
                 reason = f"Waiting {round((limit - held) / 60)} min before switching (protects the boiler)"
                 want = self.demand
             else:
                 self.demand, self.changed_at = want, now
                 verb = "Heat needed" if want else "Warm enough"
                 db.log_event("demand", f"{verb}: {reason}" + ("" if s["mode"] == "control" else " (watching only, the Hive wasn't changed)"))
-
-        rooms = await self.occupancy(s, states)
-        rads = await self.radiators(s, states)
-        calling = [r["name"] for r in rads if r["heating"]]
 
         boiler = await ha.state(s["boiler"])
         mode = s["mode"]
@@ -367,6 +414,9 @@ class Controller:
                        "hall": b_attr.get("current_temperature"), "firing": firing},
             "override": s.get("override"), "rooms": rooms,
             "radiators": rads, "calling": calling,
+            "strategy": strategy, "using_rooms": using_rooms, "rooms_counted": len(counted),
+            "rooms_wanting": [r["name"] for r in wanting], "main_wanting": main_w, "minor_wanting": minor_w,
+            "min_minor_rooms": int(s["min_minor_rooms"]),
         }
         db.add_sample({"ts": now, "temp": temp, "target": target, "demand": self.demand, "boiler": firing,
                        "source": source["entity_id"] if source else "", "temps": {t["entity_id"]: t["temp"] for t in therm if t["temp"] is not None}})
