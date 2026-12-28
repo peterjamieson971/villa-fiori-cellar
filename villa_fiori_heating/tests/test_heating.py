@@ -279,7 +279,7 @@ async def _rooms_decide_test():
         age = time.time() - t[0]
         ha.mock_set(f"climate.{slug}_radiator", "heat", age_s=age, friendly_name=f"{name} Radiator", current_temperature=tv, temperature=tgt, hvac_action="idle")
         ha.mock_set(f"sensor.{slug}_thermostat_temperature", tv, age_s=age, device_class="temperature", friendly_name=f"{name} Thermostat Temperature")
-    db.put("strategy", "rooms"); db.put("mode", "watch"); db.put("min_minor_rooms", 2); db.put("room_kinds", {})
+    db.put("strategy", "rooms"); db.put("mode", "watch"); db.put("min_minor_rooms", 2); db.put("room_kinds", {"kitchen": "main"}); db.put("plan_on", False)
     c6 = control.Controller(); c6.now = lambda: t[0]
     room("kitchen", "Kitchen", 20.5, 19); room("utility", "Utility", 19.5, 19); room("hall", "Hall", 21, 19)
     st = await c6.tick()
@@ -314,7 +314,7 @@ async def _rooms_decide_test():
     room("kitchen", "Kitchen", 18.0, 19)
     t[0] += 600; st = await c6.tick()
     check(not st["demand"] and st["minor_wanting"] == ["Kitchen"], f"kitchen marked as a smaller room no longer fires the boiler alone ({st['demand']}, {st['minor_wanting']}, {st['main_wanting']}, {st['reason']})")
-    db.put("room_kinds", {})
+    db.put("room_kinds", {"kitchen": "main"})
     for slug in ("kitchen", "utility", "hall"):
         ha.mock_states.pop(f"climate.{slug}_radiator"); ha.mock_states.pop(f"sensor.{slug}_thermostat_temperature")
     t[0] += 600; st = await c6.tick()
@@ -327,6 +327,73 @@ async def _rooms_decide_test():
     check(not st["using_rooms"] and st["source"] == db.get("primary"), f"thermometer strategy still works ({st['source']}, {st['note']})")
 
 asyncio.run(_rooms_decide_test())
+
+# ---------------------------------------------------------------- comfort plan (0.4)
+async def _plan_test():
+    s = db.all_settings() | {"day_from": "06:00", "night_from": "21:30", "main_day": 20.5, "main_night": 17.0,
+                             "other_day": 19.0, "other_night": 16.0, "away_temp": 15.0}
+    base = datetime.fromtimestamp(time.time()).replace(hour=0, minute=0, second=0, microsecond=0)
+    at = lambda h, m=0: (base.replace(hour=h, minute=m)).timestamp()
+    p = control.room_plan("main", s, at(14), False)
+    check(p["temp"] == 20.5 and p["period"] == "day" and datetime.fromtimestamp(p["until"]).strftime("%H:%M") == "21:30", "main room, afternoon: 20.5° until 21:30")
+    p = control.room_plan("minor", s, at(23), False)
+    check(p["temp"] == 16.0 and p["period"] == "night" and datetime.fromtimestamp(p["until"]).strftime("%H:%M") == "06:00", "other room, 23:00: 16° until 06:00")
+    p1, p2 = control.room_plan("main", s, at(23), False), control.room_plan("main", s, at(3), False)
+    check(p1["temp"] == 17.0 and p1["key"] != control.room_plan("main", s, at(14), False)["key"], "main room overnight: 17°")
+    check(p2["temp"] == 17.0 and datetime.fromtimestamp(p2["until"]).strftime("%H:%M") == "06:00", "03:00 is still last night, until 06:00")
+    check(control.room_plan("main", s, at(14), True)["temp"] == 15.0, "Away: away temperature")
+    # guest rooms and the primary suite
+    s2 = s | {"guest_empty": 14.0, "primary_morning_from": "06:00", "primary_morning_to": "08:30",
+              "primary_morning": 19.0, "primary_day": 17.0, "primary_night": 16.0}
+    check(control.room_profile("guest_room_1", {}) == "guest" and control.room_profile("jack_and_jill", {}) == "guest"
+          and control.room_profile("primary_suite", {}) == "primary" and control.room_profile("majlis", {}) == "main"
+          and control.room_profile("kitchen", {}) == "standard", "room plans guessed from names")
+    g = control.room_plan("guest", s2, at(14), False, guests=False)
+    check(g["temp"] == 14.0 and g["until"] is None, "guest room, nobody staying: 14°")
+    check(control.room_plan("guest", s2, at(14), False, guests=True)["temp"] == 19.0, "guest room, guests staying: normal 19°")
+    m = control.room_plan("primary", s2, at(7), False)
+    check(m["temp"] == 19.0 and datetime.fromtimestamp(m["until"]).strftime("%H:%M") == "08:30", "primary suite 07:00: 19° warm-up until 08:30")
+    d = control.room_plan("primary", s2, at(12), False)
+    check(d["temp"] == 17.0 and datetime.fromtimestamp(d["until"]).strftime("%H:%M") == "21:30", "primary suite midday: 17° until 21:30")
+    n = control.room_plan("primary", s2, at(23), False)
+    check(n["temp"] == 16.0 and datetime.fromtimestamp(n["until"]).strftime("%H:%M") == "06:00", "primary suite overnight: 16° until the 06:00 warm-up")
+
+    check(control.room_kind("majlis", {}) == "main" and control.room_kind("office", {}) == "main" and control.room_kind("dining_room", {}) == "main"
+          and control.room_kind("kitchen", {}) == "minor" and control.room_kind("alisons_office", {}) == "minor", "main rooms: Majlis, office, snug, dining")
+
+    # control mode: the plan is sent to the valve, a hand change holds, the next period resets it
+    db.put("strategy", "rooms"); db.put("mode", "control"); db.put("plan_on", True); db.put("room_kinds", {})
+    for k, v in (("day_from", "06:00"), ("night_from", "21:30"), ("main_day", 20.5), ("main_night", 17.0), ("other_day", 19.0), ("other_night", 16.0)):
+        db.put(k, v)
+    t = [at(14)]
+    c7 = control.Controller(); c7.now = lambda: t[0]
+    def setv(slug, tv, tgt):
+        age = time.time() - t[0]
+        ha.mock_set(f"climate.{slug}_radiator", "heat", age_s=age, friendly_name=f"{slug.title()} Radiator", current_temperature=tv, temperature=tgt, hvac_action="idle")
+        ha.mock_set(f"sensor.{slug}_thermostat_temperature", tv, age_s=age, device_class="temperature", friendly_name=f"{slug.title()} Thermostat Temperature")
+    setv("majlis", 20.0, 19)
+    ha.mock_calls.clear()
+    rads = {r["slug"]: r for r in await c7.radiators()}
+    sc = [x for x in calls("set_temperature") if x["data"]["entity_id"] == "climate.majlis_radiator"]
+    check(sc and sc[-1]["data"]["temperature"] == 20.5 and rads["majlis"]["judged_against"] == 20.5, "control: Majlis valve set to its 20.5° plan")
+    setv("majlis", 20.0, 22.0)            # a person turns it up
+    t[0] += 300; ha.mock_calls.clear()
+    rads = {r["slug"]: r for r in await c7.radiators()}
+    check(rads["majlis"]["override"] and not calls("set_temperature") and rads["majlis"]["judged_against"] == 22.0, "a hand change holds until the next change")
+    t[0] = at(22); ha.mock_calls.clear()
+    setv("majlis", 20.0, 22.0)
+    rads = {r["slug"]: r for r in await c7.radiators()}
+    sc = calls("set_temperature")
+    check(sc and sc[-1]["data"]["temperature"] == 17.0 and not rads["majlis"]["override"], "at 21:30 the plan takes over again: 17° overnight")
+    db.put("mode", "watch")
+    c8 = control.Controller(); c8.now = lambda: t[0]; ha.mock_calls.clear()
+    setv("majlis", 20.0, 22.0)
+    rads = {r["slug"]: r for r in await c8.radiators()}
+    check(not calls("set_temperature") and rads["majlis"]["judged_against"] == 17.0, "watching: valve left alone, room judged against the plan")
+    for slug in ("majlis",):
+        ha.mock_states.pop(f"climate.{slug}_radiator"); ha.mock_states.pop(f"sensor.{slug}_thermostat_temperature")
+
+asyncio.run(_plan_test())
 
 print(f"\n{len(fails)} failures")
 sys.exit(1 if fails else 0)

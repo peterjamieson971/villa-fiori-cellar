@@ -95,14 +95,72 @@ def is_in_use(st: dict[str, Any]) -> bool:
 
 LOW_BATTERY = 20
 # Rooms that fire the boiler on their own when they ask for heat. Everything else is a "smaller" room.
-MAIN_ROOMS = ("majlis", "snug", "dining", "kitchen", "bar", "office", "primary", "alison", "living", "lounge")
+# Peter's focus rooms (28 Dec 2026): the Majlis, his office, the snug and the dining room.
+MAIN_ROOMS = ("majlis", "office", "snug", "dining", "living", "lounge")
 
 
 def room_kind(slug: str, kinds: dict[str, str]) -> str:
     k = (kinds or {}).get(slug)
     if k in ("main", "minor"):
         return k
-    return "main" if any(m in slug for m in MAIN_ROOMS) and "guest" not in slug else "minor"
+    return "main" if any(m in slug for m in MAIN_ROOMS) and not any(x in slug for x in ("guest", "alison")) else "minor"
+
+
+def room_profile(slug: str, profiles: dict[str, str], kinds: dict[str, str] | None = None) -> str:
+    """Which comfort plan a room follows: main, standard, guest or primary."""
+    p = (profiles or {}).get(slug)
+    if p in ("main", "standard", "guest", "primary"):
+        return p
+    if "guest" in slug or "jack" in slug:
+        return "guest"
+    if "primary" in slug or "master" in slug:
+        return "primary"
+    return "main" if room_kind(slug, kinds or {}) == "main" else "standard"
+
+
+def _period(ts: float, start_hhmm: str, end_hhmm: str) -> tuple[bool, datetime, datetime]:
+    """Is ts inside the daily window [start, end)? Also the window (or gap) it is in, as datetimes."""
+    dt = datetime.fromtimestamp(ts)
+    midnight = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+    a, b = _mins(start_hhmm), _mins(end_hhmm)
+    for day in (-1, 0, 1):
+        s0 = midnight + timedelta(days=day, minutes=a)
+        e0 = midnight + timedelta(days=day, minutes=b)
+        if e0 <= s0:
+            e0 += timedelta(days=1)
+        if s0 <= dt < e0:
+            return True, s0, e0
+    # Outside: the gap runs from the last end to the next start.
+    ends = [midnight + timedelta(days=d, minutes=b) for d in (-1, 0, 1)]
+    starts = [midnight + timedelta(days=d, minutes=a) for d in (-1, 0, 1, 2)]
+    gs = max(e for e in ends if e <= dt)
+    ge = min(x for x in starts if x > dt)
+    return False, gs, ge
+
+
+def room_plan(profile: str, s: dict[str, Any], ts: float, away: bool, guests: bool = False) -> dict[str, Any]:
+    """The comfort plan for a room now: its temperature, which period it is, and when that period ends."""
+    if away:
+        return {"temp": float(s["away_temp"]), "period": "away", "key": "away", "until": None, "label": "away"}
+    if profile == "guest" and not guests:
+        return {"temp": float(s["guest_empty"]), "period": "empty", "key": "guest-empty", "until": None, "label": "no guests staying"}
+    if profile == "primary":
+        morning, ms, me = _period(ts, s["primary_morning_from"], s["primary_morning_to"])
+        if morning:
+            return {"temp": float(s["primary_morning"]), "period": "morning", "key": f"morning:{ms:%Y-%m-%d}", "until": me.timestamp(), "label": "morning warm-up"}
+    day, ps, pe = _period(ts, s["day_from"], s["night_from"])
+    period = "day" if day else "night"
+    if profile == "primary":
+        temp = float(s[f"primary_{period}"])
+        if day:   # the day period for the primary suite ends at night_from but starts after the morning warm-up
+            _, _, pe = _period(ts, s["day_from"], s["night_from"])
+        else:     # overnight ends when the morning warm-up starts
+            _, _, pe = _period(ts, s["night_from"], s["primary_morning_from"])
+    else:
+        temp = float(s[f"{'main' if profile == 'main' else 'other'}_{period}"])
+    return {"temp": temp, "period": period, "key": f"{period}:{ps:%Y-%m-%d %H%M}", "until": pe.timestamp(),
+            "label": f"{period} comfort" if profile != "primary" else f"{period}, kept cool"}
+
 
 _VALVE = re.compile(r"^climate\.(.+)_radiator$")
 _THERMO = re.compile(r"^sensor\.(.+)_thermostat_temperature$")
@@ -153,6 +211,7 @@ class Controller:
         self.calling: dict[str, bool] = {}            # radiator rooms: is the valve open, asking for heat
         self.low_battery: set[str] = set()            # devices already logged as low
         self.room_want: dict[str, bool] = {}          # rooms deciding: is this room asking for heat
+        self.pushed: dict[str, tuple[str, float]] = {}  # comfort plan: (period key, temperature) last sent to each valve
         self._task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ schedule
@@ -260,7 +319,13 @@ class Controller:
         stale = float(s["stale_minutes"]) * 60
         names = s.get("names") or {}
         out = []
-        for slug, r in find_rooms(states if states is not None else await ha.states()).items():
+        states = states if states is not None else await ha.states()
+        hm = next((x for x in states if x["entity_id"] == s.get("house_mode")), None)
+        away = bool(hm and hm.get("state") == "Away")
+        ge = next((x for x in states if x["entity_id"] == s.get("guests_entity")), None)
+        guests = bool(ge and ge.get("state") == "on")
+        controlling = s["mode"] == "control" and (s.get("strategy") or "rooms") == "rooms" and bool(s.get("plan_on", True))
+        for slug, r in find_rooms(states).items():
             valve, thermo = r.get("valve"), r.get("thermo")
             va = (valve or {}).get("attributes", {})
             vname = va.get("friendly_name") or ""
@@ -295,8 +360,31 @@ class Controller:
                                  + (f" ({temp:.1f}° / {tgt:.1f}°)" if temp is not None and tgt is not None else ""))
                 self.calling[slug] = heating
             sel = (r.get("sensor_select") or {}).get("state")
+            # The comfort plan, and (in control) keeping the valve on it unless someone has changed it by hand.
+            kind = room_kind(slug, s.get("room_kinds") or {})
+            profile = room_profile(slug, s.get("room_profiles") or {}, s.get("room_kinds") or {})
+            plan = room_plan(profile, s, now, away, guests)
+            valve_t = _num(va.get("temperature")) if valve_ok else None
+            override = False
+            if s.get("plan_on", True) and valve_ok:
+                pushed = self.pushed.get(slug)
+                if pushed and pushed[0] == plan["key"] and valve_t is not None and abs(valve_t - pushed[1]) > 0.05:
+                    override = True        # changed by hand (or by a guest) since the plan set it: hold until the next change
+                elif controlling and log_changes and (valve_t is None or abs(valve_t - plan["temp"]) > 0.05):
+                    await ha.call_service("climate", "set_temperature", {"entity_id": valve["entity_id"], "temperature": plan["temp"]})
+                    db.log_event("plan", f"{name} radiator set to {plan['temp']:g}° ({plan['label']})")
+                    self.pushed[slug] = (plan["key"], plan["temp"])
+                    valve_t = plan["temp"]
+                elif controlling and log_changes:
+                    self.pushed[slug] = (plan["key"], plan["temp"])
             # Rooms deciding: does this room want heat? Needs a valve, a target and a fresh reading.
-            tgt_v = _num(va.get("temperature")) if valve_ok else None
+            # Watching: judge rooms against the plan (what they'd be set to). In control: against the valve itself.
+            if not valve_ok:
+                tgt_v = None
+            elif override or controlling or not s.get("plan_on", True):
+                tgt_v = valve_t
+            else:
+                tgt_v = plan["temp"]
             v_fresh = v_seen is not None and now - v_seen <= stale
             counted = valve_ok and tgt_v is not None and temp is not None and (t_fresh or v_fresh) \
                 and valve.get("state") != "off"
@@ -321,7 +409,10 @@ class Controller:
                 "thermostat_fresh": t_fresh, "battery": batt,
                 "low_battery": [k for k, b in batt.items() if b <= LOW_BATTERY],
                 "valve_age_min": round((now - v_seen) / 60) if v_seen else None,
-                "kind": room_kind(slug, s.get("room_kinds") or {}), "counted": counted, "wants_heat": want,
+                "kind": kind, "counted": counted, "wants_heat": want,
+                "plan": plan["temp"], "plan_period": plan["period"], "plan_until": plan["until"], "plan_label": plan["label"],
+                "profile": profile,
+                "override": override, "judged_against": tgt_v,
             })
         out.sort(key=lambda x: x["name"].lower())
         return out
@@ -417,6 +508,9 @@ class Controller:
             "strategy": strategy, "using_rooms": using_rooms, "rooms_counted": len(counted),
             "rooms_wanting": [r["name"] for r in wanting], "main_wanting": main_w, "minor_wanting": minor_w,
             "min_minor_rooms": int(s["min_minor_rooms"]),
+            "guests": bool((next((x for x in states if x["entity_id"] == s.get("guests_entity")), None) or {}).get("state") == "on"),
+            "guests_entity_found": any(x["entity_id"] == s.get("guests_entity") for x in states),
+            "plan_on": bool(s.get("plan_on", True)),
         }
         db.add_sample({"ts": now, "temp": temp, "target": target, "demand": self.demand, "boiler": firing,
                        "source": source["entity_id"] if source else "", "temps": {t["entity_id"]: t["temp"] for t in therm if t["temp"] is not None}})

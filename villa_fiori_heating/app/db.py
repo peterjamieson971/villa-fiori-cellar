@@ -67,6 +67,20 @@ DEFAULTS: dict[str, Any] = {
     "min_minor_rooms": 2,               # smaller rooms that must be asking before they fire the boiler on their own
     "room_hysteresis": 0.3,             # °C below a room's target before it asks for heat
     "room_overshoot": 0.2,              # °C above a room's target before it stops asking
+    # 0.4: the comfort plan. Rooms are kept comfortable all day and allowed to cool overnight; in control mode the
+    # app sets each radiator to its room's plan, and a change made by hand (or by a guest) holds until the next change.
+    "plan_on": True,
+    "day_from": "06:00",
+    "night_from": "21:30",
+    "main_day": 20.5, "main_night": 17.0,       # Majlis, office, snug, dining
+    "other_day": 19.0, "other_night": 16.0,     # everywhere else
+    # Guest rooms (and their shower room) only heat while guests are staying; otherwise they sit low.
+    "guests_entity": "input_boolean.guests_staying",
+    "guest_empty": 14.0,
+    # The primary suite: a warm-up in the morning, otherwise kept cool.
+    "primary_morning_from": "06:00", "primary_morning_to": "08:30",
+    "primary_morning": 19.0, "primary_day": 17.0, "primary_night": 16.0,
+    "room_profiles": {},                        # room slug -> main | standard | guest | primary (otherwise guessed)
     "empty_after": 40,                  # minutes with nothing on before an evening room counts as empty
     "setback": 2.0,                     # °C an empty room would drop by
     "evening_from": "17:00",            # only treat "nothing on" as empty in the evening:

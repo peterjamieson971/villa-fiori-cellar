@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+- **Comfort plan.** Rooms are comfortable all day and cool overnight. All times and temperatures can be changed on the Schedule screen.
+  - Main rooms (Majlis, office, snug, dining room): 20.5° from 06:00, 17° from 21:30.
+  - Other rooms: 19° by day, 16° overnight.
+  - **Guest rooms** (and the Jack and Jill shower room): 14° unless "Guests staying" is on. When it is, they follow the normal plan. The switch is on the Schedule screen (input_boolean.guests_staying).
+  - **Primary suite:** 19° warm-up from 06:00 to 08:30, then 17° for the rest of the day and 16° overnight.
+  - Each room's tile shows its plan, and the plan can be changed per room.
+- **In control:** the app sets each radiator to its room's plan. A change made by hand, for example a guest using the guest screen, holds until the next change in the plan.
+- **Watching:** radiators are left alone, but each room is judged against the plan, so the log shows how the plan would behave.
+- Main rooms (the ones that fire the boiler on their own) are now just the Majlis, office, snug and dining room.
+
 ## 0.3.0
 
 - **Rooms decide.** There's no lead thermometer any more.

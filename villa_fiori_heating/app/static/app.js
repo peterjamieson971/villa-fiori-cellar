@@ -267,6 +267,12 @@
       kids.push(h("div", { class: "rad-set" }, h("span", { class: "s" }, "Radiator set to"),
         h("div", { class: "stepper" }, h("button", { onclick: () => bump(-0.5) }, "−"), out, h("button", { onclick: () => bump(0.5) }, "+"))));
       if (r.has_thermostat && !r.linked) kids.push(h("div", { class: "s" }, "Not yet using the room thermostat"));
+      if (r.plan != null) kids.push(h("div", { class: "s", style: "margin-top:6px" }, r.override
+        ? `Changed by hand · the plan (${deg(r.plan)}) takes over${r.plan_until ? " at " + hhmm(r.plan_until) : " later"}`
+        : `Plan ${deg(r.plan)} · ${r.plan_label}${r.plan_until ? " until " + hhmm(r.plan_until) : ""}`));
+      const PROF = { main: "Main room plan", standard: "Standard plan", guest: "Guest room plan", primary: "Primary suite plan" };
+      kids.push(h("div", { class: "rad-kind" }, h("span", { class: "s" }, PROF[r.profile] || "Plan"),
+        h("select", { class: "sel", onchange: e => setProfile(r, e.target.value) }, Object.entries(PROF).map(([k, v]) => { const o = h("option", { value: k }, v.replace(" plan", "")); if (k === r.profile) o.selected = true; return o; }))));
       kids.push(h("div", { class: "rad-kind" },
         h("span", { class: "s" }, r.kind === "main" ? "Main room: fires the boiler on its own" : "Smaller room: needs company to fire the boiler"),
         h("button", { class: "btn small", onclick: () => setKind(r, r.kind === "main" ? "minor" : "main") }, r.kind === "main" ? "Make smaller" : "Make main")));
@@ -274,6 +280,12 @@
     if (r.low_battery.length) kids.push(h("div", { class: "s bad", style: "margin-top:6px" }, `Battery low: ${r.low_battery.map(k => k === "valve" ? "valve" : "thermostat").join(" and ")}`));
     else if (Object.keys(r.battery).length) kids.push(h("div", { class: "s", style: "margin-top:6px" }, "Battery " + Object.entries(r.battery).map(([k, b]) => `${k === "valve" ? "valve" : "thermostat"} ${Math.round(b)}%`).join(" · ")));
     return h("div", { class: "ttile" + (r.heating ? " heating" : "") }, kids);
+  }
+  async function setProfile(r, prof) {
+    const p = { ...(S.settings.room_profiles || {}) };
+    p[r.slug] = prof;
+    await saveSettings({ room_profiles: p }, `${r.name} now follows the ${prof} plan`);
+    await load(["rads"]); render();
   }
   async function setKind(r, kind) {
     const kinds = { ...(S.settings.room_kinds || {}) };
@@ -328,6 +340,38 @@
   // ---------------------------------------------------------------- Schedule
   const COLD = 14, HOT = 23;
   function tempColour(t) { const f = Math.max(0, Math.min(1, (t - COLD) / (HOT - COLD))); const r = Math.round(60 + f * 195), g = Math.round(130 + (1 - Math.abs(f - .5) * 2) * 40 - f * 40), b = Math.round(230 - f * 190); return `rgb(${r},${g},${b})`; }
+  function planCard() {
+    const s = S.settings || {}, st = S.state || {};
+    const save = (body, msg) => saveSettings(body, msg).then(() => load(["rads"]).then(render));
+    const tstep = (key, delta) => { let m = +s[key].slice(0, 2) * 60 + +s[key].slice(3) + delta; m = (m + 1440) % 1440;
+      save({ [key]: `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}` }); };
+    const trow = (key, label, sub) => h("div", { class: "set" }, h("div", {}, h("div", { style: "font-weight:600" }, label), h("div", { class: "s" }, sub)),
+      h("div", { class: "stepper" }, h("button", { onclick: () => tstep(key, -15) }, "−"), h("output", {}, s[key]), h("button", { onclick: () => tstep(key, 15) }, "+")));
+    const crow = (key, label, sub, min = 7, max = 25) => h("div", { class: "set" }, h("div", {}, h("div", { style: "font-weight:600" }, label), h("div", { class: "s" }, sub)),
+      h("div", { class: "stepper" }, h("button", { onclick: () => save({ [key]: Math.max(min, Number(s[key]) - 0.5) }) }, "−"),
+        h("output", { style: `color:${tempColour(Number(s[key]))}` }, `${Number(s[key]).toFixed(1)}°`),
+        h("button", { onclick: () => save({ [key]: Math.min(max, Number(s[key]) + 0.5) }) }, "+")));
+    const guestsBtn = h("button", { class: "btn" + (st.guests ? " primary" : ""), style: "min-width:150px", onclick: async () => {
+        try { S.state = await api("api/guests", { method: "POST", body: { staying: !st.guests } }); await load(["rads", "events"]); render(); toast(st.guests ? "No guests: guest rooms set back" : "Guests staying: guest rooms heating"); }
+        catch (e) { toast(e.message); } } }, st.guests ? "Guests staying" : "No guests");
+    return h("div", { class: "card", style: "margin-bottom:12px" },
+      h("div", { class: "row", style: "justify-content:space-between" }, h("div", { class: "sec", style: "margin:0" }, "Comfort plan"),
+        h("button", { class: "btn small", onclick: () => save({ plan_on: !s.plan_on }, s.plan_on ? "Comfort plan off: radiators left as set" : "Comfort plan on") }, s.plan_on ? "On · turn off" : "Off · turn on")),
+      h("div", { class: "muted", style: "font-size:13px;margin:6px 0 4px" }, st.mode === "control"
+        ? "The app sets every radiator to its room's plan. A change made by hand, or by a guest, holds until the next change in the plan."
+        : "Watching: rooms are judged against this plan, but the radiators are left as they are until the app is in control."),
+      h("div", { class: "grid2", style: "gap:16px" },
+        h("div", { class: "list" },
+          trow("day_from", "Day starts", "Comfortable from"), trow("night_from", "Night starts", "Allowed to cool from"),
+          crow("main_day", "Main rooms, day", "Majlis, office, snug, dining"), crow("main_night", "Main rooms, night", "Overnight"),
+          crow("other_day", "Other rooms, day", "Kitchen, hall, utility, bar and the rest"), crow("other_night", "Other rooms, night", "Overnight")),
+        h("div", { class: "list" },
+          h("div", { class: "set" }, h("div", {}, h("div", { style: "font-weight:600" }, "Guest rooms"), h("div", { class: "s" }, st.guests ? "Guests staying: guest rooms follow the normal plan" : "Nobody staying: guest rooms and their shower room sit low")), guestsBtn),
+          crow("guest_empty", "Guest rooms, empty", "When nobody is staying", 7, 20),
+          trow("primary_morning_from", "Primary suite warm-up from", "Morning"), trow("primary_morning_to", "Primary suite warm-up until", "Morning"),
+          crow("primary_morning", "Primary suite, warm-up", "Morning"), crow("primary_day", "Primary suite, rest of day", "Kept cool"), crow("primary_night", "Primary suite, night", "Overnight"))),
+      st.guests_entity_found === false ? h("div", { class: "note" }, "The Guests staying switch isn't set up in Home Assistant yet.") : null);
+  }
   function viewSchedule() {
     const sc = S.sched;
     if (!sc) return h("div", { class: "card" }, "Loading…");
@@ -335,7 +379,7 @@
     const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
     const mins = a => +a.slice(0, 2) * 60 + +a.slice(3);
     const card = h("div", { class: "card" },
-      h("div", { class: "day scalerow" }, h("div", { class: "sec", style: "margin:0" }, "Weekly schedule"),
+      h("div", { class: "day scalerow" }, h("div", { class: "sec", style: "margin:0" }, (S.state && S.state.using_rooms) ? "Backup thermometer schedule" : "Weekly schedule"),
         h("div", { class: "scale" }, ["00:00", "06:00", "12:00", "18:00", "24:00"].map((t, i) => h("span", { style: `left:${i * 25}%` }, t))), h("div", {})));
     const list = h("div", { class: "list" });
     sc.days.forEach(d => {
@@ -351,8 +395,8 @@
         bar,
         icEl("cog", 20, "#8796a8", 2)));
     });
-    card.append(list, h("div", { class: "muted", style: "font-size:13px;margin-top:8px" }, "Each change holds until the next one, overnight included. Tap a day to change it."));
-    return card;
+    card.append(list, h("div", { class: "muted", style: "font-size:13px;margin-top:8px" }, (S.state && S.state.using_rooms) ? "Only used if the rooms stop reporting. Each change holds until the next one. Tap a day to change it." : "Each change holds until the next one, overnight included. Tap a day to change it."));
+    return h("div", {}, planCard(), card);
   }
   function editDay(d) {
     let pts = d.points.map(p => ({ ...p }));

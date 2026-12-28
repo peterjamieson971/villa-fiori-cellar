@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import db
+from . import db, ha
 from .control import DAYS, Controller
 from .version import VERSION
 
@@ -126,6 +126,19 @@ async def room_target(slug: str, body: RoomTargetIn):
     return r
 
 
+class GuestsIn(BaseModel):
+    staying: bool
+
+
+@app.post("/api/guests")
+async def guests(body: GuestsIn):
+    ent = db.get("guests_entity")
+    await ha.call_service("input_boolean", "turn_on" if body.staying else "turn_off", {"entity_id": ent})
+    db.log_event("plan", "Guests staying: guest rooms heat to the normal plan" if body.staying else "No guests: guest rooms set back")
+    controller.pushed.clear()
+    return await controller.tick()
+
+
 @app.get("/api/history")
 def history(hours: float = 24):
     rows = db.samples(time.time() - hours * 3600)
@@ -157,6 +170,20 @@ class SettingsIn(BaseModel):
     min_minor_rooms: int | None = Field(None, ge=1, le=6)
     room_hysteresis: float | None = Field(None, ge=0.1, le=2)
     room_overshoot: float | None = Field(None, ge=0, le=2)
+    plan_on: bool | None = None
+    day_from: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    night_from: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    main_day: float | None = Field(None, ge=10, le=25)
+    main_night: float | None = Field(None, ge=7, le=25)
+    other_day: float | None = Field(None, ge=10, le=25)
+    other_night: float | None = Field(None, ge=7, le=25)
+    guest_empty: float | None = Field(None, ge=7, le=20)
+    primary_morning_from: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    primary_morning_to: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    primary_morning: float | None = Field(None, ge=10, le=25)
+    primary_day: float | None = Field(None, ge=7, le=25)
+    primary_night: float | None = Field(None, ge=7, le=25)
+    room_profiles: dict[str, str] | None = None
 
 
 @app.get("/api/settings")
@@ -171,6 +198,8 @@ async def save_settings(body: SettingsIn):
         raise HTTPException(400, "Mode must be off, watch or control")
     if "strategy" in changes and changes["strategy"] not in ("rooms", "thermometer"):
         raise HTTPException(400, "Strategy must be rooms or thermometer")
+    if "room_profiles" in changes and any(v not in ("main", "standard", "guest", "primary") for v in changes["room_profiles"].values()):
+        raise HTTPException(400, "Unknown room plan")
     if "room_kinds" in changes and any(v not in ("main", "minor") for v in changes["room_kinds"].values()):
         raise HTTPException(400, "Each room must be main or minor")
     before = db.all_settings()
@@ -183,6 +212,13 @@ async def save_settings(body: SettingsIn):
     if "strategy" in changes and changes["strategy"] != before.get("strategy"):
         db.log_event("mode", "Rooms now decide when the boiler runs" if changes["strategy"] == "rooms"
                      else "One thermometer now decides when the boiler runs")
+    plan_keys = ("plan_on", "day_from", "night_from", "main_day", "main_night", "other_day", "other_night", "guest_empty",
+                 "primary_morning_from", "primary_morning_to", "primary_morning", "primary_day", "primary_night", "room_profiles")
+    if any(k in changes and changes[k] != before.get(k) for k in plan_keys):
+        a = db.all_settings()
+        db.log_event("plan", f"Comfort plan: {a['day_from']}–{a['night_from']} main rooms {float(a['main_day']):g}°, others {float(a['other_day']):g}°; "
+                             f"overnight {float(a['main_night']):g}° / {float(a['other_night']):g}°" + ("" if a["plan_on"] else " (switched off)"))
+        controller.pushed.clear()      # re-apply the plan on the next check
     if "primary" in changes and changes["primary"] != before["primary"]:
         db.log_event("primary", f"The heating now follows {changes['primary']}")
     await controller.tick()
