@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- **The snug is a room,** using its Velux sensor as its thermostat until it has its own. As a main room, it fires the boiler on its own when it's below its plan.
+- **Rooms with a thermometer but no valve yet** (the snug, office and bar) now ask for heat against their plan. Their radiators are always open.
+- When the snug's valve is fitted ("Snug Radiator"), it joins the same room and keeps using the Velux sensor until a "Snug Thermostat" is added.
+
 ## 0.4.0
 
 - **Comfort plan.** Rooms are comfortable all day and cool overnight. All times and temperatures can be changed on the Schedule screen.

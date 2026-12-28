@@ -80,7 +80,11 @@ DEFAULTS: dict[str, Any] = {
     # The primary suite: a warm-up in the morning, otherwise kept cool.
     "primary_morning_from": "06:00", "primary_morning_to": "08:30",
     "primary_morning": 19.0, "primary_day": 17.0, "primary_night": 16.0,
-    "room_profiles": {},                        # room slug -> main | standard | guest | primary (otherwise guessed)
+    "room_profiles": {},
+    # Rooms with a thermometer but no valve yet still ask for heat against their plan (their radiator is always open).
+    "count_sensor_rooms": True,
+    # Extra thermometers to use as a room's thermostat until it has its own: room slug -> entity id.
+    "room_sensors": {"snug": "sensor.snug_snug_room_temperature"},                        # room slug -> main | standard | guest | primary (otherwise guessed)
     "empty_after": 40,                  # minutes with nothing on before an evening room counts as empty
     "setback": 2.0,                     # °C an empty room would drop by
     "evening_from": "17:00",            # only treat "nothing on" as empty in the evening:

@@ -158,14 +158,14 @@
       st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null);
   }
   function radsCard(st) {
-    const rads = (S.rads && S.rads.length ? S.rads : st.radiators || []).filter(r => r.has_valve);
+    const rads = (S.rads && S.rads.length ? S.rads : st.radiators || []).filter(r => r.has_valve || r.counted);
     if (!rads.length) return null;
     const asking = rads.filter(r => r.wants_heat).map(r => r.name);
     return h("div", { class: "card" },
       h("div", { class: "sec" }, asking.length ? `Asking for heat: ${asking.join(", ")}` : "No room is asking for heat"),
       h("div", { class: "rtiles" }, ...rads.map(r => h("button", { class: "rtile" + (r.wants_heat ? " heat" : "") + (r.low_battery.length ? " low" : ""), onclick: () => { S.tab = "rads"; render(); } },
         h("b", {}, r.name, r.kind === "main" ? h("span", { class: "dot", title: "Main room" }) : null),
-        h("small", {}, r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.wants_heat ? " · wants heat" : r.heating ? " · valve open" : ""}` : "Valve not answering")))),
+        h("small", {}, !r.has_valve ? `${deg(r.temp)} · plan ${deg(r.plan)}${r.wants_heat ? " · wants heat" : ""}` : r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.wants_heat ? " · wants heat" : r.heating ? " · valve open" : ""}` : "Valve not answering")))),
       h("div", { class: "muted", style: "font-size:12px;margin-top:8px" }, st.using_rooms
         ? `A main room (dotted) fires the boiler on its own; smaller rooms fire it when ${st.min_minor_rooms} ask.`
         : `Each valve looks after its own room. The boiler follows ${st.source_name || "the chosen thermometer"}.`));
@@ -245,10 +245,10 @@
     return h("div", {}, head, h("div", { class: "tgrid" }, S.rads.map(radTile)));
   }
   function radTile(r) {
-    const tag = !r.has_valve ? h("span", { class: "tag" }, "No valve yet")
+    const tag = !r.has_valve ? (r.wants_heat ? h("span", { class: "tag heat" }, "Wants heat") : h("span", { class: "tag" }, "No valve yet"))
       : !r.valve_ok ? h("span", { class: "tag stale" }, "Valve not answering")
       : r.wants_heat ? h("span", { class: "tag heat" }, "Wants heat") : r.heating ? h("span", { class: "tag heat" }, "Valve open") : h("span", { class: "tag" }, "Warm enough");
-    const where = r.where === "thermostat" ? `Room thermostat${r.humidity != null ? ` · ${Math.round(r.humidity)}% humidity` : ""}`
+    const where = r.where === "thermostat" ? (r.borrowed ? "Velux sensor, until the room has its own thermostat" : `Room thermostat${r.humidity != null ? ` · ${Math.round(r.humidity)}% humidity` : ""}`)
       : r.where === "radiator" ? (r.has_thermostat ? "Thermostat quiet, reading at the radiator" : "Read at the radiator (no room thermostat)")
       : "No reading";
     const kids = [
@@ -277,6 +277,8 @@
         h("span", { class: "s" }, r.kind === "main" ? "Main room: fires the boiler on its own" : "Smaller room: needs company to fire the boiler"),
         h("button", { class: "btn small", onclick: () => setKind(r, r.kind === "main" ? "minor" : "main") }, r.kind === "main" ? "Make smaller" : "Make main")));
     }
+    if (!r.has_valve && r.sensor_only && r.plan != null) kids.push(h("div", { class: "s", style: "margin-top:10px" },
+      `No valve yet, so its radiator is always open. Asks for heat against its plan: ${deg(r.plan)} · ${r.plan_label}${r.plan_until ? " until " + hhmm(r.plan_until) : ""}`));
     if (r.low_battery.length) kids.push(h("div", { class: "s bad", style: "margin-top:6px" }, `Battery low: ${r.low_battery.map(k => k === "valve" ? "valve" : "thermostat").join(" and ")}`));
     else if (Object.keys(r.battery).length) kids.push(h("div", { class: "s", style: "margin-top:6px" }, "Battery " + Object.entries(r.battery).map(([k, b]) => `${k === "valve" ? "valve" : "thermostat"} ${Math.round(b)}%`).join(" · ")));
     return h("div", { class: "ttile" + (r.heating ? " heating" : "") }, kids);

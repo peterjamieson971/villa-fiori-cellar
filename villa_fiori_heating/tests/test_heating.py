@@ -48,6 +48,7 @@ ha.mock_set("sensor.dullatur_road_cpu_temperature_2", 55, device_class="temperat
 ha.mock_set("input_select.house_mode", "Home")
 
 today = datetime.fromtimestamp(clock[0]).weekday()
+db.put("strategy", "thermometer")      # the first tests cover the one-thermometer way
 
 with TestClient(app) as c:
     # --- schedule: every day 20° from midnight
@@ -231,7 +232,9 @@ async def _radiators_test():
     thermo("bar", "Bar Thermostat", 24.8, batt=12)
     c4 = control.Controller()
     rads = {r["slug"]: r for r in await c4.radiators()}
-    check(set(rads) == {"kitchen", "hall", "bar"}, f"rooms found from valves and thermostats → {sorted(rads)}")
+    check(set(rads) == {"kitchen", "hall", "bar", "snug"}, f"rooms found from valves and thermostats (snug via its Velux sensor) → {sorted(rads)}")
+    check(rads["snug"]["name"] == "Snug" and rads["snug"]["sensor_only"] and rads["snug"]["borrowed"] == "sensor.snug_snug_room_temperature",
+          "snug: a room from its Velux sensor, no valve yet")
     k = rads["kitchen"]
     check(k["name"] == "Kitchen" and k["where"] == "thermostat" and k["humidity"] == 45 and k["linked"] and k["target"] == 19,
           "kitchen: named, reads the room thermostat, linked, target 19")
@@ -392,6 +395,14 @@ async def _plan_test():
     check(not calls("set_temperature") and rads["majlis"]["judged_against"] == 17.0, "watching: valve left alone, room judged against the plan")
     for slug in ("majlis",):
         ha.mock_states.pop(f"climate.{slug}_radiator"); ha.mock_states.pop(f"sensor.{slug}_thermostat_temperature")
+    # the snug, by its Velux sensor, asks for heat against its main-room plan and fires the boiler on its own
+    t[0] = at(14)
+    ha.mock_set("sensor.snug_snug_room_temperature", 18.0, age_s=time.time() - t[0], device_class="temperature", friendly_name="Snug room temperature")
+    c9 = control.Controller(); c9.now = lambda: t[0]
+    st = await c9.tick()
+    sn = next(r for r in st["radiators"] if r["slug"] == "snug")
+    check(sn["wants_heat"] and sn["judged_against"] == 20.5 and "Snug" in st["main_wanting"] and st["demand"],
+          f"snug at 18° vs its 20.5° plan wants heat and fires the boiler ({st['reason']})")
 
 asyncio.run(_plan_test())
 

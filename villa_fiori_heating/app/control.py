@@ -180,8 +180,9 @@ def _strip(name: str, *ends: str) -> str:
     return name
 
 
-def find_rooms(states: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """slug -> {"valve": state, "thermo": state, ...} for every room with a radiator valve or room thermostat."""
+def find_rooms(states: list[dict[str, Any]], extra: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+    """slug -> {"valve": state, "thermo": state, ...} for every room with a radiator valve or room thermostat.
+    `extra` maps a room to another thermometer to use until the room has its own thermostat (e.g. the snug's Velux)."""
     by_id = {st["entity_id"]: st for st in states}
     rooms: dict[str, dict[str, Any]] = {}
     for st in states:
@@ -190,6 +191,10 @@ def find_rooms(states: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             m = rx.match(eid)
             if m:
                 rooms.setdefault(m.group(1), {})[kind] = st
+    for slug, ent in (extra or {}).items():
+        if ent in by_id and not rooms.get(slug, {}).get("thermo"):
+            rooms.setdefault(slug, {})["thermo"] = by_id[ent]
+            rooms[slug]["borrowed"] = ent
     for slug, r in rooms.items():
         r["humidity"] = by_id.get(f"sensor.{slug}_thermostat_humidity")
         r["valve_battery"] = by_id.get(f"sensor.{slug}_radiator_battery")
@@ -325,12 +330,13 @@ class Controller:
         ge = next((x for x in states if x["entity_id"] == s.get("guests_entity")), None)
         guests = bool(ge and ge.get("state") == "on")
         controlling = s["mode"] == "control" and (s.get("strategy") or "rooms") == "rooms" and bool(s.get("plan_on", True))
-        for slug, r in find_rooms(states).items():
+        for slug, r in find_rooms(states, s.get("room_sensors") or {}).items():
             valve, thermo = r.get("valve"), r.get("thermo")
             va = (valve or {}).get("attributes", {})
             vname = va.get("friendly_name") or ""
             tname = ((thermo or {}).get("attributes", {}) or {}).get("friendly_name") or ""
-            name = names.get(f"room:{slug}") or (_strip(vname, " Radiator") if vname else
+            name = names.get(f"room:{slug}") or (slug.replace("_", " ").title() if r.get("borrowed") and not vname else None) \
+                or (_strip(vname, " Radiator") if vname else
                                                  _strip(tname, " Thermostat Temperature", " Temperature", " Thermostat")) or slug.replace("_", " ").title()
             t_temp, t_seen = reading(thermo)
             t_fresh = t_temp is not None and t_seen is not None and now - t_seen <= stale
@@ -379,15 +385,18 @@ class Controller:
                     self.pushed[slug] = (plan["key"], plan["temp"])
             # Rooms deciding: does this room want heat? Needs a valve, a target and a fresh reading.
             # Watching: judge rooms against the plan (what they'd be set to). In control: against the valve itself.
-            if not valve_ok:
+            sensor_only = not valve and bool(s.get("count_sensor_rooms", True)) and bool(s.get("plan_on", True))
+            if sensor_only:
+                tgt_v = plan["temp"]          # no valve yet: the radiator is always open, so judge the room against its plan
+            elif not valve_ok:
                 tgt_v = None
             elif override or controlling or not s.get("plan_on", True):
                 tgt_v = valve_t
             else:
                 tgt_v = plan["temp"]
             v_fresh = v_seen is not None and now - v_seen <= stale
-            counted = valve_ok and tgt_v is not None and temp is not None and (t_fresh or v_fresh) \
-                and valve.get("state") != "off"
+            counted = (sensor_only and t_fresh) or (valve_ok and tgt_v is not None and temp is not None and (t_fresh or v_fresh)
+                                                   and valve.get("state") != "off")
             want = self.room_want.get(slug, False)
             if counted:
                 if not want and temp <= tgt_v - float(s["room_hysteresis"]):
@@ -411,7 +420,7 @@ class Controller:
                 "valve_age_min": round((now - v_seen) / 60) if v_seen else None,
                 "kind": kind, "counted": counted, "wants_heat": want,
                 "plan": plan["temp"], "plan_period": plan["period"], "plan_until": plan["until"], "plan_label": plan["label"],
-                "profile": profile,
+                "profile": profile, "sensor_only": sensor_only, "borrowed": r.get("borrowed"),
                 "override": override, "judged_against": tgt_v,
             })
         out.sort(key=lambda x: x["name"].lower())
