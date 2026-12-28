@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Fixed the floor plan's Back button showing where it can't work (the kitchen Nest Hub). The hub's own Back button takes you back instead.
+
 ## 0.5.0
 
 - **Live floor plan** at /floorplan: the house in 3D (or flat), ground and first floor. Each room is coloured by heat, lights, or TV and music.

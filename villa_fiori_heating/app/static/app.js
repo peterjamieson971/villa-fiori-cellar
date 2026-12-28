@@ -3,7 +3,9 @@
   "use strict";
   const $app = document.getElementById("app");
   const params = new URLSearchParams(location.search);
-  const TABLET = (params.get("tablet") || "").startsWith("/") ? params.get("tablet") : "";
+  // Back only works when the dashboard around us is on the same site (the tablet); on a Nest Hub (cast) it isn't.
+  const sameTop = (() => { try { return top === self || !!top.location.href; } catch (_) { return false; } })();
+  const TABLET = sameTop && (params.get("tablet") || "").startsWith("/") ? params.get("tablet") : "";
   if (TABLET) document.documentElement.classList.add("tab");
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
   const S = { tab: "now", state: null, therm: [], rads: [], pend: {}, sched: null, settings: null, hist: [], events: [] };
