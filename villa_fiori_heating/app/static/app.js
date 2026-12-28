@@ -151,8 +151,8 @@
           h("span", { class: cls }, st.demand ? icEl("flame", 16, "currentColor", 2.4) : null, word),
           watching ? h("div", { class: "muted", style: "font-size:13px;margin-top:6px" }, "Watching only: the Hive is unchanged") : null)),
       h("div", { class: "facts" },
-        fact("rooms", "#ff8a3d", "Main rooms", st.main_wanting.length ? st.main_wanting.join(", ") : "None asking", "fire the boiler on their own"),
-        fact("thermo", "#64b5f6", "Smaller rooms", st.minor_wanting.length ? st.minor_wanting.join(", ") : "None asking", `fire it when ${st.min_minor_rooms} ask`),
+        fact("rooms", "#ff8a3d", "Main rooms", st.main_wanting.length ? st.main_wanting.join(", ") : "None cold", "any one turns the boiler on"),
+        fact("thermo", "#64b5f6", "Smaller rooms", st.minor_wanting.length ? st.minor_wanting.join(", ") : "None cold", `boiler waits until ${st.min_minor_rooms} of these are cold${st.minor_floor ? `, or one drops below ${st.minor_floor}°` : ""}`),
         fact("flame", b.firing ? "#ff8a3d" : "#90a4ae", "Boiler", b.firing ? "Firing" : "Idle", b.preset === "boost" ? "Hive boosting" : (b.state ? `Hive ${b.state} · hall ${deg(b.hall)}` : ""))),
       st.note ? h("div", { class: "note" }, st.note) : null,
       st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null);
@@ -167,7 +167,7 @@
         h("b", {}, r.name, r.kind === "main" ? h("span", { class: "dot", title: "Main room" }) : null),
         h("small", {}, !r.has_valve ? `${deg(r.temp)} · plan ${deg(r.plan)}${r.wants_heat ? " · wants heat" : ""}` : r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.wants_heat ? " · wants heat" : r.heating ? " · valve open" : ""}` : "Valve not answering")))),
       h("div", { class: "muted", style: "font-size:12px;margin-top:8px" }, st.using_rooms
-        ? `A main room (dotted) fires the boiler on its own; smaller rooms fire it when ${st.min_minor_rooms} ask.`
+        ? `A cold main room (dotted) turns the boiler on by itself. Smaller rooms only turn it on once ${st.min_minor_rooms} of them are cold${st.minor_floor ? `, or if one drops below ${st.minor_floor}°` : ""}, so one chilly utility room doesn't run the whole house.`
         : `Each valve looks after its own room. The boiler follows ${st.source_name || "the chosen thermometer"}.`));
   }
   function roomsCard(rooms) {
@@ -239,7 +239,7 @@
     const head = h("div", { class: "card", style: "margin-bottom:12px" },
       h("div", { class: "row" }, icEl("radiator", 22, "#ff8a3d"),
         h("div", { class: "grow muted", style: "font-size:14px" }, st.strategy === "rooms"
-          ? `Each room asks for heat when it drops below the temperature set here. A main room fires the boiler on its own; smaller rooms fire it when ${st.min_minor_rooms || 2} of them ask. ${st.mode === "control" ? "" : "Watching only for now: the Hive is unchanged. "}New valves and thermostats appear here by themselves.`
+          ? `Each room asks for heat when it drops below the temperature set here. A cold main room turns the boiler on by itself. Smaller rooms only turn it on once ${st.min_minor_rooms || 2} of them are cold. ${st.mode === "control" ? "" : "Watching only for now: the Hive is unchanged. "}New valves and thermostats appear here by themselves.`
           : `Each radiator valve keeps its room at the temperature set here. The boiler runs from ${st.source_name || "the chosen thermometer"}, so a radiator only warms up while the boiler is on.`)));
     if (!S.rads.length) return h("div", {}, head, h("div", { class: "card" }, "No radiator valves or room thermostats yet."));
     return h("div", {}, head, h("div", { class: "tgrid" }, S.rads.map(radTile)));
@@ -274,7 +274,7 @@
       kids.push(h("div", { class: "rad-kind" }, h("span", { class: "s" }, PROF[r.profile] || "Plan"),
         h("select", { class: "sel", onchange: e => setProfile(r, e.target.value) }, Object.entries(PROF).map(([k, v]) => { const o = h("option", { value: k }, v.replace(" plan", "")); if (k === r.profile) o.selected = true; return o; }))));
       kids.push(h("div", { class: "rad-kind" },
-        h("span", { class: "s" }, r.kind === "main" ? "Main room: fires the boiler on its own" : "Smaller room: needs company to fire the boiler"),
+        h("span", { class: "s" }, r.kind === "main" ? "Main room: turns the boiler on by itself when cold" : "Smaller room: the boiler waits until other small rooms are cold too"),
         h("button", { class: "btn small", onclick: () => setKind(r, r.kind === "main" ? "minor" : "main") }, r.kind === "main" ? "Make smaller" : "Make main")));
     }
     if (!r.has_valve && r.sensor_only && r.plan != null) kids.push(h("div", { class: "s", style: "margin-top:10px" },
@@ -474,7 +474,8 @@
         h("button", { class: (s.strategy || "rooms") === k ? "on" : "", onclick: () => saveSettings({ strategy: k }, k === "rooms" ? "Rooms now decide" : "One thermometer now decides") },
           (s.strategy || "rooms") === k ? icEl("check", 26, "none") : icEl(icon, 26, col, 2.2), label, h("small", {}, sub)))),
       h("div", { class: "list", style: "margin-top:10px" },
-        num("min_minor_rooms", "Smaller rooms needed", "How many smaller rooms must ask before they fire the boiler without a main room", 1, "", 1, 6),
+        num("minor_floor", "Smaller room frost floor", "A smaller room colder than this turns the boiler on by itself (0 turns this off)", 0.5, "°", 0, 18),
+        num("min_minor_rooms", "Smaller rooms needed", "How many smaller rooms must be cold before the boiler comes on for them (when no main room needs heat)", 1, "", 1, 6),
         num("room_hysteresis", "Room comes on", "How far below its target a room is before it asks for heat", 0.1, "°", 0.1, 2),
         num("room_overshoot", "Room goes off", "How far above its target a room is before it stops asking", 0.1, "°", 0, 2)));
     return h("div", { class: "grid2" }, h("div", {}, modeCard, strat), h("div", {}, tuning, h("div", { class: "muted", style: "margin-top:10px;font-size:12px;text-align:right" }, `Version ${S.state ? S.state.version : ""}`)));

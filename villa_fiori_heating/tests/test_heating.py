@@ -289,8 +289,18 @@ async def _rooms_decide_test():
     check(st["using_rooms"] and not st["demand"] and "warm enough" in st["reason"], f"all rooms warm → no heat ({st['reason']})")
     room("utility", "Utility", 18.0, 19)
     t[0] += 600; st = await c6.tick()
-    check(not st["demand"] and st["minor_wanting"] == ["Utility"] and "only fire the boiler when 2 ask" in st["reason"],
+    check(not st["demand"] and st["minor_wanting"] == ["Utility"] and "waits until 2 smaller rooms are cold" in st["reason"],
           f"one smaller room cold → waits for a second ({st['reason']})")
+    room("utility", "Utility", 13.5, 19)
+    t[0] += 600; st = await c6.tick()
+    check(st["demand"] and st["minor_cold"] == ["utility"] and "below 14°" in st["reason"],
+          f"smaller room below its 14° floor → heat on its own ({st['reason']})")
+    room("utility", "Utility", 14.2, 19)
+    t[0] += 600; st = await c6.tick()
+    check(st["demand"] and st["minor_cold"] == ["utility"], "frost floor holds until 0.5° above it")
+    room("utility", "Utility", 18.0, 19)
+    t[0] += 600; st = await c6.tick()
+    check(not st["demand"] and st["minor_cold"] == [], f"back above the floor → waits for a second room again ({st['reason']})")
     room("hall", "Hall", 18.2, 19)
     t[0] += 600; st = await c6.tick()
     check(st["demand"] and set(st["minor_wanting"]) == {"Utility", "Hall"}, f"two smaller rooms cold → heat ({st['reason']})")

@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import db, ha
+from . import db, ha, house
 from .control import DAYS, Controller
 from .version import VERSION
 
@@ -168,6 +168,7 @@ class SettingsIn(BaseModel):
     strategy: str | None = None
     room_kinds: dict[str, str] | None = None
     min_minor_rooms: int | None = Field(None, ge=1, le=6)
+    minor_floor: float | None = Field(None, ge=0, le=18)
     room_hysteresis: float | None = Field(None, ge=0.1, le=2)
     room_overshoot: float | None = Field(None, ge=0, le=2)
     plan_on: bool | None = None
@@ -299,6 +300,32 @@ async def cancel_boost():
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/floorplan")
+def floorplan_page():
+    return FileResponse(STATIC / "floorplan.html")
+
+
+@app.get("/api/house")
+async def house_state():
+    if not controller.status:
+        await controller.tick()
+    states = await ha.states()
+    rads = await controller.radiators(states=states, log_changes=False)
+    return house.build(states, rads, controller.status)
+
+
+class ToggleIn(BaseModel):
+    entity_id: str
+
+
+@app.post("/api/house/toggle")
+async def house_toggle(body: ToggleIn):
+    if body.entity_id not in house.switchable():
+        raise HTTPException(403, "That can't be switched from the floor plan")
+    await house.toggle(body.entity_id)
+    return {"ok": True}
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

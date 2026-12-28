@@ -216,6 +216,7 @@ class Controller:
         self.calling: dict[str, bool] = {}            # radiator rooms: is the valve open, asking for heat
         self.low_battery: set[str] = set()            # devices already logged as low
         self.room_want: dict[str, bool] = {}          # rooms deciding: is this room asking for heat
+        self.minor_cold: set[str] = set()             # smaller rooms below their frost floor
         self.pushed: dict[str, tuple[str, float]] = {}  # comfort plan: (period key, temperature) last sent to each valve
         self._task: asyncio.Task | None = None
 
@@ -469,14 +470,27 @@ class Controller:
         reason = ""
         if using_rooms:
             need = int(s["min_minor_rooms"])
-            want = bool(main_w) or len(minor_w) >= need
-            if main_w or minor_w:
+            floor_t = float(s.get("minor_floor") or 0)
+            cold = []
+            for r in counted:
+                if r["kind"] != "minor" or r.get("temp") is None or not floor_t:
+                    continue
+                was = r["slug"] in self.minor_cold
+                if r["temp"] < floor_t or (was and r["temp"] < floor_t + 0.5):
+                    cold.append(r)
+            if {r["slug"] for r in cold} - self.minor_cold:
+                db.log_event("rooms", " and ".join(r["name"] for r in cold) + f" below {floor_t:.0f}°: heating on its own")
+            self.minor_cold = {r["slug"] for r in cold}
+            want = bool(main_w) or len(minor_w) >= need or bool(cold)
+            if cold and not main_w and len(minor_w) < need:
+                reason = " and ".join(r["name"] for r in cold) + f" {'is' if len(cold) == 1 else 'are'} below {floor_t:.0f}°, so the boiler comes on for {'it' if len(cold) == 1 else 'them'} alone"
+            elif main_w or minor_w:
                 names = main_w + minor_w
                 listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
                 if want:
                     reason = f"{listed} {'wants' if len(names) == 1 else 'want'} heat"
                 else:
-                    reason = f"{listed} {'wants' if len(names) == 1 else 'want'} heat, but smaller rooms only fire the boiler when {need} ask"
+                    reason = f"{listed} {'wants' if len(names) == 1 else 'want'} heat, but the boiler waits until {need} smaller rooms are cold"
             else:
                 reason = f"All {len(counted)} rooms are warm enough"
         elif temp is None:
@@ -516,7 +530,8 @@ class Controller:
             "radiators": rads, "calling": calling,
             "strategy": strategy, "using_rooms": using_rooms, "rooms_counted": len(counted),
             "rooms_wanting": [r["name"] for r in wanting], "main_wanting": main_w, "minor_wanting": minor_w,
-            "min_minor_rooms": int(s["min_minor_rooms"]),
+            "min_minor_rooms": int(s["min_minor_rooms"]), "minor_floor": float(s.get("minor_floor") or 0),
+            "minor_cold": sorted(self.minor_cold),
             "guests": bool((next((x for x in states if x["entity_id"] == s.get("guests_entity")), None) or {}).get("state") == "on"),
             "guests_entity_found": any(x["entity_id"] == s.get("guests_entity") for x in states),
             "plan_on": bool(s.get("plan_on", True)),

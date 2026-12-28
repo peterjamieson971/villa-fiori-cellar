@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- **Live floor plan** at /floorplan: the house in 3D (or flat), ground and first floor. Each room is coloured by heat, lights, or TV and music.
+  - Tap a room to see its temperature, its plan, and what's on. Change its target if it has a valve, and switch its lights.
+  - TVs, Velux windows and the garage door are shown but not controlled from the plan.
+- **Smaller room frost floor** (14° by default): a smaller room colder than this turns the boiler on by itself, so the utility can't get too cold.
+- Plainer wording for how main and smaller rooms decide when the boiler runs.
+
 ## 0.4.1
 
 - **The snug is a room,** using its Velux sensor as its thermostat until it has its own. As a main room, it fires the boiler on its own when it's below its plan.
