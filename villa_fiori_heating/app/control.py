@@ -490,7 +490,7 @@ class Controller:
                 if want:
                     reason = f"{listed} {'wants' if len(names) == 1 else 'want'} heat"
                 else:
-                    reason = f"{listed} {'wants' if len(names) == 1 else 'want'} heat, but the boiler waits until {need} smaller rooms are cold"
+                    reason = f"{listed} {'wants' if len(names) == 1 else 'want'} heat, but the boiler waits until {['no', 'one', 'two', 'three', 'four', 'five', 'six'][need] if need <= 6 else need} smaller rooms are cold"
             else:
                 reason = f"All {len(counted)} rooms are warm enough"
         elif temp is None:

@@ -27,6 +27,8 @@
     return r.json();
   }
   function toast(msg) { const t = h("div", { class: "toast" }, msg); document.body.append(t); setTimeout(() => t.remove(), 2600); }
+  const WORDS = ["no", "one", "two", "three", "four", "five", "six"];
+  const nw = n => WORDS[Number(n)] || String(n);
   const deg = v => v == null ? "–" : `${Number(v).toFixed(1)}°`;
   const hhmm = ts => new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   function ago(min) { if (min == null) return "never"; if (min < 1) return "just now"; if (min < 60) return `${min} min ago`; const hrs = Math.round(min / 60); return hrs < 48 ? `${hrs} h ago` : `${Math.round(hrs / 24)} days ago`; }
@@ -152,7 +154,7 @@
           watching ? h("div", { class: "muted", style: "font-size:13px;margin-top:6px" }, "Watching only: the Hive is unchanged") : null)),
       h("div", { class: "facts" },
         fact("rooms", "#ff8a3d", "Main rooms", st.main_wanting.length ? st.main_wanting.join(", ") : "None cold", "any one turns the boiler on"),
-        fact("thermo", "#64b5f6", "Smaller rooms", st.minor_wanting.length ? st.minor_wanting.join(", ") : "None cold", `boiler waits until ${st.min_minor_rooms} of these are cold${st.minor_floor ? `, or one drops below ${st.minor_floor}°` : ""}`),
+        fact("thermo", "#64b5f6", "Smaller rooms", st.minor_wanting.length ? st.minor_wanting.join(", ") : "None cold", `boiler waits until ${nw(st.min_minor_rooms)} of these are cold${st.minor_floor ? `, or one drops below ${st.minor_floor}°` : ""}`),
         fact("flame", b.firing ? "#ff8a3d" : "#90a4ae", "Boiler", b.firing ? "Firing" : "Idle", b.preset === "boost" ? "Hive boosting" : (b.state ? `Hive ${b.state} · hall ${deg(b.hall)}` : ""))),
       st.note ? h("div", { class: "note" }, st.note) : null,
       st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null);
@@ -167,7 +169,7 @@
         h("b", {}, r.name, r.kind === "main" ? h("span", { class: "dot", title: "Main room" }) : null),
         h("small", {}, !r.has_valve ? `${deg(r.temp)} · plan ${deg(r.plan)}${r.wants_heat ? " · wants heat" : ""}` : r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.wants_heat ? " · wants heat" : r.heating ? " · valve open" : ""}` : "Valve not answering")))),
       h("div", { class: "muted", style: "font-size:12px;margin-top:8px" }, st.using_rooms
-        ? `A cold main room (dotted) turns the boiler on by itself. Smaller rooms only turn it on once ${st.min_minor_rooms} of them are cold${st.minor_floor ? `, or if one drops below ${st.minor_floor}°` : ""}, so one chilly utility room doesn't run the whole house.`
+        ? `A cold main room (dotted) turns the boiler on by itself. Smaller rooms only turn it on once ${nw(st.min_minor_rooms)} of them are cold${st.minor_floor ? `, or if one drops below ${st.minor_floor}°` : ""}, so one chilly utility room doesn't run the whole house.`
         : `Each valve looks after its own room. The boiler follows ${st.source_name || "the chosen thermometer"}.`));
   }
   function roomsCard(rooms) {
@@ -239,7 +241,7 @@
     const head = h("div", { class: "card", style: "margin-bottom:12px" },
       h("div", { class: "row" }, icEl("radiator", 22, "#ff8a3d"),
         h("div", { class: "grow muted", style: "font-size:14px" }, st.strategy === "rooms"
-          ? `Each room asks for heat when it drops below the temperature set here. A cold main room turns the boiler on by itself. Smaller rooms only turn it on once ${st.min_minor_rooms || 2} of them are cold. ${st.mode === "control" ? "" : "Watching only for now: the Hive is unchanged. "}New valves and thermostats appear here by themselves.`
+          ? `Each room asks for heat when it drops below the temperature set here. A cold main room turns the boiler on by itself. Smaller rooms only turn it on once ${nw(st.min_minor_rooms || 2)} of them are cold. ${st.mode === "control" ? "" : "Watching only for now: the Hive is unchanged. "}New valves and thermostats appear here by themselves.`
           : `Each radiator valve keeps its room at the temperature set here. The boiler runs from ${st.source_name || "the chosen thermometer"}, so a radiator only warms up while the boiler is on.`)));
     if (!S.rads.length) return h("div", {}, head, h("div", { class: "card" }, "No radiator valves or room thermostats yet."));
     return h("div", {}, head, h("div", { class: "tgrid" }, S.rads.map(radTile)));

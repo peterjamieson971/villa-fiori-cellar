@@ -289,7 +289,7 @@ async def _rooms_decide_test():
     check(st["using_rooms"] and not st["demand"] and "warm enough" in st["reason"], f"all rooms warm → no heat ({st['reason']})")
     room("utility", "Utility", 18.0, 19)
     t[0] += 600; st = await c6.tick()
-    check(not st["demand"] and st["minor_wanting"] == ["Utility"] and "waits until 2 smaller rooms are cold" in st["reason"],
+    check(not st["demand"] and st["minor_wanting"] == ["Utility"] and "waits until two smaller rooms are cold" in st["reason"],
           f"one smaller room cold → waits for a second ({st['reason']})")
     room("utility", "Utility", 13.5, 19)
     t[0] += 600; st = await c6.tick()
