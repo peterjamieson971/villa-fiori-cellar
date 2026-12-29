@@ -478,7 +478,8 @@
         h("button", { class: (s.strategy || "rooms") === k ? "on" : "", onclick: () => saveSettings({ strategy: k }, k === "rooms" ? "Rooms now decide" : "One thermometer now decides") },
           (s.strategy || "rooms") === k ? icEl("check", 26, "none") : icEl(icon, 26, col, 2.2), label, h("small", {}, sub)))),
       h("div", { class: "list", style: "margin-top:10px" },
-        num("minor_floor", "Smaller room frost floor", "A smaller room colder than this turns the boiler on by itself (0 turns this off)", 0.5, "°", 0, 18),
+        num("minor_floor", "Smaller room frost floor (day)", "A smaller room colder than this turns the boiler on by itself (0 turns this off)", 0.5, "°", 0, 18),
+        num("minor_floor_night", "Smaller room frost floor (night)", "The same overnight, from the night start to the day start. Lower saves gas (0 turns it off at night)", 0.5, "°", 0, 18),
         num("min_minor_rooms", "Smaller rooms needed", "How many smaller rooms must be cold before the boiler comes on for them (when no main room needs heat)", 1, "", 1, 6),
         num("room_hysteresis", "Room comes on", "How far below its target a room is before it asks for heat", 0.1, "°", 0.1, 2),
         num("room_overshoot", "Room goes off", "How far above its target a room is before it stops asking", 0.1, "°", 0, 2)));

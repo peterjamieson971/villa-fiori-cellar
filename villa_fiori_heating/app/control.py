@@ -471,6 +471,9 @@ class Controller:
         if using_rooms:
             need = int(s["min_minor_rooms"])
             floor_t = float(s.get("minor_floor") or 0)
+            night_floor = s.get("minor_floor_night")
+            if night_floor is not None and _period(now, s["night_from"], s["day_from"])[0]:
+                floor_t = float(night_floor or 0)
             cold = []
             for r in counted:
                 if r["kind"] != "minor" or r.get("temp") is None or not floor_t:
@@ -530,7 +533,7 @@ class Controller:
             "radiators": rads, "calling": calling,
             "strategy": strategy, "using_rooms": using_rooms, "rooms_counted": len(counted),
             "rooms_wanting": [r["name"] for r in wanting], "main_wanting": main_w, "minor_wanting": minor_w,
-            "min_minor_rooms": int(s["min_minor_rooms"]), "minor_floor": float(s.get("minor_floor") or 0),
+            "min_minor_rooms": int(s["min_minor_rooms"]), "minor_floor": float(s.get("minor_floor") or 0), "minor_floor_night": s.get("minor_floor_night"),
             "minor_cold": sorted(self.minor_cold),
             "guests": bool((next((x for x in states if x["entity_id"] == s.get("guests_entity")), None) or {}).get("state") == "on"),
             "guests_entity_found": any(x["entity_id"] == s.get("guests_entity") for x in states),

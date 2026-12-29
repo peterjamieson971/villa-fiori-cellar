@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- **Night frost floor for smaller rooms** (10° by default, 21:30–06:00). The utility no longer turns the boiler on overnight unless it drops below 10°. The 14° floor still applies by day. Both are in Settings.
+
 ## 0.5.1
 
 - Fixed the floor plan's Back button showing where it can't work (the kitchen Nest Hub). The hub's own Back button takes you back instead.

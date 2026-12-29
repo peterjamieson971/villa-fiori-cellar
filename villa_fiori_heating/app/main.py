@@ -169,6 +169,7 @@ class SettingsIn(BaseModel):
     room_kinds: dict[str, str] | None = None
     min_minor_rooms: int | None = Field(None, ge=1, le=6)
     minor_floor: float | None = Field(None, ge=0, le=18)
+    minor_floor_night: float | None = Field(None, ge=0, le=18)
     room_hysteresis: float | None = Field(None, ge=0.1, le=2)
     room_overshoot: float | None = Field(None, ge=0, le=2)
     plan_on: bool | None = None

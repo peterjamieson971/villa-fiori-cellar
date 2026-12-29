@@ -301,6 +301,21 @@ async def _rooms_decide_test():
     room("utility", "Utility", 18.0, 19)
     t[0] += 600; st = await c6.tick()
     check(not st["demand"] and st["minor_cold"] == [], f"back above the floor → waits for a second room again ({st['reason']})")
+    # Night frost floor: make "now" fall inside the night window, then 12° is fine at night but not by day.
+    from datetime import datetime as _dt
+    hh = _dt.fromtimestamp(t[0]).hour
+    db.put("night_from", f"{hh:02d}:00"); db.put("day_from", f"{(hh + 2) % 24:02d}:00"); db.put("minor_floor_night", 10.0)
+    room("utility", "Utility", 12.0, 19)
+    t[0] += 600; st = await c6.tick()
+    check(not st["demand"] and st["minor_cold"] == [], f"12° at night is above the 10° night floor → no boiler ({st['reason']})")
+    room("utility", "Utility", 9.5, 19)
+    t[0] += 600; st = await c6.tick()
+    check(st["demand"] and "below 10°" in st["reason"], f"below the night floor → heats on its own ({st['reason']})")
+    db.put("night_from", f"{(hh + 3) % 24:02d}:00"); db.put("day_from", f"{(hh + 5) % 24:02d}:00")
+    room("utility", "Utility", 12.0, 19)
+    t[0] += 600; st = await c6.tick()
+    check(st["demand"] and "below 14°" in st["reason"], f"by day the 14° floor applies again ({st['reason']})")
+    db.put("night_from", "21:30"); db.put("day_from", "06:00")
     room("hall", "Hall", 18.2, 19)
     t[0] += 600; st = await c6.tick()
     check(st["demand"] and set(st["minor_wanting"]) == {"Utility", "Hall"}, f"two smaller rooms cold → heat ({st['reason']})")
