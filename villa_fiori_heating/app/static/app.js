@@ -1,4 +1,4 @@
-/* Villa Fiori Heating — one page, five tabs: Now, Rooms (radiators), Thermometers, Schedule, Settings. */
+/* Villa Fiori Heating — one page, five tabs: Home, Rooms, Plan, Energy, Settings. */
 (() => {
   "use strict";
   const $app = document.getElementById("app");
@@ -8,7 +8,7 @@
   const TABLET = sameTop && (params.get("tablet") || "").startsWith("/") ? params.get("tablet") : "";
   if (TABLET) document.documentElement.classList.add("tab");
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-  const S = { tab: "now", state: null, therm: [], rads: [], pend: {}, sched: null, settings: null, hist: [], events: [] };
+  const S = { tab: "home", state: null, therm: [], rads: [], pend: {}, sched: null, settings: null, hist: [], events: [], energy: null };
 
   // ---------------------------------------------------------------- helpers
   function h(tag, attrs, ...kids) {
@@ -65,7 +65,7 @@
   }
 
   // ---------------------------------------------------------------- data
-  async function load(what = ["state", "therm", "rads", "sched", "settings", "hist", "events"]) {
+  async function load(what = ["state", "therm", "rads", "sched", "settings", "hist", "events", "energy"]) {
     const jobs = {
       state: () => api("api/state").then(r => S.state = r),
       therm: () => api("api/thermometers").then(r => S.therm = r.thermometers),
@@ -74,6 +74,7 @@
       settings: () => api("api/settings").then(r => S.settings = r),
       hist: () => api("api/history?hours=24").then(r => S.hist = r.samples),
       events: () => api("api/events?limit=40").then(r => S.events = r.events),
+      energy: () => api("api/energy?days=14").then(r => S.energy = r),
     };
     await Promise.all(what.map(w => jobs[w]().catch(e => console.warn(w, e))));
   }
@@ -104,7 +105,7 @@
   }
 
   function tabs() {
-    const t = [["now", "Now", "thermo"], ["rads", "Rooms", "radiator"], ["rooms", "Thermometers", "rooms"], ["schedule", "Schedule", "calendar"], ["settings", "Settings", "cog"]];
+    const t = [["home", "Home", "rooms"], ["rooms", "Rooms", "radiator"], ["plan", "Plan", "calendar"], ["energy", "Energy", "flame"], ["settings", "Settings", "cog"]];
     return h("div", { class: "nav" }, t.map(([k, label, icon]) => h("button", { class: "navtile" + (S.tab === k ? " on" : ""), onclick: () => { S.tab = k; render(); } },
       S.tab === k ? icEl("check", 24, "none", 2.4) : icEl(icon, 22, "#cfe3ff", 2), h("span", {}, label))));
   }
@@ -131,7 +132,7 @@
       st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null);
 
     const ov = st.override && st.override.until * 1000 > Date.now() ? st.override : null;
-    if (st.using_rooms) return h("div", { class: "grid2" }, h("div", {}, hero, radsCard(st), roomsCard(st.rooms || [])), h("div", {}, chartCard(), eventsCard(6)));
+    if (st.using_rooms) return h("div", { class: "grid2" }, h("div", {}, hero, radsCard(st), guestCard()), h("div", {}, todayCard(), eventsCard(8)));
     const t = st.target || 20, warm = Math.max(21, Math.round(t));
     const boost = h("div", { class: "card" },
       h("div", { class: "sec" }, ov ? `${ov.label} · until ${hhmm(ov.until)}` : "Quick changes"),
@@ -162,16 +163,17 @@
       st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null);
   }
   function radsCard(st) {
-    const rads = (S.rads && S.rads.length ? S.rads : st.radiators || []).filter(r => r.has_valve || r.counted);
+    const rads = (S.rads && S.rads.length ? S.rads : st.radiators || []).filter(r => r.has_valve || r.counted || r.off);
     if (!rads.length) return null;
     const asking = rads.filter(r => r.wants_heat).map(r => r.name);
+    const offN = rads.filter(r => r.off).length;
     return h("div", { class: "card" },
       h("div", { class: "sec" }, asking.length ? `Asking for heat: ${asking.join(", ")}` : "No room is asking for heat"),
-      h("div", { class: "rtiles" }, ...rads.map(r => h("button", { class: "rtile" + (r.wants_heat ? " heat" : "") + (r.low_battery.length ? " low" : ""), onclick: () => { S.tab = "rads"; render(); } },
+      h("div", { class: "rtiles" }, ...rads.map(r => h("button", { class: "rtile" + (r.wants_heat ? " heat" : "") + (r.off ? " off" : "") + (r.low_battery.length ? " low" : ""), onclick: () => { S.tab = "rooms"; render(); } },
         h("b", {}, r.name, r.kind === "main" ? h("span", { class: "dot", title: "Main room" }) : null),
-        h("small", {}, !r.has_valve ? `${deg(r.temp)} · plan ${deg(r.plan)}${r.wants_heat ? " · wants heat" : ""}` : r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.wants_heat ? " · wants heat" : r.heating ? " · valve open" : ""}` : "Valve not answering")))),
+        h("small", {}, r.off ? `${deg(r.temp)} · heating off` : r.occupied === false ? `${deg(r.temp)} · not in use` : !r.has_valve ? `${deg(r.temp)} · plan ${deg(r.plan)}${r.wants_heat ? " · wants heat" : ""}` : r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.wants_heat ? " · wants heat" : r.heating ? " · valve open" : ""}` : "Valve not answering")))),
       h("div", { class: "muted", style: "font-size:12px;margin-top:8px" }, st.using_rooms
-        ? `A cold main room (dotted) turns the boiler on by itself. Smaller rooms only turn it on once ${nw(st.min_minor_rooms)} of them are cold${st.minor_floor ? `, or if one drops below ${st.minor_floor}°` : ""}, so one chilly utility room doesn't run the whole house.`
+        ? `A cold main room (dotted) turns the boiler on by itself. Smaller rooms only turn it on once ${nw(st.min_minor_rooms)} of them are cold${st.minor_floor ? `, or if one drops below ${st.minor_floor}°` : ""}.${offN ? ` ${offN === 1 ? "One room has" : nw(offN).replace(/^./, c => c.toUpperCase()) + " rooms have"} heating off.` : ""} Tap a room to change it.`
         : `Each valve looks after its own room. The boiler follows ${st.source_name || "the chosen thermometer"}.`));
   }
   function roomsCard(rooms) {
@@ -181,6 +183,38 @@
       h("div", { class: "rtiles" }, ...rooms.map(r => h("div", { class: "rtile" + (r.in_use ? " on" : "") + (r.set_back ? " back" : "") },
         h("b", {}, r.room),
         h("small", {}, r.in_use ? `In use · ${r.on[0] || ""}` : r.set_back ? `Empty ${r.idle_min} min · would turn down` : `Nothing on${r.idle_min ? " · " + r.idle_min + " min" : ""}`)))));
+  }
+  function guestCard() {
+    const rooms = S.rads.filter(r => r.occupied_entity);
+    if (!rooms.length) return null;
+    return h("div", { class: "card" }, h("div", { class: "sec" }, "Guest rooms"),
+      h("div", { class: "btns" }, rooms.map(r => h("button", { class: "btn" + (r.occupied ? " primary" : ""), onclick: () => setOccupied(r, !r.occupied) },
+        icEl(r.occupied ? "check" : "power", 20, r.occupied ? "none" : "#90a4ae", 2.2), `${r.name}: ${r.occupied ? "in use" : "empty"}`))),
+      h("div", { class: "muted", style: "font-size:12px;margin-top:8px" }, `An empty guest room sits at ${deg((S.settings || {}).guest_empty)}. Tap to change.`));
+  }
+  function todayCard() {
+    const e = S.energy, t = e && e.today;
+    const days = e ? e.days.filter(d => !d.partial && d.gas_kwh != null) : [];
+    const avg = days.length ? days.slice(-7).reduce((a, d) => a + d.gas_kwh, 0) / Math.min(7, days.length) : null;
+    const b = (S.state || {}).boiler || {};
+    return h("div", { class: "card" }, h("div", { class: "sec" }, "Today so far"),
+      h("div", { class: "facts" },
+        fact("flame", "#ff8a3d", "Gas", t && t.gas_kwh != null ? `${Math.round(t.gas_kwh)} kWh` : "–", avg != null ? `daily average ${Math.round(avg)} kWh` : ""),
+        fact("clock", "#64b5f6", "Boiler on", t && t.boiler_h != null ? `${t.boiler_h.toFixed(1)} h` : "–", b.firing ? "firing now" : "idle now"),
+        fact("thermo", "#4dd0e1", "Outside", t && t.outside != null ? deg(t.outside) : "–", "average today")),
+      h("button", { class: "btn small", style: "width:100%;margin-top:10px", onclick: () => { S.tab = "energy"; render(); } }, "See the last two weeks"));
+  }
+  async function setOccupied(r, on) {
+    try { await api(`api/radiators/${r.slug}/occupied`, { method: "POST", body: { on } }); toast(`${r.name}: ${on ? "in use" : "empty, set back"}`); await load(["rads", "state", "events"]); render(); }
+    catch (e) { toast(e.message); }
+  }
+  async function setEnabled(r, on) {
+    try { await api(`api/radiators/${r.slug}/enabled`, { method: "POST", body: { on } }); toast(on ? `${r.name}: heating on` : `${r.name}: heating off, held at ${deg((S.settings || {}).room_off_temp || 16)}`); await load(["rads", "state", "settings", "events"]); render(); }
+    catch (e) { toast(e.message); }
+  }
+  async function setSensor(r, entity_id) {
+    try { await api(`api/radiators/${r.slug}/sensor`, { method: "POST", body: { entity_id: entity_id || null } }); toast(`${r.name}: thermometer changed`); await load(["rads", "state", "settings", "events"]); render(); }
+    catch (e) { toast(e.message); }
   }
   function fact(icon, col, label, value, sub) {
     return h("div", { class: "fact" }, h("div", { class: "row", style: "gap:8px" }, icEl(icon, 18, col, 2.2), h("span", {}, label)), h("b", {}, value), h("small", {}, sub || ""));
@@ -243,23 +277,28 @@
     const head = h("div", { class: "card", style: "margin-bottom:12px" },
       h("div", { class: "row" }, icEl("radiator", 22, "#ff8a3d"),
         h("div", { class: "grow muted", style: "font-size:14px" }, st.strategy === "rooms"
-          ? `Each room asks for heat when it drops below the temperature set here. A cold main room turns the boiler on by itself. Smaller rooms only turn it on once ${nw(st.min_minor_rooms || 2)} of them are cold. ${st.mode === "control" ? "" : "Watching only for now: the Hive is unchanged. "}New valves and thermostats appear here by themselves.`
+          ? `Each room asks for heat when it drops below its target. Switch a room off and it is held at ${deg((S.settings || {}).room_off_temp || 16)} and never turns the boiler on. ${st.mode === "control" ? "" : "Watching only for now: the Hive is unchanged. "}New valves and thermostats appear here by themselves.`
           : `Each radiator valve keeps its room at the temperature set here. The boiler runs from ${st.source_name || "the chosen thermometer"}, so a radiator only warms up while the boiler is on.`)));
     if (!S.rads.length) return h("div", {}, head, h("div", { class: "card" }, "No radiator valves or room thermostats yet."));
     return h("div", {}, head, h("div", { class: "tgrid" }, S.rads.map(radTile)));
   }
   function radTile(r) {
-    const tag = !r.has_valve ? (r.wants_heat ? h("span", { class: "tag heat" }, "Wants heat") : h("span", { class: "tag" }, "No valve yet"))
+    const tag = r.off ? h("span", { class: "tag" }, "Heating off") : !r.has_valve ? (r.wants_heat ? h("span", { class: "tag heat" }, "Wants heat") : h("span", { class: "tag" }, "No valve yet"))
       : !r.valve_ok ? h("span", { class: "tag stale" }, "Valve not answering")
       : r.wants_heat ? h("span", { class: "tag heat" }, "Wants heat") : r.heating ? h("span", { class: "tag heat" }, "Valve open") : h("span", { class: "tag" }, "Warm enough");
-    const where = r.where === "thermostat" ? (r.borrowed ? "Velux sensor, until the room has its own thermostat" : `Room thermostat${r.humidity != null ? ` · ${Math.round(r.humidity)}% humidity` : ""}`)
+    const borrowedName = r.borrowed ? ((S.therm.find(t => t.entity_id === r.borrowed) || {}).name || r.borrowed) : "";
+    const where = r.where === "thermostat" ? (r.borrowed ? `Using ${borrowedName}` : `Room thermostat${r.humidity != null ? ` · ${Math.round(r.humidity)}% humidity` : ""}`)
       : r.where === "radiator" ? (r.has_thermostat ? "Thermostat quiet, reading at the radiator" : "Read at the radiator (no room thermostat)")
       : "No reading";
     const kids = [
-      h("div", { class: "row" }, icEl("radiator", 22, r.heating ? "#ff8a3d" : "#cfd8dc", 2), h("div", { class: "grow" }, h("div", { class: "t" }, r.name)), tag),
+      h("div", { class: "row" }, icEl("radiator", 22, r.heating ? "#ff8a3d" : "#cfd8dc", 2), h("div", { class: "grow" }, h("div", { class: "t" }, r.name)), tag,
+        h("button", { class: "switch" + (r.off ? "" : " on"), title: r.off ? "Turn heating on" : "Turn heating off", onclick: () => setEnabled(r, !!r.off) }, h("i", {}))),
       h("div", { class: "ttemp" }, r.temp == null ? "–" : Number(r.temp).toFixed(1), h("small", {}, "°")),
       h("div", { class: "s" }, where)];
-    if (r.has_valve && r.valve_ok) {
+    if (r.occupied_entity) kids.push(h("div", { class: "rad-kind" },
+      h("span", { class: "s" }, r.occupied ? "Room in use: follows the plan" : `Room empty: held at ${deg((S.settings || {}).guest_empty)}`),
+      h("button", { class: "btn small" + (r.occupied ? " primary" : ""), onclick: () => setOccupied(r, !r.occupied) }, r.occupied ? "In use" : "Empty")));
+    if (r.has_valve && r.valve_ok && !r.off) {
       const val = S.pend[r.slug] != null ? S.pend[r.slug] : r.target;
       const out = h("output", {}, deg(val));
       const bump = d => {
@@ -281,11 +320,16 @@
         h("span", { class: "s" }, r.kind === "main" ? "Main room: turns the boiler on by itself when cold" : "Smaller room: the boiler waits until other small rooms are cold too"),
         h("button", { class: "btn small", onclick: () => setKind(r, r.kind === "main" ? "minor" : "main") }, r.kind === "main" ? "Make smaller" : "Make main")));
     }
-    if (!r.has_valve && r.sensor_only && r.plan != null) kids.push(h("div", { class: "s", style: "margin-top:10px" },
+    if (r.off && r.plan != null) kids.push(h("div", { class: "s", style: "margin-top:8px" }, `Held at ${deg(r.plan)} and never turns the boiler on. Switch on to go back to its plan.`));
+    const opts = [h("option", { value: "" }, r.has_thermostat && !r.borrowed ? "Its own thermostat" : r.has_valve ? "Its own (valve reading)" : "Its own")]
+      .concat(S.therm.filter(t => t.entity_id !== r.thermostat || r.borrowed).map(t => { const o = h("option", { value: t.entity_id }, `${t.name} ${deg(t.temp)}`); if (t.entity_id === r.borrowed) o.selected = true; return o; }));
+    if (r.has_valve) kids.push(h("div", { class: "rad-kind" }, h("span", { class: "s" }, "Judged by"),
+      h("select", { class: "sel", onchange: e => setSensor(r, e.target.value) }, opts)));
+    if (!r.has_valve && r.sensor_only && !r.off && r.plan != null) kids.push(h("div", { class: "s", style: "margin-top:10px" },
       `No valve yet, so its radiator is always open. Asks for heat against its plan: ${deg(r.plan)} · ${r.plan_label}${r.plan_until ? " until " + hhmm(r.plan_until) : ""}`));
     if (r.low_battery.length) kids.push(h("div", { class: "s bad", style: "margin-top:6px" }, `Battery low: ${r.low_battery.map(k => k === "valve" ? "valve" : "thermostat").join(" and ")}`));
     else if (Object.keys(r.battery).length) kids.push(h("div", { class: "s", style: "margin-top:6px" }, "Battery " + Object.entries(r.battery).map(([k, b]) => `${k === "valve" ? "valve" : "thermostat"} ${Math.round(b)}%`).join(" · ")));
-    return h("div", { class: "ttile" + (r.heating ? " heating" : "") }, kids);
+    return h("div", { class: "ttile" + (r.heating ? " heating" : "") + (r.off ? " off" : "") }, kids);
   }
   async function setProfile(r, prof) {
     const p = { ...(S.settings.room_profiles || {}) };
@@ -310,7 +354,7 @@
   }
 
   // ---------------------------------------------------------------- Thermometers
-  function viewRooms() {
+  function viewRoomsThermo() {
     const shown = S.therm.filter(t => t.shown || t.primary || t.fallback);
     const hidden = S.therm.filter(t => !(t.shown || t.primary || t.fallback));
     const tile = t => h("div", { class: "ttile" + (t.primary ? " primary" : "") },
@@ -357,9 +401,6 @@
       h("div", { class: "stepper" }, h("button", { onclick: () => save({ [key]: Math.max(min, Number(s[key]) - 0.5) }) }, "−"),
         h("output", { style: `color:${tempColour(Number(s[key]))}` }, `${Number(s[key]).toFixed(1)}°`),
         h("button", { onclick: () => save({ [key]: Math.min(max, Number(s[key]) + 0.5) }) }, "+")));
-    const guestsBtn = h("button", { class: "btn" + (st.guests ? " primary" : ""), style: "min-width:150px", onclick: async () => {
-        try { S.state = await api("api/guests", { method: "POST", body: { staying: !st.guests } }); await load(["rads", "events"]); render(); toast(st.guests ? "No guests: guest rooms set back" : "Guests staying: guest rooms heating"); }
-        catch (e) { toast(e.message); } } }, st.guests ? "Guests staying" : "No guests");
     return h("div", { class: "card", style: "margin-bottom:12px" },
       h("div", { class: "row", style: "justify-content:space-between" }, h("div", { class: "sec", style: "margin:0" }, "Comfort plan"),
         h("button", { class: "btn small", onclick: () => save({ plan_on: !s.plan_on }, s.plan_on ? "Comfort plan off: radiators left as set" : "Comfort plan on") }, s.plan_on ? "On · turn off" : "Off · turn on")),
@@ -372,11 +413,14 @@
           crow("main_day", "Main rooms, day", "Majlis, office, snug, dining"), crow("main_night", "Main rooms, night", "Overnight"),
           crow("other_day", "Other rooms, day", "Kitchen, hall, utility, bar and the rest"), crow("other_night", "Other rooms, night", "Overnight")),
         h("div", { class: "list" },
-          h("div", { class: "set" }, h("div", {}, h("div", { style: "font-weight:600" }, "Guest rooms"), h("div", { class: "s" }, st.guests ? "Guests staying: guest rooms follow the normal plan" : "Nobody staying: guest rooms and their shower room sit low")), guestsBtn),
-          crow("guest_empty", "Guest rooms, empty", "When nobody is staying", 7, 20),
+          crow("guest_empty", "Guest room, empty", "A guest room switched to empty (on Home or Rooms)", 7, 20),
+          crow("room_off_temp", "Room with heating off", "Held here, and never turns the boiler on", 7, 20),
           trow("primary_morning_from", "Primary suite warm-up from", "Morning"), trow("primary_morning_to", "Primary suite warm-up until", "Morning"),
           crow("primary_morning", "Primary suite, warm-up", "Morning"), crow("primary_day", "Primary suite, rest of day", "Kept cool"), crow("primary_night", "Primary suite, night", "Overnight"))),
-      st.guests_entity_found === false ? h("div", { class: "note" }, "The Guests staying switch isn't set up in Home Assistant yet.") : null);
+      h("div", { class: "sec", style: "margin-top:14px" }, "Frost floors for smaller rooms"),
+      h("div", { class: "list" },
+        crow("minor_floor", "Day", "A smaller room colder than this turns the boiler on by itself", 0, 18),
+        crow("minor_floor_night", "Night", "The same overnight. Lower saves gas", 0, 18)));
   }
   function viewSchedule() {
     const sc = S.sched;
@@ -402,7 +446,7 @@
         icEl("cog", 20, "#8796a8", 2)));
     });
     card.append(list, h("div", { class: "muted", style: "font-size:13px;margin-top:8px" }, (S.state && S.state.using_rooms) ? "Only used if the rooms stop reporting. Each change holds until the next one. Tap a day to change it." : "Each change holds until the next one, overnight included. Tap a day to change it."));
-    return h("div", {}, planCard(), card);
+    return card;
   }
   function editDay(d) {
     let pts = d.points.map(p => ({ ...p }));
@@ -447,6 +491,52 @@
     catch (e) { toast(e.message); }
   }
 
+  // ---------------------------------------------------------------- Energy
+  function viewEnergy() {
+    const e = S.energy;
+    if (!e) return h("div", { class: "card" }, "Loading…");
+    if (!e.gas_entity) return h("div", { class: "card" }, "No gas meter found in Home Assistant.");
+    const d = e.days;
+    const W = 640, H = 230, L = 34, R = 34, T = 10, B = 34;
+    const maxG = Math.max(40, ...d.map(x => x.gas_kwh || 0)) * 1.1;
+    const temps = d.map(x => x.outside).filter(v => v != null);
+    const tlo = Math.floor(Math.min(0, ...temps)), thi = Math.ceil(Math.max(12, ...temps));
+    const bw = (W - L - R) / d.length;
+    const yG = v => T + (1 - v / maxG) * (H - T - B), yT = v => T + (thi - v) / (thi - tlo) * (H - T - B);
+    let svg = "";
+    for (let g = 0; g <= maxG; g += maxG > 150 ? 50 : 25) svg += `<line x1="${L}" x2="${W - R}" y1="${yG(g)}" y2="${yG(g)}" stroke="rgba(255,255,255,.07)"/><text x="${L - 5}" y="${yG(g) + 4}" fill="#8796a8" font-size="11" text-anchor="end">${g}</text>`;
+    for (let t = tlo; t <= thi; t += 4) svg += `<text x="${W - R + 5}" y="${yT(t) + 4}" fill="#4dd0e1" font-size="11">${t}°</text>`;
+    let line = "";
+    d.forEach((x, i) => {
+      const cx = L + i * bw + bw / 2;
+      if (x.gas_kwh != null) svg += `<rect x="${(L + i * bw + bw * .15).toFixed(1)}" y="${yG(x.gas_kwh).toFixed(1)}" width="${(bw * .7).toFixed(1)}" height="${(H - B - yG(x.gas_kwh)).toFixed(1)}" rx="3" fill="${x.partial ? "rgba(255,138,61,.4)" : "#ff8a3d"}"/>`;
+      if (x.outside != null) line += `${line ? "L" : "M"}${cx.toFixed(1)},${yT(x.outside).toFixed(1)}`;
+      if (i % 2 === (d.length - 1) % 2) svg += `<text x="${cx}" y="${H - 14}" fill="#8796a8" font-size="11" text-anchor="middle">${x.label.slice(0, 3)}</text><text x="${cx}" y="${H - 2}" fill="#8796a8" font-size="10" text-anchor="middle">${x.label.slice(4)}</text>`;
+    });
+    svg += `<path d="${line}" fill="none" stroke="#4dd0e1" stroke-width="2.2"/>`;
+    const full = d.filter(x => !x.partial && x.gas_kwh != null);
+    const wk = full.slice(-7), prev = full.slice(-14, -7);
+    const sum = (a, k) => a.reduce((s, x) => s + (x[k] || 0), 0);
+    const per = a => { const hd = sum(a, "hdd"); return hd >= 5 ? sum(a, "gas_kwh") / hd : null; };
+    const pw = per(wk), pp = per(prev);
+    const change = pw != null && pp != null ? Math.round((pw / pp - 1) * 100) : null;
+    const chart = h("div", { class: "card chart" }, h("div", { class: "sec" }, "Gas each day against outside temperature"),
+      h("div", { html: `<svg viewBox="0 0 ${W} ${H}" style="height:240px">${svg}</svg>` }),
+      h("div", { class: "legend" }, h("span", {}, h("i", { style: "background:#ff8a3d;height:10px" }), "Gas, kWh"), h("span", {}, h("i", { style: "background:#4dd0e1" }), "Outside, average"),
+        h("span", {}, h("i", { style: "background:rgba(255,138,61,.4);height:10px" }), "Today so far")));
+    const summary = h("div", { class: "card" }, h("div", { class: "sec" }, "Is it saving gas?"),
+      h("div", { class: "facts" },
+        fact("flame", "#ff8a3d", "Last 7 days", wk.length ? `${Math.round(sum(wk, "gas_kwh"))} kWh` : "–", wk.length ? `${Math.round(sum(wk, "gas_kwh") / wk.length)} kWh a day` : ""),
+        fact("thermo", "#4dd0e1", "Per cold degree", pw != null ? `${pw.toFixed(1)} kWh` : "–", "gas for each degree below 15.5° outside"),
+        fact("clock", change == null ? "#90a4ae" : change <= 0 ? "#81c784" : "#ef9a9a", "Against the week before", change == null ? "–" : `${change > 0 ? "+" : ""}${change}%`, change == null ? "needs two full weeks" : change === 0 ? "about the same for the weather" : change < 0 ? "less gas for the weather" : "more gas for the weather")),
+      h("div", { class: "muted", style: "font-size:13px;margin-top:10px" }, "Colder days always use more gas, so the fair comparison is gas per cold degree: it takes the weather out of it."));
+    const rows = h("div", { class: "list" }, d.slice().reverse().map(x => h("div", { class: "ev" },
+      h("time", { style: "min-width:96px" }, x.label), h("span", { class: "grow" }, x.gas_kwh != null ? `${Math.round(x.gas_kwh)} kWh` : "–"),
+      h("span", { class: "muted", style: "min-width:90px" }, x.boiler_h != null ? `boiler ${x.boiler_h.toFixed(1)} h` : ""),
+      h("span", { class: "muted", style: "min-width:60px;text-align:right" }, x.outside != null ? deg(x.outside) : ""))));
+    return h("div", { class: "grid2" }, h("div", {}, chart, summary), h("div", {}, h("div", { class: "card" }, h("div", { class: "sec" }, "Day by day"), rows)));
+  }
+
   // ---------------------------------------------------------------- Settings
   function viewSettings() {
     const s = S.settings || {};
@@ -478,12 +568,15 @@
         h("button", { class: (s.strategy || "rooms") === k ? "on" : "", onclick: () => saveSettings({ strategy: k }, k === "rooms" ? "Rooms now decide" : "One thermometer now decides") },
           (s.strategy || "rooms") === k ? icEl("check", 26, "none") : icEl(icon, 26, col, 2.2), label, h("small", {}, sub)))),
       h("div", { class: "list", style: "margin-top:10px" },
-        num("minor_floor", "Smaller room frost floor (day)", "A smaller room colder than this turns the boiler on by itself (0 turns this off)", 0.5, "°", 0, 18),
-        num("minor_floor_night", "Smaller room frost floor (night)", "The same overnight, from the night start to the day start. Lower saves gas (0 turns it off at night)", 0.5, "°", 0, 18),
         num("min_minor_rooms", "Smaller rooms needed", "How many smaller rooms must be cold before the boiler comes on for them (when no main room needs heat)", 1, "", 1, 6),
         num("room_hysteresis", "Room comes on", "How far below its target a room is before it asks for heat", 0.1, "°", 0.1, 2),
         num("room_overshoot", "Room goes off", "How far above its target a room is before it stops asking", 0.1, "°", 0, 2)));
-    return h("div", { class: "grid2" }, h("div", {}, modeCard, strat), h("div", {}, tuning, h("div", { class: "muted", style: "margin-top:10px;font-size:12px;text-align:right" }, `Version ${S.state ? S.state.version : ""}`)));
+    return h("div", {},
+      h("div", { class: "grid2" }, h("div", {}, modeCard, strat), h("div", {}, tuning)),
+      h("div", { class: "sec", style: "margin:18px 0 0" }, "Backup: one thermometer and a weekly schedule"),
+      h("div", { style: "margin-top:12px" }, viewRoomsThermo()),
+      h("div", { style: "margin-top:12px" }, viewSchedule()),
+      h("div", { class: "muted", style: "margin-top:10px;font-size:12px;text-align:right" }, `Version ${S.state ? S.state.version : ""}`));
   }
   function setMode(k) {
     if (k !== "control") return saveSettings({ mode: k }, k === "off" ? "Off: the Hive is back on its own schedule" : "Watching only");
@@ -500,7 +593,7 @@
 
   // ---------------------------------------------------------------- render
   function render() {
-    const view = { now: viewNow, rads: viewRads, rooms: viewRooms, schedule: viewSchedule, settings: viewSettings }[S.tab]();
+    const view = { home: viewNow, rooms: viewRads, plan: () => h("div", {}, planCard()), energy: viewEnergy, settings: viewSettings }[S.tab]();
     $app.replaceChildren(header(), tabs(), view);
   }
 
@@ -508,6 +601,6 @@
     $app.append(h("div", { class: "card" }, "Loading the heating…"));
     await load();
     render();
-    setInterval(async () => { if (document.querySelector(".scrim")) return; if (Object.keys(S.pend).length) return; await load(["state", "therm", "rads", "hist", "events"]); render(); }, 30000);
+    setInterval(async () => { if (document.querySelector(".scrim")) return; if (Object.keys(S.pend).length) return; await load(["state", "therm", "rads", "hist", "events"]); if (S.tab === "energy" || S.tab === "home") await load(["energy"]); render(); }, 30000);
   })();
 })();

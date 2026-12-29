@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+- New screens built around the rooms: Home, Rooms, Plan, Energy, Settings.
+- Home: whether the boiler is wanted and by which rooms, every room at a glance, gas and boiler hours today, guest room switches.
+- Rooms: each room can be switched off (held at 16°, never turns the boiler on), has an occupied switch if it is a guest room, and a choice of which thermometer judges it.
+- Plan: day and night times and temperatures, the empty guest room and heating-off temperatures, and the frost floors.
+- Energy: gas per day against outside temperature, boiler hours, and gas per cold degree so weeks can be compared fairly.
+- The one-thermometer mode and the weekly schedule move to Settings as the backup.
+
 ## 0.5.4
 
 - Borrowed room sensors (`room_sensors`) can now be set through the settings API. The snug now uses the dining room thermostat until it has its own.

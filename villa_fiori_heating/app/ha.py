@@ -79,3 +79,17 @@ async def call_service(domain: str, service: str, data: dict[str, Any]) -> None:
     async with httpx.AsyncClient(timeout=30) as c:
         r = await c.post(f"{BASE}/services/{domain}/{service}", headers=_headers(), json=data)
         r.raise_for_status()
+
+
+async def history(entity_ids: list[str], start_iso: str, end_iso: str, attributes: bool = True) -> list[list[dict[str, Any]]]:
+    """State history from the recorder, one list per entity. Empty when testing."""
+    if MOCK:
+        return []
+    params = {"filter_entity_id": ",".join(entity_ids), "end_time": end_iso, "significant_changes_only": "0"}
+    if not attributes:
+        params["minimal_response"] = ""
+        params["no_attributes"] = ""
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.get(f"{BASE}/history/period/{start_iso}", headers=_headers(), params=params)
+        r.raise_for_status()
+        return r.json()

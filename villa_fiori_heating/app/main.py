@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import db, ha, house
+from . import db, energy, ha, house
 from .control import DAYS, Controller
 from .version import VERSION
 
@@ -126,6 +126,71 @@ async def room_target(slug: str, body: RoomTargetIn):
     return r
 
 
+class OnIn(BaseModel):
+    on: bool
+
+
+class SensorIn(BaseModel):
+    entity_id: str | None = None
+
+
+async def _room(slug: str) -> dict:
+    rooms = {r["slug"]: r for r in await controller.radiators(log_changes=False)}
+    if slug not in rooms:
+        raise HTTPException(404, "No such room")
+    return rooms[slug]
+
+
+@app.post("/api/radiators/{slug}/enabled")
+async def room_enabled(slug: str, body: OnIn):
+    r = await _room(slug)
+    off = set(db.get("rooms_off") or [])
+    (off.discard if body.on else off.add)(slug)
+    db.put("rooms_off", sorted(off))
+    controller.pushed.pop(slug, None)
+    db.log_event("plan", f"{r['name']}: heating {'on' if body.on else 'off'}" + ("" if body.on else f" (held at {float(db.get('room_off_temp') or 16):g}°)"))
+    await controller.tick()
+    return {"ok": True, "rooms_off": db.get("rooms_off")}
+
+
+@app.post("/api/radiators/{slug}/occupied")
+async def room_occupied(slug: str, body: OnIn):
+    ent = (db.get("guest_room_entities") or {}).get(slug)
+    if not ent:
+        raise HTTPException(404, "That room has no occupied switch")
+    r = await _room(slug)
+    await ha.call_service("input_boolean", "turn_on" if body.on else "turn_off", {"entity_id": ent})
+    controller.pushed.pop(slug, None)
+    db.log_event("plan", f"{r['name']}: {'in use' if body.on else 'empty'}")
+    await controller.tick()
+    return {"ok": True}
+
+
+@app.post("/api/radiators/{slug}/sensor")
+async def room_sensor(slug: str, body: SensorIn):
+    r = await _room(slug)
+    rs = dict(db.get("room_sensors") or {})
+    if body.entity_id:
+        if not body.entity_id.startswith("sensor."):
+            raise HTTPException(400, "Pick a temperature sensor")
+        rs[slug] = body.entity_id
+    else:
+        rs.pop(slug, None)
+    db.put("room_sensors", rs)
+    label = "its own thermostat"
+    if body.entity_id:
+        st = next((x for x in await ha.states() if x["entity_id"] == body.entity_id), None)
+        label = ((st or {}).get("attributes") or {}).get("friendly_name") or body.entity_id
+    db.log_event("rooms", f"{r['name']} now judged by {label}")
+    await controller.tick()
+    return {"ok": True, "room_sensors": rs}
+
+
+@app.get("/api/energy")
+async def energy_summary(days: int = 14):
+    return await energy.summary(days)
+
+
 class GuestsIn(BaseModel):
     staying: bool
 
@@ -182,6 +247,9 @@ class SettingsIn(BaseModel):
     guest_empty: float | None = Field(None, ge=7, le=20)
     guest_room_entities: dict[str, str] | None = None
     room_sensors: dict[str, str] | None = None
+    rooms_off: list[str] | None = None
+    room_off_temp: float | None = Field(None, ge=5, le=20)
+    gas_entity: str | None = None
     primary_morning_from: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     primary_morning_to: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     primary_morning: float | None = Field(None, ge=10, le=25)

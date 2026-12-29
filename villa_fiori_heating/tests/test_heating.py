@@ -283,6 +283,7 @@ async def _rooms_decide_test():
         ha.mock_set(f"climate.{slug}_radiator", "heat", age_s=age, friendly_name=f"{name} Radiator", current_temperature=tv, temperature=tgt, hvac_action="idle")
         ha.mock_set(f"sensor.{slug}_thermostat_temperature", tv, age_s=age, device_class="temperature", friendly_name=f"{name} Thermostat Temperature")
     db.put("strategy", "rooms"); db.put("mode", "watch"); db.put("min_minor_rooms", 2); db.put("room_kinds", {"kitchen": "main"}); db.put("plan_on", False)
+    db.put("minor_floor_night", None)   # this test runs on the real clock: keep the day floor whatever the time
     c6 = control.Controller(); c6.now = lambda: t[0]
     room("kitchen", "Kitchen", 20.5, 19); room("utility", "Utility", 19.5, 19); room("hall", "Hall", 21, 19)
     st = await c6.tick()
@@ -456,6 +457,44 @@ async def _guest_rooms_test():
     check(rads["guest_room_2"]["plan"] == 19.0, "guest room 2 marked occupied → normal plan")
 
 asyncio.run(_guest_rooms_test())
+
+
+async def _room_off_test():
+    from datetime import datetime as _dt
+    db.put("room_off_temp", 16.0); db.put("room_kinds", {"guest_room_1": "main"})
+    ha.mock_set("climate.guest_room_1_radiator", "heat", friendly_name="Guest Room 1 Radiator", current_temperature=12.0, temperature=19,
+                hvac_action="heating", hvac_modes=["off", "auto", "heat"])
+    ha.mock_set("input_boolean.guest_room_1_occupied", "on")
+    c = control.Controller()
+    noon = _dt.now().replace(hour=14, minute=0, second=0, microsecond=0).timestamp()
+    c.now = lambda: noon
+    db.put("rooms_off", [])
+    r = {x["slug"]: x for x in await c.radiators(log_changes=True)}["guest_room_1"]
+    check(r["wants_heat"] and not r["off"], "cold room with heating on asks for heat")
+    check(r["occupied"] is True and r["occupied_entity"] == "input_boolean.guest_room_1_occupied", "occupied switch reported")
+    db.put("rooms_off", ["guest_room_1"])
+    r = {x["slug"]: x for x in await c.radiators(log_changes=True)}["guest_room_1"]
+    check(r["off"] and r["plan"] == 16.0 and r["plan_label"] == "heating off", f"room off → held at 16° ({r['plan']}, {r['plan_label']})")
+    check(not r["counted"] and not r["wants_heat"], "room off never asks for heat, even when cold")
+    db.put("rooms_off", [])
+
+asyncio.run(_room_off_test())
+
+
+def _energy_test():
+    from app import energy
+    ser = [(0, 100.0), (50, 110.0), (100, 130.0)]
+    check(energy._value_at(ser, 60) == 110.0 and energy._value_at(ser, -5) == 100.0, "meter value at a time")
+    on = [(0, True), (30, False), (60, True)]
+    secs = energy._time_weighted(on, 0, 90, lambda v: 1 if v else 0)
+    check(abs(secs - 60) < 0.01, f"boiler on-time adds up ({secs})")
+    st = [{"entity_id": "sensor.octopus_gas_x_current_accumulative_consumption_kwh", "state": "1", "attributes": {"unit_of_measurement": "kWh", "state_class": "total_increasing"}},
+          {"entity_id": "sensor.octopus_gas_x_current_total_consumption_kwh", "state": "1", "attributes": {"unit_of_measurement": "kWh", "state_class": "total_increasing"}},
+          {"entity_id": "sensor.power", "state": "1", "attributes": {"unit_of_measurement": "kWh", "state_class": "total_increasing"}}]
+    db.put("gas_entity", "")
+    check(energy.find_gas_entity(st) == "sensor.octopus_gas_x_current_total_consumption_kwh", "finds the gas meter")
+
+_energy_test()
 
 print(f"\n{len(fails)} failures")
 sys.exit(1 if fails else 0)

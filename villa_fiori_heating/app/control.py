@@ -378,6 +378,9 @@ class Controller:
             if occ is not None:
                 room_guests, empty_label = occ.get("state") == "on", "room not in use"
             plan = room_plan(profile, s, now, away, room_guests, empty_label)
+            off = slug in (s.get("rooms_off") or [])
+            if off and not away:
+                plan = {"temp": float(s.get("room_off_temp") or 16.0), "period": "off", "key": "off", "until": None, "label": "heating off"}
             valve_t = _num(va.get("temperature")) if valve_ok else None
             override = False
             if s.get("plan_on", True) and valve_ok:
@@ -403,8 +406,8 @@ class Controller:
             else:
                 tgt_v = plan["temp"]
             v_fresh = v_seen is not None and now - v_seen <= stale
-            counted = (sensor_only and t_fresh) or (valve_ok and tgt_v is not None and temp is not None and (t_fresh or v_fresh)
-                                                   and valve.get("state") != "off")
+            counted = not off and ((sensor_only and t_fresh) or (valve_ok and tgt_v is not None and temp is not None and (t_fresh or v_fresh)
+                                                   and valve.get("state") != "off"))
             want = self.room_want.get(slug, False)
             if counted:
                 if not want and temp <= tgt_v - float(s["room_hysteresis"]):
@@ -430,6 +433,9 @@ class Controller:
                 "plan": plan["temp"], "plan_period": plan["period"], "plan_until": plan["until"], "plan_label": plan["label"],
                 "profile": profile, "sensor_only": sensor_only, "borrowed": r.get("borrowed"),
                 "override": override, "judged_against": tgt_v,
+                "off": off, "occupied": (occ.get("state") == "on") if occ is not None else None,
+                "occupied_entity": occ_id if occ is not None else None,
+                "thermostat": thermo["entity_id"] if thermo else None,
             })
         out.sort(key=lambda x: x["name"].lower())
         return out
