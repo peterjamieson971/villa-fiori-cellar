@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.1
+- Reviews use their own Home Assistant AI task (ai_task.claude_heating_review, Claude Sonnet 5.6) with room for a full answer. The task can be changed in settings (review_entity).
+
 ## 0.7.0
 - New Claude tab. Claude reviews the heating at 07:05, 13:05, 18:05 and 22:05 (and on request), through Home Assistant's Claude AI task.
 - Each review shows what Claude looked at, what it noticed (with the numbers), and what it decided.

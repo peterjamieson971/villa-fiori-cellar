@@ -263,7 +263,7 @@ async def run(controller, trigger: str = "scheduled", question: str | None = Non
         looked = {"rooms": len(rads), "gas_days": len([d for d in (en or {}).get("days", []) if d.get("gas_kwh") is not None]),
                   "events": len(evs), "open_items": len(open_items), "past_answers": len(closed)}
         resp = await ha.call_service_response("ai_task", "generate_data", {
-            "task_name": "Villa Fiori heating review", "entity_id": s.get("review_entity") or "ai_task.claude_ai_task", "instructions": brief})
+            "task_name": "Villa Fiori heating review", "entity_id": s.get("review_entity") or "ai_task.claude_heating_review", "instructions": brief})
         out = _parse((resp or {}).get("data") if isinstance(resp, dict) else resp)
     except Exception as e:  # noqa: BLE001
         with db.tx() as c:

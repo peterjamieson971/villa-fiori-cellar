@@ -85,7 +85,7 @@ DEFAULTS: dict[str, Any] = {
     "gas_entity": "",
     "review_on": True,                  # Claude reviews the heating at these hours (and on request)
     "review_hours": [7, 13, 18, 22],
-    "review_entity": "ai_task.claude_ai_task",                   # cumulative gas meter in kWh (blank: found automatically)
+    "review_entity": "ai_task.claude_heating_review",                   # cumulative gas meter in kWh (blank: found automatically)
     "guest_room_entities": {"guest_room_1": "input_boolean.guest_room_1_occupied",
                             "guest_room_2": "input_boolean.guest_room_2_occupied"},  # per-room occupancy switches
     # The primary suite: a warm-up in the morning, otherwise kept cool.

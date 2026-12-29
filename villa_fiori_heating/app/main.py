@@ -346,6 +346,7 @@ class SettingsIn(BaseModel):
     gas_entity: str | None = None
     review_on: bool | None = None
     review_hours: list[int] | None = None
+    review_entity: str | None = None
     primary_morning_from: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     primary_morning_to: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     primary_morning: float | None = Field(None, ge=10, le=25)
