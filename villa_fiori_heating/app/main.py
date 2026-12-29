@@ -153,6 +153,18 @@ async def room_enabled(slug: str, body: OnIn):
     return {"ok": True, "rooms_off": db.get("rooms_off")}
 
 
+@app.post("/api/radiators/{slug}/manual")
+async def room_manual(slug: str, body: OnIn):
+    r = await _room(slug)
+    held = set(db.get("rooms_manual") or [])
+    (held.add if body.on else held.discard)(slug)
+    db.put("rooms_manual", sorted(held))
+    controller.pushed.pop(slug, None)
+    db.log_event("plan", f"{r['name']}: " + ("held manually, the plan won't change it" if body.on else "back to the plan"))
+    await controller.tick()
+    return {"ok": True, "rooms_manual": db.get("rooms_manual")}
+
+
 @app.post("/api/radiators/{slug}/occupied")
 async def room_occupied(slug: str, body: OnIn):
     ent = (db.get("guest_room_entities") or {}).get(slug)
@@ -248,6 +260,7 @@ class SettingsIn(BaseModel):
     guest_room_entities: dict[str, str] | None = None
     room_sensors: dict[str, str] | None = None
     rooms_off: list[str] | None = None
+    rooms_manual: list[str] | None = None
     room_off_temp: float | None = Field(None, ge=5, le=20)
     gas_entity: str | None = None
     primary_morning_from: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")

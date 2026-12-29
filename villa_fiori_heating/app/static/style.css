@@ -191,3 +191,6 @@ button.rtile { text-align: left; color: inherit; font: inherit; cursor: pointer;
 .switch.on { background: var(--heat); border-color: var(--heat); }
 .switch.on i { left: 25px; background: #fff; }
 .rtile.off, .ttile.off { opacity: .6; }
+.tag.manual { background: rgba(171,71,188,.22); color: #e1bee7; }
+.btn.manual { background: rgba(171,71,188,.22); border-color: rgba(171,71,188,.45); color: #e1bee7; }
+.rtile.manual { border-color: rgba(171,71,188,.5); }

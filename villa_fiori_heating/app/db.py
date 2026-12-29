@@ -81,6 +81,7 @@ DEFAULTS: dict[str, Any] = {
     "guest_empty": 16.0,
     "rooms_off": [],                    # rooms whose heating is switched off: they never ask for heat and sit at room_off_temp
     "room_off_temp": 16.0,
+    "rooms_manual": [],                 # rooms held by hand: the plan doesn't touch them until handed back
     "gas_entity": "",                   # cumulative gas meter in kWh (blank: found automatically)
     "guest_room_entities": {"guest_room_1": "input_boolean.guest_room_1_occupied",
                             "guest_room_2": "input_boolean.guest_room_2_occupied"},  # per-room occupancy switches

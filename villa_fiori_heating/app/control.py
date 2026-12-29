@@ -379,11 +379,14 @@ class Controller:
                 room_guests, empty_label = occ.get("state") == "on", "room not in use"
             plan = room_plan(profile, s, now, away, room_guests, empty_label)
             off = slug in (s.get("rooms_off") or [])
+            manual = not off and slug in (s.get("rooms_manual") or [])
             if off and not away:
                 plan = {"temp": float(s.get("room_off_temp") or 16.0), "period": "off", "key": "off", "until": None, "label": "heating off"}
             valve_t = _num(va.get("temperature")) if valve_ok else None
             override = False
-            if s.get("plan_on", True) and valve_ok:
+            if manual:
+                self.pushed.pop(slug, None)    # held by hand: the plan leaves this valve alone until it's handed back
+            elif s.get("plan_on", True) and valve_ok:
                 pushed = self.pushed.get(slug)
                 if pushed and pushed[0] == plan["key"] and valve_t is not None and abs(valve_t - pushed[1]) > 0.05:
                     override = True        # changed by hand (or by a guest) since the plan set it: hold until the next change
@@ -401,7 +404,7 @@ class Controller:
                 tgt_v = plan["temp"]          # no valve yet: the radiator is always open, so judge the room against its plan
             elif not valve_ok:
                 tgt_v = None
-            elif override or controlling or not s.get("plan_on", True):
+            elif manual or override or controlling or not s.get("plan_on", True):
                 tgt_v = valve_t
             else:
                 tgt_v = plan["temp"]
@@ -433,7 +436,7 @@ class Controller:
                 "plan": plan["temp"], "plan_period": plan["period"], "plan_until": plan["until"], "plan_label": plan["label"],
                 "profile": profile, "sensor_only": sensor_only, "borrowed": r.get("borrowed"),
                 "override": override, "judged_against": tgt_v,
-                "off": off, "occupied": (occ.get("state") == "on") if occ is not None else None,
+                "off": off, "manual": manual, "occupied": (occ.get("state") == "on") if occ is not None else None,
                 "occupied_entity": occ_id if occ is not None else None,
                 "thermostat": thermo["entity_id"] if thermo else None,
             })

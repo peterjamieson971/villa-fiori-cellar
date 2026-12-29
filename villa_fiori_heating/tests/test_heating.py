@@ -414,6 +414,18 @@ async def _plan_test():
     rads = {r["slug"]: r for r in await c7.radiators()}
     sc = calls("set_temperature")
     check(sc and sc[-1]["data"]["temperature"] == 17.0 and not rads["majlis"]["override"], "at 21:30 the plan takes over again: 17° overnight")
+
+    # manual hold: the plan leaves the valve alone across a plan change, until handed back
+    t[0] = at(14); setv("majlis", 20.0, 23.0); db.put("rooms_manual", ["majlis"]); ha.mock_calls.clear()
+    rads = {r["slug"]: r for r in await c7.radiators()}
+    check(rads["majlis"]["manual"] and not calls("set_temperature") and rads["majlis"]["judged_against"] == 23.0, "held manually: the valve keeps 23°, judged against it")
+    t[0] = at(22); ha.mock_calls.clear()
+    rads = {r["slug"]: r for r in await c7.radiators()}
+    check(not calls("set_temperature") and rads["majlis"]["manual"], "held manually: the 21:30 plan change doesn't touch it")
+    db.put("rooms_manual", []); c7.pushed.pop("majlis", None); ha.mock_calls.clear()
+    rads = {r["slug"]: r for r in await c7.radiators()}
+    sc = calls("set_temperature")
+    check(sc and sc[-1]["data"]["temperature"] == 17.0 and not rads["majlis"]["manual"], "back to plan: the valve goes straight to the 17° night plan")
     db.put("mode", "watch")
     c8 = control.Controller(); c8.now = lambda: t[0]; ha.mock_calls.clear()
     setv("majlis", 20.0, 22.0)

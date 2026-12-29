@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.2
+- Rooms: a 'Hold manually' button on each room. A held room keeps whatever it's set to through plan changes until 'Back to plan' is pressed. A change made without holding still lasts until the next plan change, as before.
+
 ## 0.6.1
 - Energy: days before the gas meter or boiler started reporting show as no data rather than zero; the week-on-week comparison waits for two full weeks.
 
