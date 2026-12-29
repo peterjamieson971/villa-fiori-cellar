@@ -82,10 +82,10 @@ DEFAULTS: dict[str, Any] = {
     "rooms_off": [],                    # rooms whose heating is switched off: they never ask for heat and sit at room_off_temp
     "room_off_temp": 16.0,
     "rooms_manual": [],                 # rooms held by hand: the plan doesn't touch them until handed back
-    "gas_entity": "",
+    "gas_entity": "",                   # cumulative gas meter in kWh (blank: found automatically)
     "review_on": True,                  # Claude reviews the heating at these hours (and on request)
     "review_hours": [7, 13, 18, 22],
-    "review_entity": "ai_task.claude_heating_review",                   # cumulative gas meter in kWh (blank: found automatically)
+    "review_entity": "ai_task.claude_heating_review",   # Home Assistant AI task used for the reviews
     "guest_room_entities": {"guest_room_1": "input_boolean.guest_room_1_occupied",
                             "guest_room_2": "input_boolean.guest_room_2_occupied"},  # per-room occupancy switches
     # The primary suite: a warm-up in the morning, otherwise kept cool.
