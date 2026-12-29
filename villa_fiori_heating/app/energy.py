@@ -121,12 +121,13 @@ async def summary(days: int = 14) -> dict[str, Any]:
     now = time.time()
     for start, end in bounds:
         s, e = start.timestamp(), min(end.timestamp(), now)
-        g0, g1 = _value_at(gas, s), _value_at(gas, e)
+        has_gas = bool(gas) and gas[0][0] <= s + 3600      # no reading before the day began: the meter wasn't there yet
+        g0, g1 = (_value_at(gas, s), _value_at(gas, e)) if has_gas else (None, None)
         kwh = round(g1 - g0, 1) if g0 is not None and g1 is not None and g1 >= g0 else None
         span = _time_weighted(outside, s, e, lambda v: 1)
         mean = round(_time_weighted(outside, s, e, lambda v: v) / span, 1) if span > 600 else None
         hdd = round(max(0.0, BASE_TEMP - mean) * (e - s) / 86400, 1) if mean is not None else None
-        on_s = _time_weighted(boiler, s, e, lambda v: 1 if v else 0) if boiler else None
+        on_s = _time_weighted(boiler, s, e, lambda v: 1 if v else 0) if boiler and boiler[0][0] <= s + 3600 else None
         rows.append({
             "date": start.strftime("%Y-%m-%d"), "label": start.strftime("%a %d %b"),
             "partial": e < end.timestamp(), "gas_kwh": kwh, "outside": mean, "hdd": hdd,

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.1
+- Energy: days before the gas meter or boiler started reporting show as no data rather than zero; the week-on-week comparison waits for two full weeks.
+
 ## 0.6.0
 - New screens built around the rooms: Home, Rooms, Plan, Energy, Settings.
 - Home: whether the boiler is wanted and by which rooms, every room at a glance, gas and boiler hours today, guest room switches.

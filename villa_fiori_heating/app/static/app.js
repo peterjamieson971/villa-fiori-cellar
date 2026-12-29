@@ -518,7 +518,7 @@
     const wk = full.slice(-7), prev = full.slice(-14, -7);
     const sum = (a, k) => a.reduce((s, x) => s + (x[k] || 0), 0);
     const per = a => { const hd = sum(a, "hdd"); return hd >= 5 ? sum(a, "gas_kwh") / hd : null; };
-    const pw = per(wk), pp = per(prev);
+    const pw = per(wk), pp = prev.length >= 6 ? per(prev) : null;
     const change = pw != null && pp != null ? Math.round((pw / pp - 1) * 100) : null;
     const chart = h("div", { class: "card chart" }, h("div", { class: "sec" }, "Gas each day against outside temperature"),
       h("div", { html: `<svg viewBox="0 0 ${W} ${H}" style="height:240px">${svg}</svg>` }),
@@ -528,7 +528,7 @@
       h("div", { class: "facts" },
         fact("flame", "#ff8a3d", "Last 7 days", wk.length ? `${Math.round(sum(wk, "gas_kwh"))} kWh` : "–", wk.length ? `${Math.round(sum(wk, "gas_kwh") / wk.length)} kWh a day` : ""),
         fact("thermo", "#4dd0e1", "Per cold degree", pw != null ? `${pw.toFixed(1)} kWh` : "–", "gas for each degree below 15.5° outside"),
-        fact("clock", change == null ? "#90a4ae" : change <= 0 ? "#81c784" : "#ef9a9a", "Against the week before", change == null ? "–" : `${change > 0 ? "+" : ""}${change}%`, change == null ? "needs two full weeks" : change === 0 ? "about the same for the weather" : change < 0 ? "less gas for the weather" : "more gas for the weather")),
+        fact("clock", change == null ? "#90a4ae" : change <= 0 ? "#81c784" : "#ef9a9a", "Against the week before", change == null ? "–" : `${change > 0 ? "+" : ""}${change}%`, change == null ? `needs two full weeks (${full.length} days so far)` : change === 0 ? "about the same for the weather" : change < 0 ? "less gas for the weather" : "more gas for the weather")),
       h("div", { class: "muted", style: "font-size:13px;margin-top:10px" }, "Colder days always use more gas, so the fair comparison is gas per cold degree: it takes the weather out of it."));
     const rows = h("div", { class: "list" }, d.slice().reverse().map(x => h("div", { class: "ev" },
       h("time", { style: "min-width:96px" }, x.label), h("span", { class: "grow" }, x.gas_kwh != null ? `${Math.round(x.gas_kwh)} kWh` : "–"),
