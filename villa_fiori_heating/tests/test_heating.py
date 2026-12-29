@@ -431,5 +431,31 @@ async def _plan_test():
 
 asyncio.run(_plan_test())
 
+
+# ---------------------------------------------------------------- per-room guest occupancy (0.5.3)
+async def _guest_rooms_test():
+    from datetime import datetime as _dt
+    db.put("plan_on", True); db.put("guest_empty", 16.0); db.put("other_day", 19.0)
+    db.put("day_from", "06:00"); db.put("night_from", "21:30")
+    for slug, name in (("guest_room_1", "Guest Room 1 Radiator"), ("guest_room_2", "Guest Room 2 Radiator")):
+        ha.mock_set(f"climate.{slug}_radiator", "heat", friendly_name=name, current_temperature=18.0, temperature=19,
+                    hvac_action="idle", hvac_modes=["off", "auto", "heat"])
+        ha.mock_set(f"sensor.{slug}_radiator_battery", 100, device_class="battery")
+    ha.mock_set("input_boolean.guests_staying", "on")
+    ha.mock_set("input_boolean.guest_room_1_occupied", "on")
+    ha.mock_set("input_boolean.guest_room_2_occupied", "off")
+    c = control.Controller()
+    noon = _dt.now().replace(hour=14, minute=0, second=0, microsecond=0).timestamp()
+    c.now = lambda: noon
+    rads = {r["slug"]: r for r in await c.radiators(log_changes=False)}
+    check(rads["guest_room_1"]["plan"] == 19.0, f"guest room 1 occupied → normal plan ({rads['guest_room_1']['plan']})")
+    check(rads["guest_room_2"]["plan"] == 16.0 and rads["guest_room_2"]["plan_label"] == "room not in use",
+          f"guest room 2 not in use → 16° even with guests staying ({rads['guest_room_2']['plan']}, {rads['guest_room_2']['plan_label']})")
+    ha.mock_set("input_boolean.guest_room_2_occupied", "on")
+    rads = {r["slug"]: r for r in await c.radiators(log_changes=False)}
+    check(rads["guest_room_2"]["plan"] == 19.0, "guest room 2 marked occupied → normal plan")
+
+asyncio.run(_guest_rooms_test())
+
 print(f"\n{len(fails)} failures")
 sys.exit(1 if fails else 0)

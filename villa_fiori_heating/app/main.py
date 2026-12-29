@@ -180,6 +180,7 @@ class SettingsIn(BaseModel):
     other_day: float | None = Field(None, ge=10, le=25)
     other_night: float | None = Field(None, ge=7, le=25)
     guest_empty: float | None = Field(None, ge=7, le=20)
+    guest_room_entities: dict[str, str] | None = None
     primary_morning_from: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     primary_morning_to: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     primary_morning: float | None = Field(None, ge=10, le=25)
@@ -214,7 +215,7 @@ async def save_settings(body: SettingsIn):
     if "strategy" in changes and changes["strategy"] != before.get("strategy"):
         db.log_event("mode", "Rooms now decide when the boiler runs" if changes["strategy"] == "rooms"
                      else "One thermometer now decides when the boiler runs")
-    plan_keys = ("plan_on", "day_from", "night_from", "main_day", "main_night", "other_day", "other_night", "guest_empty",
+    plan_keys = ("plan_on", "day_from", "night_from", "main_day", "main_night", "other_day", "other_night", "guest_empty", "guest_room_entities",
                  "primary_morning_from", "primary_morning_to", "primary_morning", "primary_day", "primary_night", "room_profiles")
     if any(k in changes and changes[k] != before.get(k) for k in plan_keys):
         a = db.all_settings()

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3
+
+- **Each guest room has its own occupied switch** (input_boolean.guest_room_1_occupied and input_boolean.guest_room_2_occupied). An empty guest room holds the set-back temperature even while other guests are staying.
+- The set-back for empty guest rooms is now 16° (was 14°).
+
 ## 0.5.2
 
 - **Night frost floor for smaller rooms** (10° by default, 21:30–06:00). The utility no longer turns the boiler on overnight unless it drops below 10°. The 14° floor still applies by day. Both are in Settings.

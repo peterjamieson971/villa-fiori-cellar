@@ -138,12 +138,13 @@ def _period(ts: float, start_hhmm: str, end_hhmm: str) -> tuple[bool, datetime, 
     return False, gs, ge
 
 
-def room_plan(profile: str, s: dict[str, Any], ts: float, away: bool, guests: bool = False) -> dict[str, Any]:
+def room_plan(profile: str, s: dict[str, Any], ts: float, away: bool, guests: bool = False,
+              empty_label: str = "no guests staying") -> dict[str, Any]:
     """The comfort plan for a room now: its temperature, which period it is, and when that period ends."""
     if away:
         return {"temp": float(s["away_temp"]), "period": "away", "key": "away", "until": None, "label": "away"}
     if profile == "guest" and not guests:
-        return {"temp": float(s["guest_empty"]), "period": "empty", "key": "guest-empty", "until": None, "label": "no guests staying"}
+        return {"temp": float(s["guest_empty"]), "period": "empty", "key": "guest-empty", "until": None, "label": empty_label}
     if profile == "primary":
         morning, ms, me = _period(ts, s["primary_morning_from"], s["primary_morning_to"])
         if morning:
@@ -370,7 +371,13 @@ class Controller:
             # The comfort plan, and (in control) keeping the valve on it unless someone has changed it by hand.
             kind = room_kind(slug, s.get("room_kinds") or {})
             profile = room_profile(slug, s.get("room_profiles") or {}, s.get("room_kinds") or {})
-            plan = room_plan(profile, s, now, away, guests)
+            # A guest room with its own "occupied" switch follows that switch; others follow Guests staying.
+            room_guests, empty_label = guests, "no guests staying"
+            occ_id = (s.get("guest_room_entities") or {}).get(slug)
+            occ = next((x for x in states if x["entity_id"] == occ_id), None) if occ_id else None
+            if occ is not None:
+                room_guests, empty_label = occ.get("state") == "on", "room not in use"
+            plan = room_plan(profile, s, now, away, room_guests, empty_label)
             valve_t = _num(va.get("temperature")) if valve_ok else None
             override = False
             if s.get("plan_on", True) and valve_ok:

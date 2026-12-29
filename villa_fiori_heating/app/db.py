@@ -78,7 +78,9 @@ DEFAULTS: dict[str, Any] = {
     "other_day": 19.0, "other_night": 16.0,     # everywhere else
     # Guest rooms (and their shower room) only heat while guests are staying; otherwise they sit low.
     "guests_entity": "input_boolean.guests_staying",
-    "guest_empty": 14.0,
+    "guest_empty": 16.0,
+    "guest_room_entities": {"guest_room_1": "input_boolean.guest_room_1_occupied",
+                            "guest_room_2": "input_boolean.guest_room_2_occupied"},  # per-room occupancy switches
     # The primary suite: a warm-up in the morning, otherwise kept cool.
     "primary_morning_from": "06:00", "primary_morning_to": "08:30",
     "primary_morning": 19.0, "primary_day": 17.0, "primary_night": 16.0,
