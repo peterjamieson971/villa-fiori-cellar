@@ -51,6 +51,8 @@
     undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
     shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
     spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
     chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/>',
     eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.7 17.7 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 4.4-1"/>',
@@ -219,6 +221,14 @@
     try { await api(`api/radiators/${r.slug}/manual`, { method: "POST", body: { on } }); toast(on ? `${r.name}: held manually` : `${r.name}: back to the plan (${deg(r.plan)})`); await load(["rads", "state", "settings", "events"]); render(); }
     catch (e) { toast(e.message); }
   }
+  async function setLock(r, on) {
+    try { await api(`api/radiators/${r.slug}/lock`, { method: "POST", body: { on } }); toast(`${r.name}: dial ${on ? "locked" : "unlocked"}`); setTimeout(async () => { await load(["rads", "events"]); render(); }, 1500); }
+    catch (e) { toast(e.message); }
+  }
+  async function setAllLocks(on) {
+    try { const r = await api("api/locks", { method: "POST", body: { on } }); toast(`${r.count} valve dials ${on ? "locked" : "unlocked"}`); setTimeout(async () => { await load(["rads", "events"]); render(); }, 2000); }
+    catch (e) { toast(e.message); }
+  }
   async function setSensor(r, entity_id) {
     try { await api(`api/radiators/${r.slug}/sensor`, { method: "POST", body: { entity_id: entity_id || null } }); toast(`${r.name}: thermometer changed`); await load(["rads", "state", "settings", "events"]); render(); }
     catch (e) { toast(e.message); }
@@ -286,6 +296,13 @@
         h("div", { class: "grow muted", style: "font-size:14px" }, st.strategy === "rooms"
           ? `Each room asks for heat when it drops below its target. Switch a room off and it is held at ${deg((S.settings || {}).room_off_temp || 16)} and never turns the boiler on. ${st.mode === "control" ? "" : "Watching only for now: the Hive is unchanged. "}New valves and thermostats appear here by themselves.`
           : `Each radiator valve keeps its room at the temperature set here. The boiler runs from ${st.source_name || "the chosen thermometer"}, so a radiator only warms up while the boiler is on.`)));
+    const lockable = S.rads.filter(r => r.locked != null), nLocked = lockable.filter(r => r.locked).length;
+    if (lockable.length) head.append(h("div", { class: "row", style: "margin-top:12px;padding-top:12px;border-top:1px solid var(--line)" },
+      icEl(nLocked === lockable.length ? "lock" : "unlock", 20, nLocked ? "#81c784" : "#90a4ae", 2),
+      h("div", { class: "grow" }, h("div", { style: "font-weight:600" }, `Valve dials: ${nLocked === lockable.length ? "all locked" : nLocked === 0 ? "all unlocked" : `${nLocked} of ${lockable.length} locked`}`),
+        h("div", { class: "muted", style: "font-size:13px;margin-top:2px" }, "A locked valve ignores its own dial and buttons. The app and the screens can still change it.")),
+      h("button", { class: "btn small" + (nLocked < lockable.length ? " primary" : ""), disabled: nLocked === lockable.length, onclick: () => setAllLocks(true) }, icEl("lock", 16), "Lock all"),
+      h("button", { class: "btn small", disabled: nLocked === 0, onclick: () => setAllLocks(false) }, icEl("unlock", 16), "Unlock all")));
     if (!S.rads.length) return h("div", {}, head, h("div", { class: "card" }, "No radiator valves or room thermostats yet."));
     return h("div", {}, head, h("div", { class: "tgrid" }, S.rads.map(radTile)));
   }
@@ -335,6 +352,9 @@
     if (r.off && r.plan != null) kids.push(h("div", { class: "s", style: "margin-top:8px" }, `Held at ${deg(r.plan)} and never turns the boiler on. Switch on to go back to its plan.`));
     const opts = [h("option", { value: "" }, r.has_thermostat && !r.borrowed ? "Its own thermostat" : r.has_valve ? "Its own (valve reading)" : "Its own")]
       .concat(S.therm.filter(t => t.entity_id !== r.thermostat || r.borrowed).map(t => { const o = h("option", { value: t.entity_id }, `${t.name} ${deg(t.temp)}`); if (t.entity_id === r.borrowed) o.selected = true; return o; }));
+    if (r.locked != null) kids.push(h("div", { class: "rad-kind" },
+      h("span", { class: "s" }, r.locked ? "Dial on the valve: locked" : "Dial on the valve: unlocked, anyone can turn it"),
+      h("button", { class: "btn small" + (r.locked ? " locked" : ""), onclick: () => setLock(r, !r.locked) }, icEl(r.locked ? "lock" : "unlock", 16), r.locked ? "Locked" : "Lock")));
     if (r.has_valve) kids.push(h("div", { class: "rad-kind" }, h("span", { class: "s" }, "Judged by"),
       h("select", { class: "sel", onchange: e => setSensor(r, e.target.value) }, opts)));
     if (!r.has_valve && r.sensor_only && !r.off && r.plan != null) kids.push(h("div", { class: "s", style: "margin-top:10px" },

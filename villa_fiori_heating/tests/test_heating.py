@@ -564,5 +564,22 @@ def _claude_test():
 
 _claude_test()
 
+
+def _lock_test():
+    client = TestClient(app)
+    for slug in ("kitchen", "majlis"):
+        ha.mock_set(f"climate.{slug}_radiator", "heat", friendly_name=f"{slug.title()} Radiator", current_temperature=20.0, temperature=19, hvac_action="idle")
+        ha.mock_set(f"switch.{slug}_radiator_child_lock", "off")
+    rooms = {r["slug"]: r for r in client.get("/api/radiators").json()["rooms"]}
+    check(rooms["kitchen"]["locked"] is False and rooms["kitchen"]["lock_entity"] == "switch.kitchen_radiator_child_lock", "dial lock state is reported")
+    r = client.post("/api/locks", json={"on": True})
+    rooms = {r["slug"]: r for r in client.get("/api/radiators").json()["rooms"]}
+    check(r.json()["count"] >= 2 and rooms["kitchen"]["locked"] and rooms["majlis"]["locked"], "lock all locks every valve")
+    client.post("/api/radiators/majlis/lock", json={"on": False})
+    rooms = {r["slug"]: r for r in client.get("/api/radiators").json()["rooms"]}
+    check(rooms["kitchen"]["locked"] and rooms["majlis"]["locked"] is False, "one room can be unlocked on its own")
+
+_lock_test()
+
 print(f"\n{len(fails)} failures")
 sys.exit(1 if fails else 0)

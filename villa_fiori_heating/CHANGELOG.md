@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.2
+- Rooms: lock or unlock the dial on each radiator valve (the SONOFF child lock), plus Lock all / Unlock all at the top of the screen. A locked valve ignores its own dial and buttons; the app and screens can still change it.
+
 ## 0.7.1
 - Reviews use their own Home Assistant AI task (ai_task.claude_heating_review, Claude Sonnet 5.6) with room for a full answer. The task can be changed in settings (review_entity).
 

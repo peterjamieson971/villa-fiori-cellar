@@ -201,6 +201,7 @@ def find_rooms(states: list[dict[str, Any]], extra: dict[str, str] | None = None
         r["valve_battery"] = by_id.get(f"sensor.{slug}_radiator_battery")
         r["thermo_battery"] = by_id.get(f"sensor.{slug}_thermostat_battery")
         r["sensor_select"] = by_id.get(f"select.{slug}_radiator_temperature_sensor_select")
+        r["child_lock"] = by_id.get(f"switch.{slug}_radiator_child_lock")
     return rooms
 
 
@@ -439,6 +440,8 @@ class Controller:
                 "off": off, "manual": manual, "occupied": (occ.get("state") == "on") if occ is not None else None,
                 "occupied_entity": occ_id if occ is not None else None,
                 "thermostat": thermo["entity_id"] if thermo else None,
+                "lock_entity": (r.get("child_lock") or {}).get("entity_id"),
+                "locked": None if not r.get("child_lock") or r["child_lock"].get("state") not in ("on", "off") else r["child_lock"]["state"] == "on",
             })
         out.sort(key=lambda x: x["name"].lower())
         return out

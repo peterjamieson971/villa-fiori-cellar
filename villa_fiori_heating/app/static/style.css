@@ -222,3 +222,4 @@ button.rtile { text-align: left; color: inherit; font: inherit; cursor: pointer;
 .think li + li { margin-top: 3px; }
 .answer { background: rgba(179,157,219,.12); border-left: 3px solid #b39ddb; border-radius: 8px; padding: 8px 12px; font-size: 14px; margin: 6px 0; }
 @media (max-width: 860px) { .nav { grid-template-columns: repeat(3, 1fr); } }
+.btn.locked { background: rgba(76,175,80,.16); border-color: rgba(76,175,80,.4); color: #a5d6a7; }

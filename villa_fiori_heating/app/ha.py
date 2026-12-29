@@ -63,9 +63,11 @@ async def call_service(domain: str, service: str, data: dict[str, Any]) -> None:
         mock_calls.append({"domain": domain, "service": service, "data": data})
         log.info("MOCK %s.%s %s", domain, service, data)
         # Keep the fake Hive roughly in step so the controller sees its own changes.
-        ent = data.get("entity_id")
-        st = mock_states.get(ent) if isinstance(ent, str) else None
-        if st:
+        ents = data.get("entity_id")
+        for ent in (ents if isinstance(ents, list) else [ents]):
+            st = mock_states.get(ent) if isinstance(ent, str) else None
+            if not st:
+                continue
             a = st["attributes"]
             if service == "boost_heating_on":
                 a["preset_mode"] = "boost"
@@ -76,6 +78,8 @@ async def call_service(domain: str, service: str, data: dict[str, Any]) -> None:
                 st["state"] = data["hvac_mode"]
             elif service == "set_temperature":
                 a["temperature"] = data["temperature"]
+            elif domain in ("switch", "input_boolean") and service in ("turn_on", "turn_off"):
+                st["state"] = "on" if service == "turn_on" else "off"
         return
     async with httpx.AsyncClient(timeout=30) as c:
         r = await c.post(f"{BASE}/services/{domain}/{service}", headers=_headers(), json=data)

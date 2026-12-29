@@ -168,6 +168,26 @@ async def room_manual(slug: str, body: OnIn):
     return {"ok": True, "rooms_manual": db.get("rooms_manual")}
 
 
+@app.post("/api/radiators/{slug}/lock")
+async def room_lock(slug: str, body: OnIn):
+    r = await _room(slug)
+    if not r.get("lock_entity"):
+        raise HTTPException(404, "That room's valve has no dial lock")
+    await ha.call_service("switch", "turn_on" if body.on else "turn_off", {"entity_id": r["lock_entity"]})
+    db.log_event("rooms", f"{r['name']}: valve dial {'locked' if body.on else 'unlocked'}")
+    return {"ok": True}
+
+
+@app.post("/api/locks")
+async def all_locks(body: OnIn):
+    rooms = [r for r in await controller.radiators(log_changes=False) if r.get("lock_entity")]
+    ents = [r["lock_entity"] for r in rooms]
+    if ents:
+        await ha.call_service("switch", "turn_on" if body.on else "turn_off", {"entity_id": ents})
+    db.log_event("rooms", f"All valve dials {'locked' if body.on else 'unlocked'} ({len(ents)} radiators)")
+    return {"ok": True, "count": len(ents)}
+
+
 @app.post("/api/radiators/{slug}/occupied")
 async def room_occupied(slug: str, body: OnIn):
     ent = (db.get("guest_room_entities") or {}).get(slug)
