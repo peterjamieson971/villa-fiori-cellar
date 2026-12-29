@@ -194,3 +194,31 @@ button.rtile { text-align: left; color: inherit; font: inherit; cursor: pointer;
 .tag.manual { background: rgba(171,71,188,.22); color: #e1bee7; }
 .btn.manual { background: rgba(171,71,188,.22); border-color: rgba(171,71,188,.45); color: #e1bee7; }
 .rtile.manual { border-color: rgba(171,71,188,.5); }
+
+/* Claude */
+.nav { grid-template-columns: repeat(6, 1fr); }
+.claude-home { cursor: pointer; border-color: rgba(179,157,219,.25); }
+.txt { background: rgba(255,255,255,.07); border: 1px solid var(--line); border-radius: 12px; color: #fff; font: inherit; font-size: 15px; padding: 10px 14px; min-height: 44px; width: 100%; }
+.txt:focus { outline: 2px solid rgba(179,157,219,.5); }
+.clist > * + * { margin-top: 10px; }
+.citem { background: var(--card2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.citem.high { border-color: rgba(239,83,80,.4); }
+.citem .t { font-weight: 600; font-size: 16px; }
+.citem .s { font-size: 13px; color: var(--muted); }
+.chg { margin-top: 8px; font-size: 13px; color: #e1bee7; display: flex; align-items: center; gap: 4px; }
+.cacts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.cacts .btn { min-width: 92px; }
+.tag.todo { background: rgba(77,208,225,.16); color: #80deea; }
+.tlist { position: relative; }
+.tl { display: flex; gap: 12px; padding: 10px 2px; border-top: 1px solid var(--line); }
+.tl:first-child { border-top: none; }
+.tl .s { font-size: 12px; color: var(--muted); }
+.tl .t { font-weight: 600; font-size: 15px; }
+.tl.small { font-size: 14px; }
+.dot2 { width: 10px; height: 10px; border-radius: 50%; flex: none; margin-top: 5px; }
+.dot2.pulse { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .3; transform: scale(1.4); } }
+.think { margin: 6px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.45; color: #dfe6ee; }
+.think li + li { margin-top: 3px; }
+.answer { background: rgba(179,157,219,.12); border-left: 3px solid #b39ddb; border-radius: 8px; padding: 8px 12px; font-size: 14px; margin: 6px 0; }
+@media (max-width: 860px) { .nav { grid-template-columns: repeat(3, 1fr); } }

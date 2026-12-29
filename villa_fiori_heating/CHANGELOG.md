@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+- New Claude tab. Claude reviews the heating at 07:05, 13:05, 18:05 and 22:05 (and on request), through Home Assistant's Claude AI task.
+- Each review shows what Claude looked at, what it noticed (with the numbers), and what it decided.
+- Suggestions can be applied with one tap (only plan settings and room switches, within safe limits) or dismissed with a reason. Jobs for Peter can be acknowledged, marked done or dismissed with a reason.
+- Claude sees open items and every earlier answer, with reasons, at the next review, so it doesn't repeat itself. It never changes anything on its own.
+- Ask Claude a question about the heating from the same screen.
+- Home shows a Claude card with the latest headline and how many things are waiting.
+
 ## 0.6.2
 - Rooms: a 'Hold manually' button on each room. A held room keeps whatever it's set to through plan changes until 'Back to plan' is pressed. A change made without holding still lasts until the next plan change, as before.
 

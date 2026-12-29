@@ -1,6 +1,7 @@
 """Villa Fiori Heating: the web app and its API."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -14,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import db, energy, ha, house
+from . import db, energy, ha, house, review
 from .control import DAYS, Controller
 from .version import VERSION
 
@@ -66,10 +67,12 @@ def write_nginx_snippet() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.conn()
+    review.init()
     write_nginx_snippet()
     db.log_event("app", f"Heating app {VERSION} started in {db.get('mode')} mode")
     if os.environ.get("HEATING_NO_LOOP") != "1":
         controller.start()
+        asyncio.create_task(review.loop(controller))
     yield
 
 
@@ -198,6 +201,84 @@ async def room_sensor(slug: str, body: SensorIn):
     return {"ok": True, "room_sensors": rs}
 
 
+# --------------------------------------------------------------------------- Claude
+class AskIn(BaseModel):
+    question: str | None = Field(None, max_length=500)
+
+
+class ItemIn(BaseModel):
+    status: str
+    reason: str | None = Field(None, max_length=300)
+
+
+@app.get("/api/claude")
+async def claude_state():
+    rads = await controller.radiators(log_changes=False)
+    names = {r["slug"]: r["name"] for r in rads}
+    its = review.items(None, 120)
+    for i in its:
+        i["change_text"] = review.describe_change(i.get("change"), names)
+    s = db.all_settings()
+    return {"reviews": review.reviews(25), "items": its, "running": review.is_running(),
+            "on": s.get("review_on", True), "hours": s.get("review_hours") or []}
+
+
+@app.post("/api/claude/review")
+async def claude_review(body: AskIn):
+    if review.is_running():
+        raise HTTPException(409, "Claude is already reviewing the heating")
+    q = (body.question or "").strip() or None
+    asyncio.create_task(_safe_review("asked" if q else "on request", q))
+    return {"ok": True, "running": True}
+
+
+async def _safe_review(trigger: str, q: str | None):
+    try:
+        await review.run(controller, trigger, q)
+    except Exception as e:  # noqa: BLE001 - recorded as a failed review
+        logging.getLogger("heating").warning("review: %s", e)
+
+
+async def apply_change(ch: dict) -> str:
+    if ch.get("room"):
+        slug, key, val = ch["room"], ch["setting"], ch["value"]
+        if key == "off":
+            await room_enabled(slug, OnIn(on=not val))
+        elif key == "manual":
+            await room_manual(slug, OnIn(on=False))
+        else:
+            field = "room_kinds" if key == "kind" else "room_profiles"
+            cur = dict(db.get(field) or {})
+            cur[slug] = val
+            await save_settings(SettingsIn(**{field: cur}))
+    else:
+        await save_settings(SettingsIn(**{ch["setting"]: ch["value"]}))
+    return "applied"
+
+
+@app.post("/api/claude/items/{item_id}")
+async def claude_item(item_id: int, body: ItemIn):
+    it = review.item(item_id)
+    if not it:
+        raise HTTPException(404, "No such item")
+    if body.status not in ("acknowledged", "done", "dismissed", "applied", "open"):
+        raise HTTPException(400, "Unknown status")
+    if body.status == "dismissed" and not (body.reason or "").strip():
+        raise HTTPException(400, "Say why, so Claude knows next time")
+    if body.status == "applied":
+        rads = await controller.radiators(log_changes=False)
+        ch = review.clean_change(it.get("change"), {r["slug"] for r in rads})
+        if not ch:
+            raise HTTPException(400, "This suggestion can't be applied by the app; mark it done instead")
+        await apply_change(ch)
+        db.log_event("claude", f"Applied Claude's suggestion: {it['title']}")
+    elif body.status == "dismissed":
+        db.log_event("claude", f"Dismissed: {it['title']} ({body.reason.strip()})")
+    elif body.status == "done":
+        db.log_event("claude", f"Done: {it['title']}")
+    return review.set_status(item_id, body.status, (body.reason or "").strip() or None)
+
+
 @app.get("/api/energy")
 async def energy_summary(days: int = 14):
     return await energy.summary(days)
@@ -263,6 +344,8 @@ class SettingsIn(BaseModel):
     rooms_manual: list[str] | None = None
     room_off_temp: float | None = Field(None, ge=5, le=20)
     gas_entity: str | None = None
+    review_on: bool | None = None
+    review_hours: list[int] | None = None
     primary_morning_from: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     primary_morning_to: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     primary_morning: float | None = Field(None, ge=10, le=25)

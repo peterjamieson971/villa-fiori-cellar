@@ -508,5 +508,61 @@ def _energy_test():
 
 _energy_test()
 
+
+def _claude_test():
+    import json as _j
+    from app import review
+    review.init()
+    seen = {}
+    def fake(domain, service, data):
+        seen["brief"] = data["instructions"]
+        return {"data": "Here you go: " + _j.dumps({
+            "headline": "Warm and steady; the utility is the outlier.",
+            "thinking": ["Main rooms 20.2 to 20.9 degrees against a 20 degree plan.", "Utility at 13.8 degrees while set to 19."],
+            "decision": "Lower the main-room day temperature by half a degree.",
+            "answer": "",
+            "suggestions": [{"title": "Main rooms 19.5 by day", "why": "They sit above plan.", "change": {"setting": "main_day", "value": 19.5}},
+                            {"title": "Set main rooms to 35 degrees", "why": "bad", "change": {"setting": "main_day", "value": 35}},
+                            {"title": "Switch the bar off", "why": "Not used midweek.", "change": {"room": "bar", "setting": "off", "value": True}}],
+            "todos": [{"title": "Check the utility window for a draught", "why": "It loses 1 degree an hour.", "priority": "high"}],
+            "resolve": []})}
+    ha.mock_response = fake
+    ha.mock_set("climate.bar_radiator", "heat", friendly_name="Bar Radiator", current_temperature=19.0, temperature=19, hvac_action="idle")
+    client = TestClient(app)
+    r = asyncio.run(review.run(controller, "on request", "Is the utility OK?"))
+    check(r["ok"] == 1 and r["headline"].startswith("Warm"), "a review is stored with its headline")
+    check("Peter asks: Is the utility OK?" in seen["brief"] and "Rooms now:" in seen["brief"], "the brief carries the rooms and Peter's question")
+    its = {i["title"]: i for i in review.items(review.OPEN)}
+    check(its["Main rooms 19.5 by day"]["change"] == {"setting": "main_day", "value": 19.5}, "a valid suggestion keeps its change")
+    check(its["Set main rooms to 35 degrees"]["change"] is None, "an out-of-range change is dropped (advice only)")
+    check(its["Check the utility window for a draught"]["kind"] == "todo" and its["Check the utility window for a draught"]["priority"] == "high", "a job for Peter is stored")
+    asyncio.run(review.run(controller, "scheduled"))
+    check(len([i for i in review.items(review.OPEN) if i["title"] == "Main rooms 19.5 by day"]) == 1, "the same suggestion isn't added twice")
+    check("Main rooms 19.5 by day" in seen["brief"], "open items are shown to Claude next time")
+    rr = client.post(f"/api/claude/items/{its['Check the utility window for a draught']['id']}", json={"status": "dismissed"})
+    check(rr.status_code == 400, "dismissing needs a reason")
+    rr = client.post(f"/api/claude/items/{its['Check the utility window for a draught']['id']}", json={"status": "dismissed", "reason": "Window is new; it's the extractor fan"})
+    check(rr.status_code == 200 and rr.json()["status"] == "dismissed", "dismiss with a reason")
+    rr = client.post(f"/api/claude/items/{its['Main rooms 19.5 by day']['id']}", json={"status": "applied"})
+    check(rr.status_code == 200 and db.get("main_day") == 19.5, f"applying a suggestion changes the setting ({db.get('main_day')})")
+    rr = client.post(f"/api/claude/items/{its['Switch the bar off']['id']}", json={"status": "applied"})
+    check(rr.status_code == 200 and "bar" in (db.get("rooms_off") or []), "applying a room suggestion switches the room off")
+    db.put("rooms_off", [])
+    rr = client.post(f"/api/claude/items/{its['Set main rooms to 35 degrees']['id']}", json={"status": "applied"})
+    check(rr.status_code == 400, "advice-only suggestions can't be applied")
+    asyncio.run(review.run(controller, "scheduled"))
+    check("extractor fan" in seen["brief"], "dismissal reasons are shown to Claude next time")
+    st = client.get("/api/claude").json()
+    check(len(st["reviews"]) == 3 and any(i["change_text"] for i in st["items"]), "the Claude screen gets reviews and items")
+    ha.mock_response = lambda *a: {"data": "sorry, no JSON"}
+    try:
+        asyncio.run(review.run(controller, "scheduled")); bad = False
+    except Exception:
+        bad = True
+    check(bad and review.reviews(1)[0]["ok"] == 0, "a broken reply is recorded as a failed review")
+    ha.mock_response = None
+
+_claude_test()
+
 print(f"\n{len(fails)} failures")
 sys.exit(1 if fails else 0)

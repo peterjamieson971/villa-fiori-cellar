@@ -21,6 +21,7 @@ MOCK = os.environ.get("HEATING_HA_MOCK") == "1" or not TOKEN
 
 mock_states: dict[str, dict[str, Any]] = {}
 mock_calls: list[dict[str, Any]] = []
+mock_response: Any = None    # tests: a function (domain, service, data) -> service response
 
 
 def _headers() -> dict[str, str]:
@@ -93,3 +94,15 @@ async def history(entity_ids: list[str], start_iso: str, end_iso: str, attribute
         r = await c.get(f"{BASE}/history/period/{start_iso}", headers=_headers(), params=params)
         r.raise_for_status()
         return r.json()
+
+
+async def call_service_response(domain: str, service: str, data: dict[str, Any], timeout: float = 180) -> Any:
+    """Call a service that returns data (e.g. ai_task.generate_data) and return its response."""
+    if MOCK:
+        mock_calls.append({"domain": domain, "service": service, "data": data})
+        return mock_response(domain, service, data) if mock_response else None
+    async with httpx.AsyncClient(timeout=timeout) as c:
+        r = await c.post(f"{BASE}/services/{domain}/{service}?return_response", headers=_headers(), json=data)
+        r.raise_for_status()
+        body = r.json()
+        return body.get("service_response") if isinstance(body, dict) else body

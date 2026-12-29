@@ -1,4 +1,4 @@
-/* Villa Fiori Heating — one page, five tabs: Home, Rooms, Plan, Energy, Settings. */
+/* Villa Fiori Heating — one page, six tabs: Home, Rooms, Plan, Energy, Claude, Settings. */
 (() => {
   "use strict";
   const $app = document.getElementById("app");
@@ -8,7 +8,7 @@
   const TABLET = sameTop && (params.get("tablet") || "").startsWith("/") ? params.get("tablet") : "";
   if (TABLET) document.documentElement.classList.add("tab");
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-  const S = { tab: "home", state: null, therm: [], rads: [], pend: {}, sched: null, settings: null, hist: [], events: [], energy: null };
+  const S = { tab: "home", state: null, therm: [], rads: [], pend: {}, sched: null, settings: null, hist: [], events: [], energy: null, claude: null, ask: "" };
 
   // ---------------------------------------------------------------- helpers
   function h(tag, attrs, ...kids) {
@@ -51,6 +51,8 @@
     undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
     shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+    spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/>',
     eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.7 17.7 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 4.4-1"/>',
   };
   const ic = (name, size = 24, color = "currentColor", width = 2) =>
@@ -65,7 +67,7 @@
   }
 
   // ---------------------------------------------------------------- data
-  async function load(what = ["state", "therm", "rads", "sched", "settings", "hist", "events", "energy"]) {
+  async function load(what = ["state", "therm", "rads", "sched", "settings", "hist", "events", "energy", "claude"]) {
     const jobs = {
       state: () => api("api/state").then(r => S.state = r),
       therm: () => api("api/thermometers").then(r => S.therm = r.thermometers),
@@ -75,6 +77,7 @@
       hist: () => api("api/history?hours=24").then(r => S.hist = r.samples),
       events: () => api("api/events?limit=40").then(r => S.events = r.events),
       energy: () => api("api/energy?days=14").then(r => S.energy = r),
+      claude: () => api("api/claude").then(r => S.claude = r),
     };
     await Promise.all(what.map(w => jobs[w]().catch(e => console.warn(w, e))));
   }
@@ -105,7 +108,7 @@
   }
 
   function tabs() {
-    const t = [["home", "Home", "rooms"], ["rooms", "Rooms", "radiator"], ["plan", "Plan", "calendar"], ["energy", "Energy", "flame"], ["settings", "Settings", "cog"]];
+    const t = [["home", "Home", "rooms"], ["rooms", "Rooms", "radiator"], ["plan", "Plan", "calendar"], ["energy", "Energy", "flame"], ["claude", "Claude", "spark"], ["settings", "Settings", "cog"]];
     return h("div", { class: "nav" }, t.map(([k, label, icon]) => h("button", { class: "navtile" + (S.tab === k ? " on" : ""), onclick: () => { S.tab = k; render(); } },
       S.tab === k ? icEl("check", 24, "none", 2.4) : icEl(icon, 22, "#cfe3ff", 2), h("span", {}, label))));
   }
@@ -132,7 +135,7 @@
       st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null);
 
     const ov = st.override && st.override.until * 1000 > Date.now() ? st.override : null;
-    if (st.using_rooms) return h("div", { class: "grid2" }, h("div", {}, hero, radsCard(st), guestCard()), h("div", {}, todayCard(), eventsCard(8)));
+    if (st.using_rooms) return h("div", { class: "grid2" }, h("div", {}, hero, radsCard(st), guestCard()), h("div", {}, todayCard(), claudeHomeCard(), eventsCard(6)));
     const t = st.target || 20, warm = Math.max(21, Math.round(t));
     const boost = h("div", { class: "card" },
       h("div", { class: "sec" }, ov ? `${ov.label} · until ${hhmm(ov.until)}` : "Quick changes"),
@@ -546,6 +549,126 @@
     return h("div", { class: "grid2" }, h("div", {}, chart, summary), h("div", {}, h("div", { class: "card" }, h("div", { class: "sec" }, "Day by day"), rows)));
   }
 
+  // ---------------------------------------------------------------- Claude
+  const OPEN = ["open", "acknowledged"];
+  const when = ts => new Date(ts * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  function claudeHomeCard() {
+    const c = S.claude; if (!c) return null;
+    const open = c.items.filter(i => OPEN.includes(i.status));
+    const last = c.reviews.find(r => r.ok);
+    return h("div", { class: "card claude-home", onclick: () => { S.tab = "claude"; render(); } },
+      h("div", { class: "row" }, icEl("spark", 22, "#b39ddb", 2), h("div", { class: "sec grow", style: "margin:0" }, "Claude"),
+        open.length ? h("span", { class: "tag manual" }, `${open.length} for you`) : h("span", { class: "tag" }, "Nothing for you")),
+      h("div", { style: "margin-top:8px;font-size:15px" }, c.running ? "Thinking about the heating now…" : last ? last.headline : "No review yet."),
+      last ? h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, `Last review ${when(last.ts)}`) : null);
+  }
+  function nextReview(c) {
+    if (!c.on || !c.hours.length) return "Scheduled reviews are off";
+    const now = new Date(); const hrs = [...c.hours].sort((a, b) => a - b);
+    const nh = hrs.find(x => x > now.getHours() || (x === now.getHours() && now.getMinutes() < 5));
+    return nh != null ? `next at ${String(nh).padStart(2, "0")}:05` : `next tomorrow at ${String(hrs[0]).padStart(2, "0")}:05`;
+  }
+  async function askClaude(q) {
+    try { await api("api/claude/review", { method: "POST", body: { question: q || null } }); S.ask = ""; await load(["claude"]); render(); pollClaude(); }
+    catch (e) { toast(e.message); }
+  }
+  let polling = false;
+  async function pollClaude() {
+    if (polling) return; polling = true;
+    for (let i = 0; i < 80; i++) { await new Promise(r => setTimeout(r, 3000)); await load(["claude"]); if (!S.claude.running) break; if (S.tab === "claude") render(); }
+    polling = false; await load(["claude", "events", "settings", "rads", "state"]); render();
+  }
+  async function setItem(it, status, reason) {
+    try { await api(`api/claude/items/${it.id}`, { method: "POST", body: { status, reason } });
+      toast({ applied: "Applied", done: "Marked done", dismissed: "Dismissed, Claude will know why", acknowledged: "On your list" }[status] || "Saved");
+      await load(["claude", "settings", "rads", "state", "events"]); render(); }
+    catch (e) { toast(e.message); }
+  }
+  function dismissSheet(it) {
+    let reason = "";
+    const scrim = h("div", { class: "scrim", onclick: e => { if (e.target === scrim) scrim.remove(); } });
+    const input = h("input", { class: "txt", placeholder: "Or say why in your own words", oninput: e => { reason = e.target.value; } });
+    const quick = ["Not worth it", "Already sorted", "Comfort matters more here", "The data is misleading", "Not now, maybe later"];
+    scrim.append(h("div", { class: "sheet" },
+      h("h2", {}, "Dismiss"), h("div", { class: "muted", style: "margin-bottom:12px" }, it.title),
+      h("div", { class: "chips", style: "margin-bottom:12px" }, quick.map(q => h("button", { class: "chip btnchip", onclick: () => { input.value = q; reason = q; } }, q))),
+      input,
+      h("div", { class: "muted", style: "font-size:12px;margin:8px 0 14px" }, "Claude sees this reason at its next review, so it won't raise the same thing again."),
+      h("div", { class: "btns" },
+        h("button", { class: "btn primary", onclick: () => { if (!reason.trim()) return toast("Say why first"); scrim.remove(); setItem(it, "dismissed", reason.trim()); } }, "Dismiss"),
+        h("button", { class: "btn", onclick: () => scrim.remove() }, "Cancel"))));
+    document.body.append(scrim); input.focus();
+  }
+  function itemCard(it) {
+    const isTodo = it.kind === "todo";
+    const acts = [];
+    if (!isTodo && it.change) acts.push(h("button", { class: "btn small primary", onclick: () => setItem(it, "applied") }, "Apply"));
+    if (isTodo && it.status === "open") acts.push(h("button", { class: "btn small", onclick: () => setItem(it, "acknowledged") }, "Got it"));
+    if (isTodo || !it.change) acts.push(h("button", { class: "btn small" + (isTodo && it.status === "acknowledged" ? " primary" : ""), onclick: () => setItem(it, "done") }, "Done"));
+    acts.push(h("button", { class: "btn small", onclick: () => dismissSheet(it) }, "Dismiss"));
+    return h("div", { class: "citem" + (it.priority === "high" ? " high" : "") },
+      h("div", { class: "row", style: "gap:8px" },
+        h("span", { class: "tag" + (isTodo ? " todo" : " manual") }, isTodo ? "Job for you" : "Suggestion"),
+        it.priority === "high" ? h("span", { class: "tag stale" }, "Important") : null,
+        it.status === "acknowledged" ? h("span", { class: "tag primary" }, "On your list") : null,
+        h("span", { class: "grow" }), h("span", { class: "muted", style: "font-size:12px" }, when(it.ts))),
+      h("div", { class: "t", style: "margin-top:8px" }, it.title),
+      it.why ? h("div", { class: "s", style: "margin-top:4px" }, it.why) : null,
+      it.change_text ? h("div", { class: "chg" }, icEl("cog", 14, "#b39ddb", 2), ` Will change: ${it.change_text}`) : (!isTodo ? h("div", { class: "s", style: "margin-top:6px;font-style:italic" }, "Advice only: the app can't do this itself") : null),
+      h("div", { class: "cacts" }, acts));
+  }
+  const DONE = { applied: ["You applied", "#81c784"], done: ["You did", "#81c784"], dismissed: ["You dismissed", "#ef9a9a"], resolved: ["Claude closed", "#b39ddb"] };
+  function viewClaude() {
+    const c = S.claude;
+    if (!c) return h("div", { class: "card" }, "Loading…");
+    const open = c.items.filter(i => OPEN.includes(i.status)).sort((a, b) => (b.priority === "high") - (a.priority === "high") || b.ts - a.ts);
+    const closed = c.items.filter(i => !OPEN.includes(i.status));
+    const last = c.reviews.find(r => r.ok);
+    const q = h("input", { class: "txt grow", placeholder: "Ask Claude about the heating, e.g. why is the utility so cold?", value: S.ask,
+      oninput: e => { S.ask = e.target.value; }, onkeydown: e => { if (e.key === "Enter" && !c.running) askClaude(S.ask.trim()); } });
+    const top = h("div", { class: "card", style: "margin-bottom:12px" },
+      h("div", { class: "row" }, icEl("spark", 26, "#b39ddb", 2),
+        h("div", { class: "grow" }, h("div", { style: "font-weight:600;font-size:17px" }, c.running ? "Claude is thinking about the heating…" : last ? last.headline : "Claude hasn't reviewed the heating yet"),
+          h("div", { class: "s" }, `${last ? "Last review " + when(last.ts) + " · " : ""}${nextReview(c)}. Claude suggests; nothing changes until you apply it.`)),
+        h("button", { class: "btn small primary", disabled: c.running, onclick: () => askClaude(null) }, c.running ? "Thinking…" : "Review now")),
+      h("div", { class: "row", style: "margin-top:12px" }, q, h("button", { class: "btn small", disabled: c.running, onclick: () => S.ask.trim() ? askClaude(S.ask.trim()) : toast("Type a question first") }, icEl("chat", 16), "Ask")));
+    const forYou = h("div", { class: "card" }, h("div", { class: "sec" }, open.length ? `For you · ${open.length}` : "For you"),
+      open.length ? h("div", { class: "clist" }, open.map(itemCard)) : h("div", { class: "empty" }, icEl("check", 26, "none"), h("div", {}, "Nothing to do. Claude will add jobs and suggestions here.")));
+    // timeline: reviews and how each item was handled, newest first
+    const tl = [];
+    c.reviews.forEach(r => tl.push({ ts: r.ts, kind: "review", r }));
+    closed.forEach(i => tl.push({ ts: i.resolved_ts || i.ts, kind: "item", i }));
+    tl.sort((a, b) => b.ts - a.ts);
+    const raised = {}; c.items.forEach(i => { (raised[i.review_id] = raised[i.review_id] || []).push(i); });
+    const TRIG = { scheduled: "Scheduled review", "on request": "Review on request", asked: "You asked" };
+    const entries = tl.slice(0, 40).map(e => {
+      if (e.kind === "item") {
+        const [verb, col] = DONE[e.i.status] || ["Updated", "#cfd8dc"];
+        return h("div", { class: "tl small" }, h("i", { class: "dot2", style: `background:${col}` }),
+          h("div", {}, h("div", { class: "s" }, when(e.ts)), h("div", {}, h("b", {}, `${verb}: `), e.i.title),
+            e.i.reason ? h("div", { class: "s" }, e.i.status === "resolved" ? e.i.reason.replace(/^Claude: /, "") : `Reason: ${e.i.reason}`) : null));
+      }
+      const r = e.r;
+      if (!r.ok) return h("div", { class: "tl" }, h("i", { class: "dot2", style: "background:#ef5350" }),
+        h("div", {}, h("div", { class: "s" }, `${when(r.ts)} · ${TRIG[r.trigger] || r.trigger}`), h("div", {}, "The review didn't work: ", h("span", { class: "muted" }, r.error || "no reply"))));
+      const lk = r.looked_at || {};
+      return h("div", { class: "tl" }, h("i", { class: "dot2", style: "background:#b39ddb" }),
+        h("div", { class: "grow" },
+          h("div", { class: "s" }, `${when(r.ts)} · ${TRIG[r.trigger] || r.trigger}${r.question ? ": “" + r.question + "”" : ""}`),
+          h("div", { class: "t", style: "margin:4px 0" }, r.headline),
+          r.answer ? h("div", { class: "answer" }, r.answer) : null,
+          (r.thinking || []).length ? h("ul", { class: "think" }, r.thinking.map(t => h("li", {}, t))) : null,
+          r.decision ? h("div", { class: "s", style: "margin-top:6px" }, h("b", { style: "color:#e1bee7" }, "Decision: "), r.decision) : null,
+          (raised[r.id] || []).length ? h("div", { class: "chips", style: "margin-top:8px" }, raised[r.id].map(i => h("span", { class: "chip" }, (i.kind === "todo" ? "Job: " : "Suggested: ") + i.title))) : null,
+          h("div", { class: "s", style: "margin-top:6px;font-size:11px" }, `Looked at ${lk.rooms || 0} rooms, ${lk.gas_days || 0} days of gas, ${lk.events || 0} recent events and ${lk.past_answers || 0} of your earlier answers · ${Math.round((r.ms || 0) / 100) / 10} s`)));
+    });
+    if (c.running) entries.unshift(h("div", { class: "tl" }, h("i", { class: "dot2 pulse", style: "background:#b39ddb" }), h("div", {}, h("div", { class: "s" }, "Now"), h("div", {}, "Reading the rooms, the boiler, two weeks of gas and your earlier answers…"))));
+    const thinking = h("div", { class: "card" }, h("div", { class: "sec" }, "Claude's thinking"),
+      entries.length ? h("div", { class: "tlist" }, entries) : h("div", { class: "empty" }, icEl("spark", 26, "#b39ddb"), h("div", {}, "Tap Review now for Claude's first look at the heating.")));
+    if (c.running) pollClaude();
+    return h("div", {}, top, h("div", { class: "grid2" }, h("div", {}, forYou), h("div", {}, thinking)));
+  }
+
   // ---------------------------------------------------------------- Settings
   function viewSettings() {
     const s = S.settings || {};
@@ -580,8 +703,12 @@
         num("min_minor_rooms", "Smaller rooms needed", "How many smaller rooms must be cold before the boiler comes on for them (when no main room needs heat)", 1, "", 1, 6),
         num("room_hysteresis", "Room comes on", "How far below its target a room is before it asks for heat", 0.1, "°", 0.1, 2),
         num("room_overshoot", "Room goes off", "How far above its target a room is before it stops asking", 0.1, "°", 0, 2)));
+    const claudeCard = h("div", { class: "card" }, h("div", { class: "sec" }, "Claude's reviews"),
+      h("div", { class: "set" }, h("div", {}, h("div", { style: "font-weight:600" }, s.review_on === false ? "Off" : `On at ${(s.review_hours || []).map(x => String(x).padStart(2, "0") + ":05").join(", ")}`),
+        h("div", { class: "s" }, "Claude looks over the heating and suggests changes. It never changes anything itself.")),
+        h("button", { class: "btn small", onclick: () => saveSettings({ review_on: s.review_on === false }, s.review_on === false ? "Claude's reviews on" : "Claude's reviews off") }, s.review_on === false ? "Turn on" : "Turn off")));
     return h("div", {},
-      h("div", { class: "grid2" }, h("div", {}, modeCard, strat), h("div", {}, tuning)),
+      h("div", { class: "grid2" }, h("div", {}, modeCard, strat), h("div", {}, tuning, claudeCard)),
       h("div", { class: "sec", style: "margin:18px 0 0" }, "Backup: one thermometer and a weekly schedule"),
       h("div", { style: "margin-top:12px" }, viewRoomsThermo()),
       h("div", { style: "margin-top:12px" }, viewSchedule()),
@@ -602,7 +729,7 @@
 
   // ---------------------------------------------------------------- render
   function render() {
-    const view = { home: viewNow, rooms: viewRads, plan: () => h("div", {}, planCard()), energy: viewEnergy, settings: viewSettings }[S.tab]();
+    const view = { home: viewNow, rooms: viewRads, plan: () => h("div", {}, planCard()), energy: viewEnergy, claude: viewClaude, settings: viewSettings }[S.tab]();
     $app.replaceChildren(header(), tabs(), view);
   }
 
@@ -610,6 +737,6 @@
     $app.append(h("div", { class: "card" }, "Loading the heating…"));
     await load();
     render();
-    setInterval(async () => { if (document.querySelector(".scrim")) return; if (Object.keys(S.pend).length) return; await load(["state", "therm", "rads", "hist", "events"]); if (S.tab === "energy" || S.tab === "home") await load(["energy"]); render(); }, 30000);
+    setInterval(async () => { if (document.querySelector(".scrim")) return; if (S.tab === "claude" && document.activeElement && document.activeElement.classList.contains("txt")) return; if (Object.keys(S.pend).length) return; await load(["state", "therm", "rads", "hist", "events"]); if (S.tab === "energy" || S.tab === "home") await load(["energy"]); if (S.tab === "claude" || S.tab === "home") await load(["claude"]); render(); }, 30000);
   })();
 })();
