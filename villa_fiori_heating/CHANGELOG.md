@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- Borrowed room sensors (`room_sensors`) can now be set through the settings API. The snug now uses the dining room thermostat until it has its own.
+
 ## 0.5.3
 
 - **Each guest room has its own occupied switch** (input_boolean.guest_room_1_occupied and input_boolean.guest_room_2_occupied). An empty guest room holds the set-back temperature even while other guests are staying.

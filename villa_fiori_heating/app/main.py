@@ -181,6 +181,7 @@ class SettingsIn(BaseModel):
     other_night: float | None = Field(None, ge=7, le=25)
     guest_empty: float | None = Field(None, ge=7, le=20)
     guest_room_entities: dict[str, str] | None = None
+    room_sensors: dict[str, str] | None = None
     primary_morning_from: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     primary_morning_to: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     primary_morning: float | None = Field(None, ge=10, le=25)
@@ -205,6 +206,8 @@ async def save_settings(body: SettingsIn):
         raise HTTPException(400, "Unknown room plan")
     if "room_kinds" in changes and any(v not in ("main", "minor") for v in changes["room_kinds"].values()):
         raise HTTPException(400, "Each room must be main or minor")
+    if "room_sensors" in changes and any(not str(v).startswith("sensor.") for v in changes["room_sensors"].values()):
+        raise HTTPException(400, "Room sensors must be sensor entities")
     before = db.all_settings()
     for k, v in changes.items():
         db.put(k, v)
@@ -222,6 +225,8 @@ async def save_settings(body: SettingsIn):
         db.log_event("plan", f"Comfort plan: {a['day_from']}–{a['night_from']} main rooms {float(a['main_day']):g}°, others {float(a['other_day']):g}°; "
                              f"overnight {float(a['main_night']):g}° / {float(a['other_night']):g}°" + ("" if a["plan_on"] else " (switched off)"))
         controller.pushed.clear()      # re-apply the plan on the next check
+    if "room_sensors" in changes and changes["room_sensors"] != before.get("room_sensors"):
+        db.log_event("rooms", "Borrowed room sensors: " + (", ".join(f"{k} uses {v}" for k, v in changes["room_sensors"].items()) or "none"))
     if "primary" in changes and changes["primary"] != before["primary"]:
         db.log_event("primary", f"The heating now follows {changes['primary']}")
     await controller.tick()
