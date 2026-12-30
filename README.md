@@ -61,3 +61,7 @@ CELLAR_DATA_DIR=/tmp/cdata CELLAR_MEDIA_DIR=/tmp/cmedia CELLAR_HA_MOCK=1 \
 ## Villa Fiori Heating
 
 Room-by-room heating on top of the Hive: choose the thermometer that runs the heating, set a weekly schedule, and let it drive the boiler (or just watch first). See `villa_fiori_heating/CHANGELOG.md`.
+
+## Villa Fiori House Tools
+
+Read-only tools for a Claude assistant in Home Assistant: what the house is doing, history, why something happened, heating and gas, automations and problems. Home Assistant's built-in Model Context Protocol Client connects to it over the add-on network at a private address; no port is published.
