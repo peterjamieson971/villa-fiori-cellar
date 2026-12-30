@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 tmp = tempfile.mkdtemp()
-os.environ.update(TOOLS_DB=os.path.join(tmp, "t.db"), TOOLS_OPTIONS=os.path.join(tmp, "o.json"), TOOLS_SIDEBAR="testclient")
+os.environ.update(TOOLS_DB=os.path.join(tmp, "t.db"), TOOLS_OPTIONS=os.path.join(tmp, "o.json"), TOOLS_SIDEBAR="testclient", TOOLS_NO_LISTEN="1")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -181,7 +181,6 @@ ok, t = call("weather")
 check("rainy" in t, "weather has a forecast")
 ok, t = call("details", thing="")
 check(not ok and "Missing" in t, "a missing argument is explained")
-check(not call("turn_on", thing="light")[0], "there's no tool for switching anything")
 
 
 async def refused(coro):
@@ -195,8 +194,8 @@ for cmd in ("call_service", "config/entity_registry/update", "lovelace/config/sa
     check(asyncio.run(refused(ha.ws(cmd))), f"the reader refuses {cmd}")
 for pair in (("cover", "open_cover"), ("homeassistant", "restart"), ("todo", "add_item"), ("light", "turn_on")):
     check(asyncio.run(refused(ha.ask(*pair, "x.y"))), f"the reader refuses {'.'.join(pair)}")
-src = "".join(open(os.path.join(HERE, "..", "app", f)).read() for f in ("ha.py", "tools.py", "main.py", "mcp.py"))
-check(".post(" not in src.replace("@app.post(", ""), "nothing in the code posts to Home Assistant")
+src = {f: open(os.path.join(HERE, "..", "app", f)).read().replace("@app.post(", "") for f in os.listdir(os.path.join(HERE, "..", "app")) if f.endswith(".py")}
+check([f for f in src if ".post(" in src[f]] == ["ha.py"] and src["ha.py"].count(".post(") == 2, "only two places in the code can change anything")
 
 # the web side
 with TestClient(main.app) as c:
@@ -207,7 +206,7 @@ with TestClient(main.app) as c:
     check(r["result"]["protocolVersion"] == "2025-06-18" and "tools" in r["result"]["capabilities"], "handshake works")
     check(c.post(f"/mcp/{key}/peter", json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202, "notifications are accepted quietly")
     r = c.post(f"/mcp/{key}/peter", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()
-    check(len(r["result"]["tools"]) == len(tools.TOOLS) and all(t["annotations"]["readOnlyHint"] for t in r["result"]["tools"]), "all tools are listed as read-only")
+    check(len(r["result"]["tools"]) == len(tools.TOOLS) and all(t["annotations"]["readOnlyHint"] == (t["name"] not in main.actions.TOOLS or t["name"] == "check_approvals") for t in r["result"]["tools"]), "tools say honestly whether they change things")
     r = c.post(f"/mcp/{key}/peter", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "lists", "arguments": {}}}).json()
     check("Milk" in r["result"]["content"][0]["text"], "a tool can be called")
     check(c.post(f"/mcp/{key}/peter", content="nope").status_code == 400, "rubbish is turned away")

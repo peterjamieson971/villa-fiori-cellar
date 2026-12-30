@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.4
+- Fix: a room temperature changed by hand is kept when the app restarts. Before, a restart put the room back on the plan.
+- Floor plan: shows each TV itself instead of its HDMI matrix output, so a TV that's on shows as on. Adds the TV in Alison's office.
+
 ## 0.7.3
 - Fix: a room at a steady temperature stopped counting after 90 minutes, because Home Assistant ignores repeated Zigbee readings. The app now looks at everything the thermostat and valve report, and a room only stops counting after 4 hours with no change at all (setting: room_stale_minutes).
 

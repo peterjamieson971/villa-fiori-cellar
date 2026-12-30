@@ -1,4 +1,4 @@
-"""The tools themselves. Every one only reads. Answers are short plain text, in the house's own time."""
+"""The tools that look things up. None of these change anything (see actions.py for the ones that do)."""
 from __future__ import annotations
 
 import asyncio
@@ -553,7 +553,7 @@ TOOLS: dict[str, dict[str, Any]] = {
 def describe() -> list[dict[str, Any]]:
     return [{"name": n, "description": t["description"],
              "inputSchema": {"type": "object", "properties": t["props"], "required": t.get("need", []), "additionalProperties": False},
-             "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}}
+             "annotations": {"readOnlyHint": not t.get("changes"), "destructiveHint": False, "openWorldHint": False}}
             for n, t in TOOLS.items()]
 
 
@@ -570,7 +570,7 @@ async def run(name: str, args: dict[str, Any]) -> tuple[bool, str, int]:
             raise ToolError("Missing: " + ", ".join(missing))
         text = await asyncio.wait_for(tool["fn"](**clean), 45)
         ok = True
-    except (ToolError, ha.HAError) as e:
+    except (ToolError, ha.HAError, PermissionError) as e:
         ok, text = False, str(e)
     except TimeoutError:
         ok, text = False, "That took too long."

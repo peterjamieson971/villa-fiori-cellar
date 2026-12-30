@@ -41,7 +41,7 @@ FLOORS: list[dict[str, Any]] = [
          "roof": "glass", "note": "Glass roof, log burner",
          "lights": [["light.snug_switch_1", "Spots (x3)"], ["light.snug_switch", "Spots (x2)"], ["switch.snuglp1", "Lamp 1"],
                     ["switch.snuglp2", "Lamp 2"], ["switch.snugtree", "Tree"], ["switch.snug_xmas_tree", "Xmas tree"]],
-         "media": [["media_player.sunroom_tv", "Snug TV"], ["media_player.snug", "Sonos"]],
+         "media": [["media_player.snug_tv", "Snug TV"], ["media_player.snug", "Sonos"]],
          "covers": [["cover.snug_snug_roof_1", "Velux 1"], ["cover.snug_snug_roof_2", "Velux 2"]]},
         {"id": "utility", "name": "Utility", "short": "Util.", "x": 455, "y": 170, "w": 43, "h": 130, "slugs": ["utility"],
          "rad": True, "note": ""},
@@ -59,11 +59,11 @@ FLOORS: list[dict[str, Any]] = [
     {"id": "first", "name": "First floor", "w": 443, "h": 452, "slabW": 471, "slabH": 480, "void": True, "rooms": [
         {"id": "aoffice", "name": "Alison's office", "short": "Alison", "x": 0, "y": 80, "w": 143, "h": 92,
          "slugs": ["alison_s_office", "alisons_office", "alison_office"], "rad": True, "note": "",
-         "media": [["media_player.bedroom", "Speaker"]]},
+         "media": [["media_player.alisons_office_samsung", "TV"], ["media_player.bedroom", "Speaker"]]},
         {"id": "primary", "name": "Primary suite", "short": "Primary", "x": 0, "y": 172, "w": 143, "h": 245,
          "slugs": ["primary_suite", "primary_bedroom"], "rad": True, "note": "",
          "lights": [["light.primary_suite_lights", "Spots"], ["light.primary_suite_lights_1", "Overhead"]],
-         "media": [["media_player.primary_bedroom_tv", "Bedroom TV"]]},
+         "media": [["media_player.primary_bedroom_lg", "Bedroom TV"]]},
         {"id": "balcony", "name": "Balcony", "x": 188, "y": 0, "w": 93, "h": 42, "rad": False, "outdoor": True,
          "note": "Outside"},
         {"id": "library", "name": "Library", "x": 143, "y": 42, "w": 178, "h": 235, "slugs": ["library", "landing"],
@@ -80,7 +80,7 @@ FLOORS: list[dict[str, Any]] = [
          "slugs": ["shower_room", "jack_and_jill"], "rad": True, "note": "Shared by the guest rooms"},
         {"id": "guest1", "name": "Guest room 1", "short": "Guest 1", "x": 321, "y": 232, "w": 122, "h": 160,
          "slugs": ["guest_room_1"], "rad": True, "note": "",
-         "media": [["media_player.guest_room_1_tv", "Guest TV"]]},
+         "media": [["media_player.guest_room_samsung", "Guest TV"]]},
     ]},
 ]
 

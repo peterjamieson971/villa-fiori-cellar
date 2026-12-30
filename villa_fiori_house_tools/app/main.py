@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import ha, mcp, store, tools
+from . import actions, approvals, ha, mcp, store, tools
 from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -22,16 +22,24 @@ STATIC = Path(__file__).parent / "static"
 SIDEBAR = set(os.environ.get("TOOLS_SIDEBAR", "172.30.32.2").split(","))
 
 
+for _n, _t in actions.TOOLS.items():
+    tools.TOOLS[_n] = {**_t, "changes": _n != "check_approvals"}
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     try:
         opts = json.loads(Path(os.environ.get("TOOLS_OPTIONS", "/data/options.json")).read_text())
         ha.HEATING = (opts.get("heating_url") or ha.HEATING).rstrip("/")
+        approvals.notify_service = (opts.get("approver_notify") or "").strip()
     except (OSError, ValueError):
         pass
     store.door_key()
-    log.info("House Tools %s ready with %s tools (read only)", VERSION, len(tools.TOOLS))
+    listener = None if os.environ.get("TOOLS_NO_LISTEN") == "1" else approvals.start()
+    log.info("House Tools %s ready with %s tools", VERSION, len(tools.TOOLS))
     yield
+    if listener:
+        listener.cancel()
 
 
 app = FastAPI(title="Villa Fiori House Tools", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -67,7 +75,25 @@ async def page(request: Request):
 async def overview(request: Request):
     if not from_sidebar(request):
         return Response(status_code=404)
-    return {"version": VERSION, "tools": [{"name": n, "about": t["description"]} for n, t in tools.TOOLS.items()], "activity": store.activity()}
+    return {"version": VERSION, "tools": [{"name": n, "about": t["description"]} for n, t in tools.TOOLS.items()], "activity": store.activity(),
+            "approvals": {"ready": approvals.listening and bool(approvals.notify_service), "text": approvals.summary()}}
+
+
+@app.get("/api/rules")
+async def rules(request: Request):
+    """How the gate judges every script, scene and automation, and every switch, blind and helper, right now."""
+    if not from_sidebar(request):
+        return Response(status_code=404)
+    g = await actions.look(fresh=True)
+    out = []
+    for eid in sorted(g.states):
+        kind = eid.split(".", 1)[0]
+        for verb in {"script": ["turn_on"], "scene": ["turn_on"], "automation": ["trigger", "turn_off"], "cover": ["open_cover", "close_cover"],
+                     "light": ["turn_on", "turn_off"], "switch": ["turn_on", "turn_off"], "input_boolean": ["turn_on", "turn_off"], "media_player": ["turn_on", "volume_set"],
+                     "lock": ["unlock"], "button": ["press"], "select": ["select_option"], "input_select": ["select_option"], "camera": ["turn_off"]}.get(kind, []):
+            d = g.decide(kind, verb, {"entity_id": eid})
+            out.append({"id": eid, "do": verb, "level": ["ok", "ask", "never"][d.level], "why": d.reason})
+    return out
 
 
 @app.get("/api/address")

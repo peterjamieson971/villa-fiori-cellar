@@ -236,6 +236,7 @@ class Controller:
         self.room_want: dict[str, bool] = {}          # rooms deciding: is this room asking for heat
         self.minor_cold: set[str] = set()             # smaller rooms below their frost floor
         self.pushed: dict[str, tuple[str, float]] = {}  # comfort plan: (period key, temperature) last sent to each valve
+        self._pushed_saved: dict[str, tuple[str, float]] | None = None  # what's on disk; None until it's been read back
         self._task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ schedule
@@ -338,6 +339,8 @@ class Controller:
     # ------------------------------------------------------------------ radiators (rooms with valves / thermostats)
     async def radiators(self, s: dict[str, Any] | None = None, states: list[dict[str, Any]] | None = None,
                         log_changes: bool = True) -> list[dict[str, Any]]:
+        if self._pushed_saved is None:
+            self._recall_pushed()
         s = s or db.all_settings()
         now = self.now()
         stale = float(s.get("room_stale_minutes") or 240) * 60
@@ -459,8 +462,17 @@ class Controller:
                 "lock_entity": (r.get("child_lock") or {}).get("entity_id"),
                 "locked": None if not r.get("child_lock") or r["child_lock"].get("state") not in ("on", "off") else r["child_lock"]["state"] == "on",
             })
+        if log_changes and self.pushed != self._pushed_saved:
+            db.put("pushed", {k: list(v) for k, v in self.pushed.items()})
+            self._pushed_saved = dict(self.pushed)
         out.sort(key=lambda x: x["name"].lower())
         return out
+
+    def _recall_pushed(self) -> None:
+        """After a restart, remember what the plan last set, so a temperature changed by hand is still seen as one."""
+        saved = db.get("pushed") or {}
+        self._pushed_saved = {k: (str(v[0]), float(v[1])) for k, v in saved.items() if isinstance(v, list) and len(v) == 2}
+        self.pushed = {**self._pushed_saved, **self.pushed}
 
     async def set_room_target(self, slug: str, temp: float) -> dict[str, Any]:
         rooms = {r["slug"]: r for r in await self.radiators(log_changes=False)}

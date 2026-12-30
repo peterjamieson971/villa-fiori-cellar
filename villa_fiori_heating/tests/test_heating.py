@@ -409,6 +409,9 @@ async def _plan_test():
     t[0] += 300; ha.mock_calls.clear()
     rads = {r["slug"]: r for r in await c7.radiators()}
     check(rads["majlis"]["override"] and not calls("set_temperature") and rads["majlis"]["judged_against"] == 22.0, "a hand change holds until the next change")
+    c7b = control.Controller(); c7b.now = lambda: t[0]; ha.mock_calls.clear()
+    rads = {r["slug"]: r for r in await c7b.radiators()}
+    check(rads["majlis"]["override"] and not calls("set_temperature"), "a hand change is kept when the app restarts")
     t[0] = at(22); ha.mock_calls.clear()
     setv("majlis", 20.0, 22.0)
     rads = {r["slug"]: r for r in await c7.radiators()}
@@ -426,7 +429,7 @@ async def _plan_test():
     rads = {r["slug"]: r for r in await c7.radiators()}
     sc = calls("set_temperature")
     check(sc and sc[-1]["data"]["temperature"] == 17.0 and not rads["majlis"]["manual"], "back to plan: the valve goes straight to the 17° night plan")
-    db.put("mode", "watch")
+    db.put("mode", "watch"); db.put("pushed", {})      # the app forgets what the plan last set when the mode changes
     c8 = control.Controller(); c8.now = lambda: t[0]; ha.mock_calls.clear()
     setv("majlis", 20.0, 22.0)
     rads = {r["slug"]: r for r in await c8.radiators()}

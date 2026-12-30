@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- The assistant can now control lights, lamps, blinds, TVs, music, heating, house mode, guest rooms, the shopping list and the house's own scripts and scenes.
+- Every change goes through one gate. Opening a garage or door, anything that could blind a camera, restarts, deletions, appliances and announcements need approval on a phone (Approve or Deny, with Face ID, within 5 minutes). Locks, alarms, the network and passwords are never allowed.
+- Scripts, scenes and automations are opened up and judged by what's inside them, including what they set off elsewhere. Anything that can't be read counts as needing approval.
+- Set `approver_notify` to the phone's notify action, for example `notify.mobile_app_my_phone`.
+
 ## 0.1.2
 
 - TVs: asks each TV itself, and labels HDMI matrix outputs and casting copies so they are not mistaken for TVs.

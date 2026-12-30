@@ -6,13 +6,15 @@ main{max-width:900px;margin:0 auto;padding:24px 16px 60px}h1{font-size:22px;marg
 .row small{color:#a9b4c2;display:block;overflow-wrap:anywhere}.t{color:#a9b4c2;font-variant-numeric:tabular-nums}.no{color:#ffb59a}
 details{border-bottom:1px solid #223042;padding:8px 0}summary{cursor:pointer;min-height:28px}@media(max-width:560px){.row{grid-template-columns:72px 1fr}.row .ms{display:none}}
 </style></head><body><main><h1>House Tools</h1><p id="v">Loading…</p>
-<h2>What the assistant has looked at</h2><div id="a"></div><h2>What it can use</h2><div id="t"></div></main>
+<h2>Approvals</h2><p id="ap" style="white-space:pre-line"></p>
+<h2>What the assistant has done</h2><div id="a"></div><h2>What it can use</h2><div id="t"></div></main>
 <script>
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function load(){try{const j=await(await fetch("api/overview")).json();
-document.getElementById("v").textContent=`Version ${j.version}. This version only answers questions. It can't change anything in the house.`;
+document.getElementById("v").textContent=`Version ${j.version}. Anything held needs approval on Peter's iPhone.`;
+document.getElementById("ap").textContent=(j.approvals.ready?"":"Approvals aren't working at the moment, so anything held is refused.\n")+j.approvals.text;
 document.getElementById("a").innerHTML=j.activity.map(x=>{const d=new Date(x.ts*1000);let a={};try{a=JSON.parse(x.args)}catch{}
-return `<div class="row"><span class="t">${d.toLocaleDateString("en-GB",{day:"numeric",month:"short"})}<br>${d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</span><span><b>${esc(x.tool.replaceAll("_"," "))}</b><small>${esc(Object.values(a).join(", "))}</small>${x.outcome!=="answered"?`<small class="no">${esc(x.detail)}</small>`:""}</span><span class="t ms">${(x.ms/1000).toFixed(1)} s</span></div>`}).join("")||"<p>Nothing yet. Ask the assistant something.</p>";
+return `<div class="row"><span class="t">${d.toLocaleDateString("en-GB",{day:"numeric",month:"short"})}<br>${d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</span><span><b>${esc(x.tool.replaceAll("_"," "))}</b><small>${esc(Object.values(a).join(", "))}</small>${x.detail?`<small class="${x.outcome==="changed"||x.outcome==="asked"||x.outcome==="approved and done"?"":"no"}">${x.tool==="approval"?esc(x.outcome)+". ":""}${esc(x.detail)}</small>`:""}</span><span class="t ms">${(x.ms/1000).toFixed(1)} s</span></div>`}).join("")||"<p>Nothing yet. Ask the assistant something.</p>";
 document.getElementById("t").innerHTML=j.tools.map(x=>`<details><summary>${esc(x.name.replaceAll("_"," "))}</summary><p>${esc(x.about)}</p></details>`).join("")}
 catch{document.getElementById("v").textContent="House Tools isn't answering. Try again in a moment."}}
 load();setInterval(load,15000);

@@ -10,8 +10,8 @@ from . import store, tools
 from .version import VERSION
 
 PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]
-INSTRUCTIONS = ("Tools for one house. They only read, so nothing can be changed or switched with them. "
-                "Start with house_status or heating for general questions.")
+INSTRUCTIONS = ("Tools for one house. Start with house_status or heating for general questions. Tools that change things report what really "
+                "happened; when one says it was sent for approval, it has not been done.")
 
 
 def _ok(mid: Any, result: dict[str, Any]) -> dict[str, Any]:
@@ -42,6 +42,7 @@ async def handle(msg: Any, who: str) -> dict[str, Any] | None:
         if not isinstance(args, dict):
             return _err(mid, -32602, "Arguments must be an object")
         ok, text, ms = await tools.run(name, args)
-        store.log(who, name, args, "answered" if ok else "couldn't", "" if ok else text, ms)
+        changes = bool(tools.TOOLS.get(name, {}).get("changes"))
+        store.log(who, name, args, ("changed" if changes else "answered") if ok else "couldn't", text if changes or not ok else "", ms)
         return _ok(mid, {"content": [{"type": "text", "text": text}], "isError": not ok})
     return _err(mid, -32601, f"{method} isn't supported")
