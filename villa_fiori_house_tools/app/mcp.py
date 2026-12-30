@@ -47,6 +47,7 @@ async def handle(msg: Any, who: str) -> dict[str, Any] | None:
         changes = bool(tools.TOOLS.get(name, {}).get("changes"))
         if name == "remember":        # the log says that a note changed, not what it said: deleting a note deletes it
             args = {k: args[k] for k in ("do", "number") if k in args}
+            changes = changes and args.get("do") != "list"
         store.log(who, name, args, ("changed" if changes else "answered") if ok else "couldn't", text if changes or not ok else "", ms)
         return _ok(mid, {"content": [{"type": "text", "text": text + memory.news(name, args)}], "isError": not ok})
     return _err(mid, -32601, f"{method} isn't supported")

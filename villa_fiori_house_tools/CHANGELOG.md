@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- Memory: listing the notes no longer copies them into the activity log.
+
 ## 0.2.2
 
 - Memory: looks at the live notes before saying what it does or doesn't remember.
