@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Recent chats: the assistant can look back at what was said and answered in the last two weeks, so opening a new chat doesn't start from nothing. Only its own chats, with anything that looks like a password or code left out. See them or delete them on this add-on's page.
+
 ## 0.2.3
 
 - Memory: listing the notes no longer copies them into the activity log.

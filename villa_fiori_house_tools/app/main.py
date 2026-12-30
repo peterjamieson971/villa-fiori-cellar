@@ -1,6 +1,7 @@
 """Villa Fiori House Tools: the web side. Two doors only: the assistant's (a private address) and the sidebar page."""
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
@@ -11,7 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import actions, approvals, ha, mcp, memory, store, tools
+from . import actions, approvals, chats, ha, mcp, memory, store, tools
 from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -24,7 +25,7 @@ SIDEBAR = set(os.environ.get("TOOLS_SIDEBAR", "172.30.32.2").split(","))
 
 for _n, _t in actions.TOOLS.items():
     tools.TOOLS[_n] = {**_t, "changes": _n != "check_approvals"}
-tools.TOOLS.update(memory.TOOLS)
+tools.TOOLS.update({**memory.TOOLS, **chats.TOOLS})
 
 
 @asynccontextmanager
@@ -36,11 +37,11 @@ async def lifespan(_app: FastAPI):
     except (OSError, ValueError):
         pass
     store.door_key()
-    listener = None if os.environ.get("TOOLS_NO_LISTEN") == "1" else approvals.start()
+    background = [] if os.environ.get("TOOLS_NO_LISTEN") == "1" else [approvals.start(), asyncio.create_task(chats.keep_collecting())]
     log.info("House Tools %s ready with %s tools", VERSION, len(tools.TOOLS))
     yield
-    if listener:
-        listener.cancel()
+    for task in background:
+        task.cancel()
 
 
 app = FastAPI(title="Villa Fiori House Tools", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -77,7 +78,7 @@ async def overview(request: Request):
     if not from_sidebar(request):
         return Response(status_code=404)
     return {"version": VERSION, "tools": [{"name": n, "about": tools.about(t).split("\n\n")[0]} for n, t in tools.TOOLS.items()], "activity": store.activity(),
-            "notes": memory.notes(), "house_notes": len(memory.house()),
+            "notes": memory.notes(), "house_notes": len(memory.house()), "chats": chats.latest(60), "chats_total": chats.count(),
             "approvals": {"ready": approvals.listening and bool(approvals.notify_service), "text": approvals.summary()}}
 
 
@@ -107,6 +108,8 @@ async def edit_memory(request: Request):
             memory.change(int(b["id"]), text, "Peter")
         elif do == "remove":
             memory.remove(int(b["id"]))
+        elif do == "clear_chats":
+            chats.clear()
         elif do == "house":
             memory.set_house_notes(text)
         else:

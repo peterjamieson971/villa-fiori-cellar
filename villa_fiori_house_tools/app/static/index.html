@@ -13,6 +13,7 @@ input,textarea{font:inherit;color:#e8edf4;background:#0b1119;border:1px solid #3
 <h2>What it remembers</h2><div id="n"></div>
 <form class="add" id="nf"><input id="nt" maxlength="300" aria-label="New note" placeholder="Add something for it to remember"><button>Add</button></form><p id="ne" class="no" role="status"></p>
 <details id="hd"><summary>House notes (<span id="hl">0</span> characters)</summary><p>Background it can look up: rooms, how things are set up, known quirks.</p><textarea id="ht" aria-label="House notes"></textarea><button id="hs" type="button">Save house notes</button></details>
+<details id="cd"><summary>Recent chats (<span id="cn">0</span>)</summary><p>What was said and answered, kept for two weeks so a new chat can pick up where the last one stopped.</p><div id="c"></div><button id="cc" type="button">Delete all chats</button></details>
 <h2>What the assistant has done</h2><div id="a"></div><h2>What it can use</h2><div id="t"></div></main>
 <script>
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -27,10 +28,11 @@ else if(await send({do:"change",id,text:row.querySelector("input").value})){edit
 $("nf").addEventListener("submit",async e=>{e.preventDefault();if(await send({do:"add",text:$("nt").value})){$("nt").value="";load()}});
 $("hd").addEventListener("toggle",async()=>{if($("hd").open&&!$("ht").value)$("ht").value=(await(await fetch("api/house-notes")).json()).text});
 $("hs").addEventListener("click",async()=>{if(await send({do:"house",text:$("ht").value})){$("hs").textContent="Saved";setTimeout(()=>$("hs").textContent="Save house notes",2000);load()}});
+$("cc").addEventListener("click",async()=>{const b=$("cc");if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="Tap again to delete them all";setTimeout(()=>{b.dataset.sure="";b.textContent="Delete all chats"},4000);return}if(await send({do:"clear_chats"})){b.dataset.sure="";b.textContent="Delete all chats";load()}});
 async function load(){try{const j=await(await fetch("api/overview")).json();
 document.getElementById("v").textContent=`Version ${j.version}. Anything held needs approval on Peter's iPhone.`;
 document.getElementById("ap").textContent=(j.approvals.ready?"":"Approvals aren't working at the moment, so anything held is refused.\n")+j.approvals.text;
-drawNotes(j.notes);$("hl").textContent=j.house_notes.toLocaleString("en-GB");
+drawNotes(j.notes);$("cn").textContent=j.chats_total;$("c").innerHTML=j.chats.map(x=>{const d=new Date(x.ts*1000);return `<div class="row"><span class="t">${d.toLocaleDateString("en-GB",{day:"numeric",month:"short"})}<br>${d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</span><span><b>${esc(x.said||"Voice")}</b><small>${esc(x.answer)}</small></span></div>`}).join("");$("hl").textContent=j.house_notes.toLocaleString("en-GB");
 document.getElementById("a").innerHTML=j.activity.map(x=>{const d=new Date(x.ts*1000);let a={};try{a=JSON.parse(x.args)}catch{}
 return `<div class="row"><span class="t">${d.toLocaleDateString("en-GB",{day:"numeric",month:"short"})}<br>${d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</span><span><b>${esc(x.tool.replaceAll("_"," "))}</b><small>${esc(Object.values(a).join(", "))}</small>${x.detail?`<small class="${x.outcome==="changed"||x.outcome==="asked"||x.outcome==="approved and done"?"":"no"}">${x.tool==="approval"?esc(x.outcome)+". ":""}${esc(x.detail)}</small>`:""}</span><span class="t ms">${(x.ms/1000).toFixed(1)} s</span></div>`}).join("")||"<p>Nothing yet. Ask the assistant something.</p>";
 document.getElementById("t").innerHTML=j.tools.map(x=>`<details><summary>${esc(x.name.replaceAll("_"," "))}</summary><p>${esc(x.about)}</p></details>`).join("")}

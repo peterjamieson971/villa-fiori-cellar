@@ -21,7 +21,7 @@ check(t == "1. Someone likes the snug at 21 in the evening", f"the live list: {t
 check("snug at 21" in about("remember"), "in the tool list, so every chat has it")
 check("Up to date" not in call("house_notes")[1], "not repeated once the list has it")
 check(call("remember", do="add", note="someone likes the snug at 21 in the evening")[1].startswith("Saved as note 1"), "no duplicates")
-for bad in ("The alarm code is 4821", "wifi password is bluebell", "Peter's PIN: 1234", "safe combination 12 34 56", "card 4111 1111 1111 1111", "token = abcdefgh", "The garage door code is 9-9-1-2", "key safe code 5521", "x" * 301, "  "):
+for bad in ("The alarm code is 4821", "wifi password is bluebell", "Peter's PIN: 1234", "safe combination 12 34 56", "card 4111 1111 1111 1111", "token = abcdefgh", "The garage door code is 9-9-1-2", "key safe code 5521", "Remember the shed code is 5521", "bike lock code: 1 2 3 4", "x" * 301, "  "):
     ok, t = call("remember", do="add", note=bad)
     check(not ok, f"refused: {bad[:40]}")
 log = str(store.activity())

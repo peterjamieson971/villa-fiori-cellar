@@ -32,13 +32,17 @@ def _changed() -> None:
     store.put("notes_changed", str(time.time()))
 
 
+def sensitive(text: str) -> bool:
+    return bool(privacy.scrub(text) != text or _LONGNUM.search(text) or (re.search(r"(?i)\bcodes?\b", text) and _DIGITS.search(text)) or (_SECRET.search(text) and (_DIGITS.search(text) or re.search(r"(?i)\b(is|are)\s+\S|[=:]\s*\S", text))))
+
+
 def _clean(text: str) -> str:
     text = " ".join(str(text or "").split())
     if not text:
         raise ToolError("There's nothing to remember in that.")
     if len(text) > LONGEST:
         raise ToolError(f"Keep a note under {LONGEST} characters: one fact or preference.")
-    if privacy.scrub(text) != text or _LONGNUM.search(text) or (_SECRET.search(text) and (_DIGITS.search(text) or re.search(r"(?i)\b(is|are|=|:)\s+\S", text))):
+    if sensitive(text):
         raise ToolError("Not saved: passwords, PINs, codes and card numbers are never kept.")
     return text
 

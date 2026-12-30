@@ -23,6 +23,7 @@ READ_COMMANDS = {
     "config/entity_registry/list", "config/device_registry/list", "config/area_registry/list",
     "logbook/get_events", "trace/list", "trace/get", "automation/config", "script/config",
     "config/label_registry/list", "config/floor_registry/list", "repairs/list_issues", "system_log/list", "recorder/statistics_during_period",
+    "assist_pipeline/pipeline/list", "assist_pipeline/pipeline_debug/list", "assist_pipeline/pipeline_debug/get",
 }
 READ_SERVICES = {("weather", "get_forecasts"), ("todo", "get_items"), ("calendar", "get_events")}
 
