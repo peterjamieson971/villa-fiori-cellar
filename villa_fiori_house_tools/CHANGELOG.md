@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- TVs: asks each TV itself, and labels HDMI matrix outputs and casting copies so they are not mistaken for TVs.
+
 ## 0.1.1
 
 - Problems: names a connection that is down once, instead of listing every device behind it as broken; adds dates.

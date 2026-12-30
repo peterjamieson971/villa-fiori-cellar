@@ -56,6 +56,8 @@ STATES = [
     st("todo.shopping_list", "2", "Shopping List"), st("switch.unifi_network_stagger_inn_closed", "on", "Stagger Inn closed"),
     st("sensor.dead_a", "unavailable", "Dead A"), st("sensor.dead_b", "unavailable", "Dead B"),
     st("light.copy", "unavailable", "Hall light copy"), st("media_player.cast", "unavailable", "Bar TV"), st("media_player.cast2", "off", "Pod TV"),
+    st("media_player.snug_set", "on", "Snug TV Snug TV", source="HDMI"), st("media_player.guest_set", "on", "Guest Room TV"),
+    st("media_player.hub_bar", "on", "Bar TV output", source="CCTV"),
     st("update.valve", "on", "Valve update"),
 ]
 sent = []
@@ -85,18 +87,20 @@ def fake(kind, *a):
         if a[0] == "energy":
             return {"today": {"gas_kwh": 93, "outside": 3.1, "boiler_h": 14.6}, "days": [{"label": "Tue 29 Dec", "gas_kwh": 97.5, "outside": 5, "kwh_per_hdd": 10.2, "partial": False}, {"label": "Wed", "gas_kwh": 93, "partial": True}]}
         return {"outside": 3.1, "firing": True, "rooms_wanting": ["Utility"], "floors": [{"rooms": [
-            {"name": "Snug", "temp": 20.3, "heat": {"slug": "snug"}, "lights": [{"name": "Overhead", "state": "on"}], "media": [], "covers": [{"name": "Roof", "state": "open"}]},
+            {"name": "Snug", "temp": 20.3, "heat": {"slug": "snug"}, "lights": [{"name": "Overhead", "state": "on"}], "media": [{"name": "Snug TV", "state": "off"}, {"name": "Sonos", "state": "playing", "title": "Song"}], "covers": [{"name": "Roof", "state": "open"}]},
             {"name": "Guest room 1", "temp": 19, "heat": {"slug": "g"}, "lights": [], "media": [{"name": "Guest TV", "state": "playing", "title": "A film"}], "covers": []}]}]}
     cmd = a[0]
     if cmd == "config/area_registry/list":
         return [{"area_id": "s", "name": "Snug Room"}, {"area_id": "h", "name": "Hall"}, {"area_id": "l", "name": "Living Room"}]
     if cmd == "config/device_registry/list":
-        return [{"id": "d3", "name": "Hall light", "area_id": "h"}, {"id": "d4", "name": "Bar TV"}, {"id": "d5", "name": "Pod TV"}, {"id": "d1", "name": "Dead thing", "area_id": "h"}, {"id": "d2", "name": "Snug Radiator", "area_id": "s"}]
+        return [{"id": "d6", "name": "Snug TV"}, {"id": "d7", "name": "Guest Room TV"}, {"id": "d8", "name": "MHUB"}, {"id": "d3", "name": "Hall light", "area_id": "h"}, {"id": "d4", "name": "Bar TV"}, {"id": "d5", "name": "Pod TV"}, {"id": "d1", "name": "Dead thing", "area_id": "h"}, {"id": "d2", "name": "Snug Radiator", "area_id": "s"}]
     if cmd == "config/entity_registry/list":
         r = {"light.snug_switch": ("s", None), "switch.hall_standing_light": ("h", None), "light.majlis_spots": ("l", None),
              "sensor.dead_a": (None, "d1"), "sensor.dead_b": (None, "d1"), "climate.snug_radiator": (None, "d2")}
         return [{"entity_id": k, "area_id": v[0], "device_id": v[1], "platform": "test"} for k, v in r.items()] + [
             {"entity_id": "light.copy", "device_id": "d3", "platform": "smartthings"}, {"entity_id": "media_player.cast", "device_id": "d4", "platform": "cast"},
+            {"entity_id": "media_player.snug_set", "device_id": "d6", "platform": "samsungtv"},
+            {"entity_id": "media_player.guest_set", "device_id": "d7", "platform": "samsungtv"}, {"entity_id": "media_player.hub_bar", "device_id": "d8", "platform": "mhub"},
             {"entity_id": "media_player.cast2", "device_id": "d5", "platform": "cast"}]
     if cmd == "logbook/get_events":
         return [{"when": time.time() - 7200, "state": "on", "context_entity_id": "automation.hall_light_at_dusk", "context_entity_id_name": "Hall light at dusk", "context_event_type": "automation_triggered", "context_source": "sunset"},
@@ -124,7 +128,9 @@ ok, t = call("house_status")
 print(t, "\n")
 check(ok and "Snug Overhead" in t and "Snug Roof (open)" in t, "status lists lights on and roofs open")
 check("Utility" in t and "boiler is on" in t, "status explains the boiler")
-check("A film" not in t and "Guest TV" not in t, "status doesn't say what guests are watching")
+check("A film" not in t and "Guest TV" not in t and "Guest Room TV" not in t, "status doesn't say what guests are watching")
+check("TVs on: Snug TV (since" in t and "Bar TV" not in t and "Music playing: Snug Sonos" in t, "status asks the TVs themselves, not the HDMI matrix")
+check("not the TV" in call("find_things", query="bar tv output")[1], "an HDMI output is labelled as one")
 check("isn't reliable" in t, "status warns that phone tracking isn't reliable")
 check("Snug Radiator Battery 9%" in t, "status lists low batteries")
 check("closed" in t and "Stagger Inn" in t, "status knows the bar is closed")

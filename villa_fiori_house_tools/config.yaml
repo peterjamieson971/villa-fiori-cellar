@@ -1,5 +1,5 @@
 name: Villa Fiori House Tools
-version: "0.1.1"
+version: "0.1.2"
 slug: villa_fiori_house_tools
 description: The tools the Claude assistant uses to answer questions about the house. This version only reads; it cannot change anything.
 url: https://github.com/peterjamieson971/villa-fiori-cellar

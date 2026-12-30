@@ -22,6 +22,7 @@ MAIN = {"light": 6, "climate": 6, "cover": 6, "media_player": 5, "switch": 3, "i
         "binary_sensor": 2, "sensor": 2, "automation": 1, "script": 1, "person": 4, "weather": 4, "todo": 4}
 
 
+TV_SETS = {"samsungtv", "webostv", "braviatv", "philips_js", "panasonic_viera", "vizio"}   # connections to the TV itself
 CASTING = {"music_assistant", "cast", "dlna_dmr", "dlna_dms", "soundtouch", "webostv", "androidtv", "androidtv_remote", "apple_tv"}
 
 
@@ -159,7 +160,13 @@ async def _one(thing: str) -> tuple[dict[str, Any], list[dict[str, Any]], dict[s
 def _line(s: dict[str, Any], reg: dict[str, dict[str, Any]], tz: ZoneInfo, since: bool = True) -> str:
     area = _room(reg.get(s["entity_id"], {}).get("area", ""))
     t = f", since {_when(s.get('last_changed'), tz)}" if since else ""
-    return f"- {_name(s)}{f' [{area}]' if area else ''}: {_value(s)}{t} ({s['entity_id']})"
+    note = ""
+    if s["entity_id"].startswith("media_player."):
+        platform = reg.get(s["entity_id"], {}).get("platform")
+        note = {"mhub": "; this is an HDMI matrix output, not the TV, and says nothing about whether the TV is on",
+                "music_assistant": "; a music-app copy, not the device's own state", "cast": "; the casting link, not the device's own state",
+                "smartthings": "; a cloud copy"}.get(platform or "", "; the TV itself" if platform in TV_SETS else "")
+    return f"- {_name(s)}{f' [{area}]' if area else ''}: {_value(s)}{t}{note} ({s['entity_id']})"
 
 
 # ------------------------------------------------------------------ tools
@@ -186,10 +193,12 @@ async def house_status() -> str:
                 lights += [f"{r['name']} {d['name']}" for d in r.get("lights", []) if d.get("state") == "on"]
                 if not (guests and privacy.is_guest_space(r["name"])):
                     media += [f"{r['name']} {d['name']} ({d['state']}{': ' + d['title'] if d.get('title') else ''})"
-                              for d in r.get("media", []) if d.get("state") in ("on", "playing")]
+                              for d in r.get("media", []) if d.get("state") in ("on", "playing")
+                              and not re.search(r"\btv\b", str(d.get("name")), re.I)]
                 covers += [f"{r['name']} {d['name']} ({d['state']})" for d in r.get("covers", []) if d.get("state") not in ("closed", "missing", None)]
         out += ["Lights and lamps on: " + (", ".join(lights) or "none") + ".",
-                "TVs and music on: " + (", ".join(media) or "none") + ".",
+                "TVs on: " + (", ".join(_tvs(states, reg, tz)) or "none") + ".",
+                "Music playing: " + (", ".join(media) or "none") + ".",
                 "Roof windows, blinds or garage doors not closed: " + (", ".join(covers) or "none") + "."]
         temps = [f"{r['name']} {r['temp']}°" for f in house.get("floors", []) for r in f.get("rooms", [])
                  if r.get("heat") and r.get("temp") is not None]
@@ -207,6 +216,17 @@ async def house_status() -> str:
     if low:
         out.append("Low batteries: " + ", ".join(low[:8]) + ".")
     return "\n".join(out)
+
+
+def _tvs(states: list[dict[str, Any]], reg: dict[str, dict[str, Any]], tz: ZoneInfo) -> list[str]:
+    """TVs that are on, asked from the TVs themselves (never the HDMI matrix or casting copies)."""
+    out = []
+    for s in states:
+        r = reg.get(s["entity_id"], {})
+        if s["entity_id"].startswith("media_player.") and r.get("platform") in TV_SETS and s["state"] in ("on", "playing", "paused", "idle"):
+            src = (s.get("attributes") or {}).get("source")
+            out.append(f"{r.get('device') or _name(s)} (since {_when(s.get('last_changed'), tz)}{', on ' + str(src) if src else ''})")
+    return out
 
 
 def _low(states: list[dict[str, Any]]) -> list[str]:
@@ -509,7 +529,7 @@ async def lists() -> str:
 # ------------------------------------------------------------------ what the assistant is told about them
 _S = {"type": "string"}
 TOOLS: dict[str, dict[str, Any]] = {
-    "house_status": {"fn": house_status, "description": "The whole house right now: time, house mode, guest rooms, bar, lights, TVs and music on, roof windows and garage doors that aren't closed, temperatures, boiler. Use first for general questions.", "props": {}},
+    "house_status": {"fn": house_status, "description": "The whole house right now: time, house mode, guest rooms, bar, lights on, TVs that are on, music playing, roof windows and garage doors that aren't closed, temperatures, boiler. Use first for general questions.", "props": {}},
     "find_things": {"fn": find_things, "description": "Find devices, sensors, scripts or automations by everyday words (room, name, type) and see their state now.", "props": {
         "query": {**_S, "description": "Everyday words, e.g. 'snug lights' or 'washing machine'"},
         "kind": {**_S, "description": "Optional type: light, switch, sensor, binary_sensor, climate, cover, media_player, automation, script, person, update"}}, "need": ["query"]},
