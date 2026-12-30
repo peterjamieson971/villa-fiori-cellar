@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.3
+- Fix: a room at a steady temperature stopped counting after 90 minutes, because Home Assistant ignores repeated Zigbee readings. The app now looks at everything the thermostat and valve report, and a room only stops counting after 4 hours with no change at all (setting: room_stale_minutes).
+
 ## 0.7.2
 - Rooms: lock or unlock the dial on each radiator valve (the SONOFF child lock), plus Lock all / Unlock all at the top of the screen. A locked valve ignores its own dial and buttons; the app and screens can still change it.
 

@@ -50,6 +50,7 @@ DEFAULTS: dict[str, Any] = {
     "floor": 15.0,                      # the Hive's own setting while we don't (also the safety net)
     "away_temp": 15.0,                  # target when the house is set to Away
     "stale_minutes": 90,                # a thermometer quieter than this is ignored
+    "room_stale_minutes": 240,          # a room whose thermostat and valve have both shown no change for this long stops counting
     "override": None,                   # {"temp": 21, "until": ts, "label": "..."}
     # Room-in-use watching (logged only for now): a room counts as in use while any of its lights or media is on.
     "rooms": {

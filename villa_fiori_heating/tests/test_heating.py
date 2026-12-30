@@ -581,5 +581,37 @@ def _lock_test():
 
 _lock_test()
 
+
+async def _steady_room_test():
+    """Home Assistant doesn't move last_updated or last_reported when a Zigbee reading repeats, so a room at a
+    steady temperature looked silent after 90 minutes and stopped counting (Snug, 30 Dec 2026)."""
+    db.put("rooms_off", []); db.put("rooms_manual", []); db.put("room_sensors", {})
+    db.put("stale_minutes", 90)
+    c = control.Controller()
+    def room(slug, temp_age, hum_age, valve_age):
+        ha.mock_set(f"climate.{slug}_radiator", "heat", age_s=valve_age * 60, friendly_name=f"{slug.title()} Radiator",
+                    current_temperature=18.0, temperature=20, hvac_action="idle")
+        ha.mock_set(f"sensor.{slug}_thermostat_temperature", 18.0, age_s=temp_age * 60, device_class="temperature",
+                    friendly_name=f"{slug.title()} Thermostat Temperature")
+        ha.mock_set(f"sensor.{slug}_thermostat_humidity", 45, age_s=hum_age * 60)
+    async def get(slug):
+        return {x["slug"]: x for x in await c.radiators(log_changes=False)}[slug]
+    room("steadya", 300, 17, 300)
+    r = await get("steadya")
+    check(r["thermostat_fresh"] and r["counted"] and r["where"] == "thermostat", "steady temperature, humidity still moving: the room counts")
+    room("steadyb", 150, 150, 150)
+    r = await get("steadyb")
+    check(r["counted"] and r["wants_heat"], "everything steady for 2.5 hours: the room still counts")
+    room("steadyc", 300, 300, 300)
+    r = await get("steadyc")
+    check(not r["counted"] and not r["wants_heat"], "nothing at all for 5 hours: the room stops counting")
+    ha.mock_set("climate.steadya_radiator", "unavailable", friendly_name="Steadya Radiator")
+    r = await get("steadya")
+    check(not r["counted"], "an unavailable valve never counts")
+    for k in [k for k in ha.mock_states if "steady" in k]:
+        del ha.mock_states[k]
+
+asyncio.run(_steady_room_test())
+
 print(f"\n{len(fails)} failures")
 sys.exit(1 if fails else 0)

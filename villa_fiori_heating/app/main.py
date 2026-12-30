@@ -343,6 +343,7 @@ class SettingsIn(BaseModel):
     floor: float | None = Field(None, ge=7, le=19)
     away_temp: float | None = Field(None, ge=7, le=20)
     stale_minutes: float | None = Field(None, ge=15, le=240)
+    room_stale_minutes: float | None = Field(None, ge=30, le=720)
     strategy: str | None = None
     room_kinds: dict[str, str] | None = None
     min_minor_rooms: int | None = Field(None, ge=1, le=6)

@@ -69,6 +69,22 @@ def _seen(st: dict[str, Any]) -> float | None:
     return max(ts) if ts else None
 
 
+def _device_seen(st: dict[str, Any] | None, states: list[dict[str, Any]]) -> float | None:
+    """When anything on the same Zigbee device last changed. Home Assistant ignores a repeated MQTT reading, so a
+    thermostat at a steady 19.1° looks silent, but its humidity (or the valve's motor readings) still moves."""
+    if not st:
+        return None
+    eid = st["entity_id"]
+    m = re.match(r"^sensor\.(.+_thermostat)_temperature$", eid) or re.match(r"^climate\.(.+_radiator)$", eid)
+    if not m:
+        return _seen(st)
+    dev = m.group(1)
+    ts = [_seen(x) for x in states
+          if (x["entity_id"].split(".", 1)[1] == dev or x["entity_id"].split(".", 1)[1].startswith(dev + "_"))
+          and x.get("state") not in ("unavailable", "unknown")]
+    return max((t for t in ts if t), default=None)
+
+
 def is_room_thermometer(st: dict[str, Any]) -> bool:
     eid = st["entity_id"]
     a = st.get("attributes", {})
@@ -324,7 +340,7 @@ class Controller:
                         log_changes: bool = True) -> list[dict[str, Any]]:
         s = s or db.all_settings()
         now = self.now()
-        stale = float(s["stale_minutes"]) * 60
+        stale = float(s.get("room_stale_minutes") or 240) * 60
         names = s.get("names") or {}
         out = []
         states = states if states is not None else await ha.states()
@@ -341,13 +357,13 @@ class Controller:
             name = names.get(f"room:{slug}") or (slug.replace("_", " ").title() if r.get("borrowed") and not vname else None) \
                 or (_strip(vname, " Radiator") if vname else
                                                  _strip(tname, " Thermostat Temperature", " Temperature", " Thermostat")) or slug.replace("_", " ").title()
-            t_temp, t_seen = reading(thermo)
+            t_temp, t_seen = reading(thermo)[0], _device_seen(thermo, states)
             t_fresh = t_temp is not None and t_seen is not None and now - t_seen <= stale
             if t_fresh:
                 temp, where = t_temp, "thermostat"
             else:
                 temp, where = _num(va.get("current_temperature")), ("radiator" if valve else None)
-            v_seen = _seen(valve) if valve else None
+            v_seen = _device_seen(valve, states)
             valve_ok = bool(valve) and valve.get("state") not in ("unavailable", "unknown")
             heating = valve_ok and va.get("hvac_action") == "heating"
             batt = {}
