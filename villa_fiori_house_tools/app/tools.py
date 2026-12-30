@@ -22,6 +22,9 @@ MAIN = {"light": 6, "climate": 6, "cover": 6, "media_player": 5, "switch": 3, "i
         "binary_sensor": 2, "sensor": 2, "automation": 1, "script": 1, "person": 4, "weather": 4, "todo": 4}
 
 
+CASTING = {"music_assistant", "cast", "dlna_dmr", "dlna_dms", "soundtouch", "webostv", "androidtv", "androidtv_remote", "apple_tv"}
+
+
 class ToolError(Exception):
     """Something to tell the assistant in plain words."""
 
@@ -431,21 +434,31 @@ async def problems() -> str:
     tz = await _tz()
     states, reg = await _load()
     out = []
-    off: dict[str, list[str]] = {}
-    total: dict[str, int] = {}
-    for s in states:
+    alive, dead = {}, {}
+    for s in states:                      # one entry per device and connection
         r = reg.get(s["entity_id"], {})
-        dev = r.get("device")
-        if not dev:
-            continue
-        total[dev] = total.get(dev, 0) + 1
-        if s["state"] == "unavailable":
-            off.setdefault(dev, []).append(s["entity_id"])
-    gone = sorted(d for d, e in off.items() if len(e) == total[d])
-    part = sorted(d for d, e in off.items() if 2 <= len(e) < total[d] and len(e) > total[d] / 2)
-    out.append(f"Devices not answering ({len(gone)}): " + (", ".join(gone[:40]) or "none") + ".")
-    if part:
-        out.append("Partly answering: " + ", ".join(part[:15]) + ".")
+        if r.get("device_id"):
+            k = (r["device_id"], r["device"], r["platform"])
+            (dead if s["state"] == "unavailable" else alive).setdefault(k, []).append(s)
+    gone = {k: v for k, v in dead.items() if k not in alive}
+    working = {k[2] for k in alive}
+    answering = {k[1].strip().lower() for k in alive}
+    down: dict[str, list[tuple[str, Any]]] = {}
+    off, real = [], []
+    for (_, name, platform), v in gone.items():
+        since = max(str(x.get("last_changed")) for x in v)
+        if platform not in working:
+            down.setdefault(platform, []).append((name, since))
+        elif platform in CASTING:
+            off.append(name)
+        elif name.strip().lower() not in answering:
+            real.append(f"{name} (since {_when(since, tz)}, through {platform})")
+    for platform, items in sorted(down.items()):
+        out.append(f"The whole '{platform}' connection is down since {_when(max(i[1] for i in items), tz)}. It covers: {', '.join(sorted({i[0] for i in items}))}. "
+                   "Some of these may still work through another connection, so check before calling the device itself broken.")
+    out.append("Single devices not answering: " + (", ".join(sorted(real)[:30]) or "none") + ".")
+    if off:
+        out.append("Not showing up for casting or music, which usually just means switched off: " + ", ".join(sorted(set(off))[:20]) + ".")
     out.append("Low batteries: " + (", ".join(_low(states)) or "none") + ".")
     ups = [_name(s).replace(" Update", "").replace(" update", "") for s in states if s["entity_id"].startswith("update.") and s["state"] == "on"]
     out.append("Updates waiting: " + (", ".join(ups[:20]) or "none") + ".")
@@ -455,9 +468,10 @@ async def problems() -> str:
     errs = sorted((x for x in logs if x.get("level") in ("ERROR", "CRITICAL")), key=lambda x: -x.get("count", 0))[:10]
     out.append("Errors in the log, most frequent first:" if errs else "No errors in the log.")
     for x in errs:
-        msg = x["message"][0] if isinstance(x.get("message"), list) else str(x.get("message"))
+        msgs = x["message"] if isinstance(x.get("message"), list) else [str(x.get("message"))]
+        msg = " | ".join(" ".join(str(m).split())[:130] for m in msgs[:3])
         out.append(f"- {x['name'].replace('homeassistant.components.', '')}, {x.get('count', 1)} times, last {_when(x.get('timestamp'), tz)}: "
-                   f"{privacy.scrub(' '.join(msg.split()))[:200]}")
+                   f"{privacy.scrub(msg)[:400]}")
     return "\n".join(out)
 
 

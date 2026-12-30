@@ -140,7 +140,7 @@ async def registry() -> dict[str, dict[str, Any]]:
             d = dev.get(e.get("device_id")) or {}
             out[e["entity_id"]] = {
                 "area": names.get(e.get("area_id") or d.get("area_id")) or "",
-                "device": d.get("name_by_user") or d.get("name") or "", "platform": e.get("platform") or "",
+                "device": d.get("name_by_user") or d.get("name") or "", "device_id": e.get("device_id") or "", "platform": e.get("platform") or "",
                 "extra": bool(e.get("entity_category") or e.get("hidden_by")), "unique_id": e.get("unique_id")}
         return out
     return await cached("registry", 300, load)

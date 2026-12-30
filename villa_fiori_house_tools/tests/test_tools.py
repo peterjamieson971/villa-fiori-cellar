@@ -55,6 +55,7 @@ STATES = [
     st("weather.home", "cloudy", "Home", temperature=3.1, humidity=90, wind_speed=12, wind_speed_unit="mph"),
     st("todo.shopping_list", "2", "Shopping List"), st("switch.unifi_network_stagger_inn_closed", "on", "Stagger Inn closed"),
     st("sensor.dead_a", "unavailable", "Dead A"), st("sensor.dead_b", "unavailable", "Dead B"),
+    st("light.copy", "unavailable", "Hall light copy"), st("media_player.cast", "unavailable", "Bar TV"), st("media_player.cast2", "off", "Pod TV"),
     st("update.valve", "on", "Valve update"),
 ]
 sent = []
@@ -90,11 +91,13 @@ def fake(kind, *a):
     if cmd == "config/area_registry/list":
         return [{"area_id": "s", "name": "Snug Room"}, {"area_id": "h", "name": "Hall"}, {"area_id": "l", "name": "Living Room"}]
     if cmd == "config/device_registry/list":
-        return [{"id": "d1", "name": "Dead thing", "area_id": "h"}, {"id": "d2", "name": "Snug Radiator", "area_id": "s"}]
+        return [{"id": "d3", "name": "Hall light", "area_id": "h"}, {"id": "d4", "name": "Bar TV"}, {"id": "d5", "name": "Pod TV"}, {"id": "d1", "name": "Dead thing", "area_id": "h"}, {"id": "d2", "name": "Snug Radiator", "area_id": "s"}]
     if cmd == "config/entity_registry/list":
         r = {"light.snug_switch": ("s", None), "switch.hall_standing_light": ("h", None), "light.majlis_spots": ("l", None),
              "sensor.dead_a": (None, "d1"), "sensor.dead_b": (None, "d1"), "climate.snug_radiator": (None, "d2")}
-        return [{"entity_id": k, "area_id": v[0], "device_id": v[1], "platform": "test"} for k, v in r.items()]
+        return [{"entity_id": k, "area_id": v[0], "device_id": v[1], "platform": "test"} for k, v in r.items()] + [
+            {"entity_id": "light.copy", "device_id": "d3", "platform": "smartthings"}, {"entity_id": "media_player.cast", "device_id": "d4", "platform": "cast"},
+            {"entity_id": "media_player.cast2", "device_id": "d5", "platform": "cast"}]
     if cmd == "logbook/get_events":
         return [{"when": time.time() - 7200, "state": "on", "context_entity_id": "automation.hall_light_at_dusk", "context_entity_id_name": "Hall light at dusk", "context_event_type": "automation_triggered", "context_source": "sunset"},
                 {"when": time.time() - 600, "state": "off", "context_user_id": "abc"}]
@@ -164,6 +167,8 @@ ok, t = call("heating", days_of_gas=2)
 check("held by hand" in t and "97.5 kWh" in t and "Utility wants heat" in t, "heating gives reasons, holds and gas")
 ok, t = call("problems")
 check("Dead thing" in t and "octopus (manual_service)" in t, "problems lists dead devices and repairs")
+check("whole 'smartthings' connection is down" in t and "Hall light" not in t.split("Single devices")[1].split("\n")[0], "a dead connection is named once, not as broken lights")
+check("Bar TV" in t.split("casting or music")[1], "a TV that's only missing for casting isn't called broken")
 ok, t = call("lists")
 check("Milk, Bread" in t, "shopping list is read")
 ok, t = call("weather")
