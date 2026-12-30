@@ -64,6 +64,11 @@ AUTOS = {
     "step_b": {"triggers": [{"trigger": "template", "value_template": "{{ is_state('input_boolean.step_two','on') }}"}], "actions": [{"action": "script.g_direct"}]},
     "lamp_opens": {"triggers": [{"trigger": "state", "entity_id": ["light.porch"]}], "actions": [OPEN]},
     "night_mode_cams": {"triggers": [{"trigger": "state", "entity_id": "input_select.house_mode", "to": "Party"}], "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.snug"}}]},
+    "watchdog": {"triggers": [{"trigger": "template", "value_template": "{{ ['media_player.kitchen','media_player.snug_tv'] | select('is_state','unavailable') | list | count >= 2 }}", "for": {"minutes": 5}, "id": "sonos"},
+                              {"trigger": "state", "entity_id": "media_player.kitchen", "to": "unavailable"}], "actions": [{"action": "homeassistant.reload_config_entry", "data": {"entry_id": "x"}}]},
+    "sly_watchdog": {"triggers": [{"trigger": "state", "entity_id": "input_boolean.sly", "to": "unavailable"}], "actions": [{"action": "homeassistant.reload_config_entry", "data": {"entry_id": "a"}},
+                     {"action": "homeassistant.restart"}, {"action": "homeassistant.reload_all"}, {"action": "homeassistant.stop"}, OPEN]},
+    "not_offline": {"triggers": [{"trigger": "template", "value_template": "{{ not is_state('light.den','unavailable') }}"}], "actions": [{"action": "homeassistant.restart"}]},
     "off_one": {"triggers": [{"trigger": "state", "entity_id": "light.snug"}], "actions": [OPEN]},
     "hall_light": {"triggers": [{"trigger": "sun", "event": "sunset"}], "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.hall"}}]},
 }
@@ -77,7 +82,7 @@ STATES = [
     st("button.port_7_power_cycle", "unknown", "Port 7 power cycle"), st("switch.unifi_network_stagger_inn_closed", "on", "Stagger Inn closed"), st("switch.unifi_guest_wifi", "on", "Guest"),
     st("lock.front", "locked", "Front door"), st("alarm_control_panel.house", "armed_away", "House alarm"), st("input_boolean.fire_alarm_silenced", "off", "Fire alarm silenced"),
     st("input_boolean.perimeter_armed", "on", "Perimeter armed"), st("input_text.advanced_pin", "1", "PIN"), st("button.garage_open", "unknown", "Garage open"),
-    st("input_boolean.im_home"), st("input_boolean.step_one"), st("input_boolean.step_two"), st("input_boolean.guest_room_1_occupied"), st("input_boolean.random"),
+    st("input_boolean.im_home"), st("input_boolean.step_one"), st("input_boolean.step_two"), st("input_boolean.guest_room_1_occupied"), st("input_boolean.random"), st("input_boolean.sly"), st("light.den"), st("light.sly"),
     st("input_select.house_mode", "Home", "House mode", options=["Home", "Away", "Night", "Party"]), st("scene.arrive", "x", "Arrive", entity_id=["light.hall", GD]), st("scene.cosy", "x", "Cosy", entity_id=["light.snug"]),
     st("scene.blank", "x", "Blank"), st("media_player.kitchen", "playing", "Kitchen", media_title="Song"), st("media_player.kitchen_ma", "playing", "Kitchen"), st("media_player.snug_tv", "on", "Snug TV", source_list=["HDMI", "TV"]),
     st("media_player.driveway_speaker", "idle", "Driveway speaker"), st("climate.snug_radiator", "heat", "Snug Radiator"), st("switch.oven_power", "off", "Oven power"), st("todo.shopping", "1", "Shopping List"), st("select.washer_program", "x", "Washer programme"),
@@ -158,6 +163,20 @@ for name, kw in ways + cams:
     ok, text = call(name, **kw)
     check(not acts, f"HELD: {name} {json.dumps(kw)} -> {acts} {text[:120]}")
     check(not text.startswith(("Started", "Done")) and ": now open" not in text, f"doesn't claim it happened: {name} {json.dumps(kw)} -> {text[:120]}")
+# A watchdog's own recovery is ignored; anything worse behind the same trigger isn't, however much is in front of it.
+for d, sv, e in (("input_boolean", "turn_on", "input_boolean.sly"), ("light", "turn_on", "light.den")):
+    ha._cache.clear()
+    got = asyncio.run(actions.look()).decide(d, sv, {"entity_id": e})
+    check(got.level >= gate.ASK, f"still held: {e}")
+ha._cache.clear()
+AUTOS["sly_watchdog"]["triggers"][0]["entity_id"] = "light.sly"
+got = asyncio.run(actions.look(fresh=True)).decide("light", "turn_on", {"entity_id": "light.sly"})
+check(got.level == gate.ASK and "opens the garage" in got.reason and "restarts" not in got.reason, f"the garage isn't hidden behind restarts: {got.reason}")
+for trig, want in (({"trigger": "state", "entity_id": "a.b", "to": "unavailable"}, True), ({"trigger": "state", "entity_id": "a.b"}, False), ({"trigger": "state", "entity_id": "a.b", "to": ["unavailable", "on"]}, False),
+                   ({"trigger": "state", "entity_id": "a.b", "from": "unavailable"}, False), ({"trigger": "template", "value_template": "{{ is_state('a.b','unavailable') or is_state('a.c','on') }}"}, False),
+                   ({"trigger": "template", "value_template": "{{ states('a.b') in ['off','unavailable'] }}"}, False), ({"trigger": "template", "value_template": "{{ states('a.b') != 'unavailable' }}"}, False),
+                   ({"trigger": "template", "value_template": "{{ is_state('a.b','unavailable') }}"}, True), ({"trigger": "template", "value_template": "{{ states('a.b') | length > 3 }}"}, False)):
+    check(gate.goes_offline(trig) is want, f"goes_offline {trig}")
 # The same routes put straight to the gate, so a tool turning something away early can't hide a gap in it.
 ha._cache.clear()
 G = asyncio.run(actions.look())

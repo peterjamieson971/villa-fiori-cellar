@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import store, tools
+from . import memory, store, tools
 from .version import VERSION
 
 PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]
@@ -36,13 +36,17 @@ async def handle(msg: Any, who: str) -> dict[str, Any] | None:
     if method == "ping":
         return _ok(mid, {})
     if method == "tools/list":
-        return _ok(mid, {"tools": tools.describe()})
+        listed = tools.describe()
+        memory.handed_over()
+        return _ok(mid, {"tools": listed})
     if method == "tools/call":
         name, args = str(params.get("name") or ""), params.get("arguments") or {}
         if not isinstance(args, dict):
             return _err(mid, -32602, "Arguments must be an object")
         ok, text, ms = await tools.run(name, args)
         changes = bool(tools.TOOLS.get(name, {}).get("changes"))
+        if name == "remember":        # the log says that a note changed, not what it said: deleting a note deletes it
+            args = {k: args[k] for k in ("do", "number") if k in args}
         store.log(who, name, args, ("changed" if changes else "answered") if ok else "couldn't", text if changes or not ok else "", ms)
-        return _ok(mid, {"content": [{"type": "text", "text": text}], "isError": not ok})
+        return _ok(mid, {"content": [{"type": "text", "text": text + memory.news()}], "isError": not ok})
     return _err(mid, -32601, f"{method} isn't supported")

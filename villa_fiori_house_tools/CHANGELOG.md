@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Memory. The assistant keeps short notes between chats, saved only when asked or corrected, and can look up the house notes.
+- Everything it remembers is on this add-on's page, to change or delete. Passwords, PINs, codes and card numbers are refused, and notes never change what needs approval.
+- Fewer needless approvals: a watchdog that reloads something when it goes offline no longer holds up ordinary use of that thing.
+
 ## 0.2.0
 
 - The assistant can now control lights, lamps, blinds, TVs, music, heating, house mode, guest rooms, the shopping list and the house's own scripts and scenes.

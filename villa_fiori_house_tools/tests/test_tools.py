@@ -206,7 +206,7 @@ with TestClient(main.app) as c:
     check(r["result"]["protocolVersion"] == "2025-06-18" and "tools" in r["result"]["capabilities"], "handshake works")
     check(c.post(f"/mcp/{key}/peter", json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202, "notifications are accepted quietly")
     r = c.post(f"/mcp/{key}/peter", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()
-    check(len(r["result"]["tools"]) == len(tools.TOOLS) and all(t["annotations"]["readOnlyHint"] == (t["name"] not in main.actions.TOOLS or t["name"] == "check_approvals") for t in r["result"]["tools"]), "tools say honestly whether they change things")
+    check(len(r["result"]["tools"]) == len(tools.TOOLS) and all(t["annotations"]["readOnlyHint"] == (t["name"] not in (set(main.actions.TOOLS) - {"check_approvals"}) | {"remember"}) for t in r["result"]["tools"]), "tools say honestly whether they change things")
     r = c.post(f"/mcp/{key}/peter", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "lists", "arguments": {}}}).json()
     check("Milk" in r["result"]["content"][0]["text"], "a tool can be called")
     check(c.post(f"/mcp/{key}/peter", content="nope").status_code == 400, "rubbish is turned away")

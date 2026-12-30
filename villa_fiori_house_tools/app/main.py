@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import actions, approvals, ha, mcp, store, tools
+from . import actions, approvals, ha, mcp, memory, store, tools
 from .version import VERSION
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -24,6 +24,7 @@ SIDEBAR = set(os.environ.get("TOOLS_SIDEBAR", "172.30.32.2").split(","))
 
 for _n, _t in actions.TOOLS.items():
     tools.TOOLS[_n] = {**_t, "changes": _n != "check_approvals"}
+tools.TOOLS.update(memory.TOOLS)
 
 
 @asynccontextmanager
@@ -75,8 +76,46 @@ async def page(request: Request):
 async def overview(request: Request):
     if not from_sidebar(request):
         return Response(status_code=404)
-    return {"version": VERSION, "tools": [{"name": n, "about": t["description"]} for n, t in tools.TOOLS.items()], "activity": store.activity(),
+    return {"version": VERSION, "tools": [{"name": n, "about": tools.about(t).split("\n\n")[0]} for n, t in tools.TOOLS.items()], "activity": store.activity(),
+            "notes": memory.notes(), "house_notes": len(memory.house()),
             "approvals": {"ready": approvals.listening and bool(approvals.notify_service), "text": approvals.summary()}}
+
+
+def from_page(request: Request) -> bool:
+    """Changes only from the page's own script: another site can't add this header."""
+    return from_sidebar(request) and request.headers.get("x-house-tools") == "page"
+
+
+@app.get("/api/house-notes")
+async def read_house_notes(request: Request):
+    if not from_sidebar(request):
+        return Response(status_code=404)
+    return JSONResponse({"text": memory.house()}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/memory")
+async def edit_memory(request: Request):
+    """The page's side of the memory: add, change or remove a note, or save the house notes."""
+    if not from_page(request):
+        return Response(status_code=404)
+    try:
+        b = await request.json()
+        do, text = b["do"], str(b.get("text") or "")
+        if do == "add":
+            memory.add(text, "Peter")
+        elif do == "change":
+            memory.change(int(b["id"]), text, "Peter")
+        elif do == "remove":
+            memory.remove(int(b["id"]))
+        elif do == "house":
+            memory.set_house_notes(text)
+        else:
+            raise tools.ToolError("Unknown change.")
+    except tools.ToolError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except (KeyError, TypeError, ValueError):
+        return JSONResponse({"error": "That didn't make sense."}, status_code=400)
+    return {"ok": True}
 
 
 @app.get("/api/rules")

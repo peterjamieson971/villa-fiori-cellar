@@ -122,13 +122,42 @@ def _strings(v: Any) -> list[str]:
     return []
 
 
+def as_triggers(v: Any) -> list[Any]:
+    out: list[Any] = []
+    for t in v if isinstance(v, list) else [v] if v else []:
+        nested = t.get("triggers") if isinstance(t, dict) else None
+        out += as_triggers(nested) if nested else [t]
+    return out
+
+
+_OFFLINE = {"unavailable", "unknown"}
+
+
+def goes_offline(trig: Any) -> bool:
+    """True only for a trigger that plainly means 'this has gone offline'. Anything unusual counts as no."""
+    if not isinstance(trig, dict):
+        return False
+    kind = trig.get("trigger") or trig.get("platform")
+    if kind == "state":
+        to = as_list(trig.get("to"))
+        return bool(to) and set(map(str, to)) <= _OFFLINE and "attribute" not in trig
+    if kind != "template" or not isinstance(trig.get("value_template"), str):
+        return False
+    t = trig["value_template"]
+    if re.search(r"\bnot\b|!=|==|<|\breject|\belse\b|\bif\b|{%|state_attr|is_state_attr", t):
+        return False
+    words = {w for pair in re.findall(r"'([^']*)'|\"([^\"]*)\"", t) for w in pair if w}
+    words = {w for w in words if not re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", w) and w != "is_state"}
+    return bool(words) and words <= _OFFLINE
+
+
 class Gate:
     """One look at the house: states, registry and what the scripts do, all from the same moment."""
 
     def __init__(self, states: list[dict[str, Any]], registry: dict[str, dict[str, Any]], configs: dict[str, Any], lamps: set[str] | None = None):
         self.states = {s["entity_id"]: s for s in states}
         self.reg, self.configs, self.lamps = registry, configs, lamps or set()
-        self._auto: list[tuple[str, str, bool, list[Finding]]] | None = None
+        self._auto: list[tuple[str, list[tuple[str, bool, bool]], list[Finding]]] | None = None
 
     # ---------------------------------------------------------------- what is being aimed at
     def expand(self, target: dict[str, Any], domain: str) -> tuple[set[str], bool]:
@@ -440,21 +469,31 @@ class Gate:
             for _ in range(6):                                # again until nothing new, so chains of automations are followed
                 found = []
                 for eid, cfg in live:
-                    hits = [f for f in self.script(eid) if f.reason in SERIOUS and not (f.reason == "alarm" and f.level == ASK)]
+                    hits = {(f.level, f.reason): f for f in self.script(eid) if f.reason in SERIOUS and not (f.reason == "alarm" and f.level == ASK)}
                     if hits:
-                        trig = json.dumps(cfg.get("triggers") or cfg.get("trigger") or [], default=str)
-                        opaque = ("{{" in trig or "{%" in trig) and "states" in trig and not any(e in trig for e in self.states)
-                        found.append((eid, trig, opaque, hits[:3]))
-                same = {x[0] for x in found} == {x[0] for x in self._auto}
+                        found.append((eid, [self._trigger(t) for t in as_triggers(cfg.get("triggers") or cfg.get("trigger"))], list(hits.values())))
+                same = {(x[0], frozenset(f.reason for f in x[2])) for x in found} == {(x[0], frozenset(f.reason for f in x[2])) for x in self._auto}
                 self._auto = found
                 if same:
                     break
         out = []
-        for eid, trig, opaque, hits in self._auto:
-            if opaque or any(re.search(rf"\b{re.escape(i)}\b", trig) or (i.count(".") == 1 and re.search(
-                    rf"states\.{re.escape(i)}\b", trig)) or (self.reg.get(i, {}).get("id") and self.reg[i]["id"] in trig) for i in ids):
-                out += [Finding(f.level, f.reason, f"this sets off '{self._name(eid)}', which") for f in hits]
+        for eid, trigs, hits in self._auto:
+            hit = [lost for text, opaque, lost in trigs if opaque or any(self._mentions(text, i) for i in ids)]
+            if hit:
+                # A watchdog that reloads something once it's gone offline isn't set off by using that thing normally.
+                only_lost = all(hit)
+                out += [Finding(f.level, f.reason, f"this sets off '{self._name(eid)}', which") for f in hits if not (only_lost and f.reason == "restart")]
         return out
+
+    def _trigger(self, trig: Any) -> tuple[str, bool, bool]:
+        """One trigger: its text, whether what it watches can't be told, and whether it only fires when something goes offline."""
+        text = json.dumps(trig, default=str)
+        opaque = ("{{" in text or "{%" in text) and "states" in text and not any(e in text for e in self.states)
+        return text, opaque, goes_offline(trig)
+
+    def _mentions(self, trig: str, i: str) -> bool:
+        rid = self.reg.get(i, {}).get("id")
+        return bool(re.search(rf"\b{re.escape(i)}\b", trig) or (rid and rid in trig))
 
     # ---------------------------------------------------------------- the answer
     def decide(self, domain: str, service: str, data: dict[str, Any], target: dict[str, Any] | None = None) -> Decision:

@@ -550,8 +550,12 @@ TOOLS: dict[str, dict[str, Any]] = {
 }
 
 
+def about(tool: dict[str, Any]) -> str:
+    return tool["description"]() if callable(tool["description"]) else tool["description"]
+
+
 def describe() -> list[dict[str, Any]]:
-    return [{"name": n, "description": t["description"],
+    return [{"name": n, "description": about(t),
              "inputSchema": {"type": "object", "properties": t["props"], "required": t.get("need", []), "additionalProperties": False},
              "annotations": {"readOnlyHint": not t.get("changes"), "destructiveHint": False, "openWorldHint": False}}
             for n, t in TOOLS.items()]

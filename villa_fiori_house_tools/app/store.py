@@ -37,6 +37,16 @@ def door_key() -> str:
     return key
 
 
+def get(key: str) -> str | None:
+    row = conn().execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone()
+    return row["v"] if row else None
+
+
+def put(key: str, value: str) -> None:
+    conn().execute("INSERT INTO kv VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, value))
+    conn().commit()
+
+
 def log(who: str, tool: str, args: dict[str, Any], outcome: str, detail: str = "", ms: int = 0) -> None:
     c = conn()
     c.execute("INSERT INTO activity (ts, who, tool, args, outcome, detail, ms) VALUES (?,?,?,?,?,?,?)",
