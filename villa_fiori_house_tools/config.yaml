@@ -1,5 +1,5 @@
 name: Villa Fiori House Tools
-version: "0.3.0"
+version: "0.3.1"
 slug: villa_fiori_house_tools
 description: The tools the Claude assistant uses to answer questions and control the house, with holds that need approval on a phone.
 url: https://github.com/peterjamieson971/villa-fiori-cellar
@@ -18,6 +18,10 @@ homeassistant_api: true
 options:
   heating_url: "http://02d840c2-villa-fiori-heating:8099"
   approver_notify: ""
+  page_users: ""
+  page_url: ""
 schema:
   heating_url: url?
   approver_notify: str?
+  page_users: str?
+  page_url: str?

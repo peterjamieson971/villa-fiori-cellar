@@ -22,6 +22,8 @@ STATIC = Path(__file__).parent / "static"
 # The Supervisor's address on the add-on network: only sidebar pages, already signed in, come from here.
 SIDEBAR = set(os.environ.get("TOOLS_SIDEBAR", "172.30.32.2").split(","))
 
+page_users: set[str] = set()       # Home Assistant user ids; set in the options
+
 
 for _n, _t in actions.TOOLS.items():
     tools.TOOLS[_n] = {**_t, "changes": _n != "check_approvals"}
@@ -34,6 +36,8 @@ async def lifespan(_app: FastAPI):
         opts = json.loads(Path(os.environ.get("TOOLS_OPTIONS", "/data/options.json")).read_text())
         ha.HEATING = (opts.get("heating_url") or ha.HEATING).rstrip("/")
         approvals.notify_service = (opts.get("approver_notify") or "").strip()
+        approvals.page_url = (opts.get("page_url") or "").strip()
+        page_users.update(u.strip() for u in (opts.get("page_users") or "").split(",") if u.strip())
     except (OSError, ValueError):
         pass
     store.door_key()
@@ -48,7 +52,15 @@ app = FastAPI(title="Villa Fiori House Tools", lifespan=lifespan, docs_url=None,
 
 
 def from_sidebar(request: Request) -> bool:
-    return bool(request.client and request.client.host in SIDEBAR)
+    """The page is for the people named in the options only. Home Assistant hides it from others, but doesn't stop them asking for it;
+    the Supervisor says who is signed in, and removes that header from anything a browser sends itself."""
+    if not (request.client and request.client.host in SIDEBAR):
+        return False
+    return not page_users or request.headers.get("x-remote-user-id", "") in page_users
+
+
+def may_approve(request: Request) -> bool:
+    return from_page(request) and bool(page_users)
 
 
 @app.post("/mcp/{key}/peter")
@@ -79,7 +91,8 @@ async def overview(request: Request):
         return Response(status_code=404)
     return {"version": VERSION, "tools": [{"name": n, "about": tools.about(t).split("\n\n")[0]} for n, t in tools.TOOLS.items()], "activity": store.activity(),
             "notes": memory.notes(), "house_notes": len(memory.house()), "chats": chats.latest(60), "chats_total": chats.count(),
-            "approvals": {"ready": approvals.listening and bool(approvals.notify_service), "text": approvals.summary()}}
+            "approvals": {"ready": approvals.listening and bool(approvals.notify_service), "text": approvals.summary(),
+                          "waiting": approvals.open_requests(), "here": bool(page_users)}}
 
 
 def from_page(request: Request) -> bool:
@@ -92,6 +105,28 @@ async def read_house_notes(request: Request):
     if not from_sidebar(request):
         return Response(status_code=404)
     return JSONResponse({"text": memory.house()}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/whoami")
+async def whoami(request: Request):
+    """Whether the Supervisor says who's looking. Never says more than that."""
+    if not from_sidebar(request):
+        return Response(status_code=404)
+    return {"known": bool(request.headers.get("x-remote-user-id")), "id": request.headers.get("x-remote-user-id", "")}
+
+
+@app.post("/api/approve")
+async def approve(request: Request):
+    if not may_approve(request):
+        return Response(status_code=404)
+    try:
+        b = await request.json()
+        key, yes = str(b["key"]), b["yes"]
+    except (KeyError, TypeError, ValueError):
+        return JSONResponse({"error": "That didn't make sense."}, status_code=400)
+    if yes is not True and yes is not False:
+        return JSONResponse({"error": "That didn't make sense."}, status_code=400)
+    return {"text": await approvals.from_page(key, yes)}
 
 
 @app.post("/api/memory")

@@ -279,6 +279,47 @@ tap() if approvals.waiting else None
 check(not acts and "ran out of time" in approvals.summary(), "no answer in 5 minutes means no")
 fresh(), call("control", things=GD, do="open"), call("control", things=GD, do="open")
 check(len(sent) == 1, "asking twice sends one message")
+old = next(iter(approvals.waiting))
+approvals.waiting[old].made -= 60
+call("control", things=GD, do="open")
+new = next(iter(approvals.waiting))
+check(len(sent) == 2 and len(approvals.waiting) == 1 and new != old, "asking again later sends a new message")
+check(approvals.open_requests()[0]["left"] > 290, "with a new five minutes")
+check(sent[0][2]["data"]["tag"] == sent[1][2]["data"]["tag"], "which replaces the old one on the phone")
+tap("YES", old)
+check(not acts, "the old message no longer counts")
+tap("YES", new)
+check(len(acts) == 1, "the new one does")
+fresh(), call("other_action", action="input_boolean.turn_off", target="input_boolean.perimeter_armed")
+check(sent[0][2]["message"].startswith("Turn off Perimeter armed"), f"plain words: {sent[0][2]['message']}")
+# on the page
+from fastapi.testclient import TestClient  # noqa: E402
+web = TestClient(main.app)
+main.SIDEBAR.add("testclient")
+H, ME = {"X-House-Tools": "page"}, {"X-Remote-User-Id": "peter"}
+def press(headers, yes=True, key=None):
+    return web.post("/api/approve", json={"key": key or next(iter(approvals.waiting)), "yes": yes}, headers=headers)
+fresh(), call("control", things=GD, do="open")
+check(press({**H, **ME}).status_code == 404 and not acts, "nobody can approve on the page until the users are set")
+main.page_users.add("peter")
+for h, why in (({}, "nobody"), (H, "no user"), (ME, "another site"), ({**H, "X-Remote-User-Id": "tablet"}, "a tablet"), ({**H, "X-Remote-User-Id": ""}, "blank user")):
+    check(press(h).status_code == 404 and not acts and approvals.waiting, f"can't approve: {why}")
+check(web.get("/api/overview", headers={"X-Remote-User-Id": "tablet"}).status_code == 404 and web.get("/api/address", headers={"X-Remote-User-Id": "tablet"}).status_code == 404, "other users can't see the page at all")
+check(web.get("/api/overview", headers=ME).json()["approvals"]["waiting"][0]["title"] == "Open Garage door", "the page shows what's waiting")
+check(press({**H, **ME}, yes="false").status_code == 400 and not acts, "only a plain yes counts")
+main.SIDEBAR.discard("testclient")
+check(press({**H, **ME}).status_code == 404 and not acts, "the assistant's side of the add-on can't reach it, whatever it claims")
+main.SIDEBAR.add("testclient")
+k = next(iter(approvals.waiting))
+check("Garage door" in press({**H, **ME}).json()["text"] and acts == [("cover", "open_cover", {"entity_id": GD})], "Peter can approve on the page")
+check(sent[-1][2]["message"] == "clear_notification", "and the phone message is cleared")
+check("run out" in press({**H, **ME}, key=k).json()["text"] and len(acts) == 1, "once only")
+fresh(), call("control", things=GD, do="open")
+check("denied" in press({**H, **ME}, yes=False).json()["text"] and not acts, "Deny on the page")
+fresh(), call("control", things=GD, do="open")
+next(iter(approvals.waiting.values())).made -= 301
+check("run out" in press({**H, **ME}, key=next(iter(approvals.waiting))).json()["text"] and not acts, "too late on the page")
+main.page_users.clear(), main.SIDEBAR.discard("testclient")
 fresh(), call("run", name="script.announce")
 overrides["announce"] = {"sequence": SCRIPTS["announce"] + [OPEN]}
 tap()

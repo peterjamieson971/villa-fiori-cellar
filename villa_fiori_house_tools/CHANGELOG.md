@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Approvals can be answered on this add-on's page. Tapping the phone message opens it; pressing and holding the message still works. Set `page_url` to the page's path.
+- The page only answers the Home Assistant users listed in `page_users` (user ids). Approving on the page needs that to be set.
+- Fix: asking for the same thing again now really sends a new message, with a new 5 minutes. Requests read in plain words.
+
 ## 0.3.0
 
 - Recent chats: the assistant can look back at what was said and answered in the last two weeks, so opening a new chat doesn't start from nothing. Only its own chats, with anything that looks like a password or code left out. See them or delete them on this add-on's page.

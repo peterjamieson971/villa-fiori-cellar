@@ -336,7 +336,7 @@ async def other_action(action: str, target: str = "", data: dict[str, Any] | Non
     who = ", ".join(tools._name(states[i]) if i in states else i for i in ids)
     shown = ", ".join(f"{k} {privacy.scrub(str(v))[:60]}" for k, v in body.items() if k != "entity_id")
     try:
-        _, words = await perform(m[1], m[2], body, f"{m[1]}.{m[2]}" + (f" on {who}" if who else "") + (f" ({shown})" if shown else ""))
+        _, words = await perform(m[1], m[2], body, (_plain(m[1], m[2]) + f" {who}" if who else f"{m[1]}.{m[2]}") + (f" ({shown})" if shown else ""))
     except approvals.CantAsk as e:
         raise ToolError(f"This needs Peter's approval, but {e}") from e
     return words if words.startswith(("Sent", "Not allowed")) else f"Done: {words}."

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import logging
 import secrets
 import time
@@ -15,9 +16,11 @@ from .gate import Permit
 log = logging.getLogger("tools.approvals")
 MINUTES = 5
 MOST_WAITING = 4
+AGAIN = 15                     # seconds: asked twice this quickly is one request, later is "send it again"
 
 notify_service = ""            # e.g. notify.mobile_app_...; set in the add-on's options
 listening = False
+page_url = ""                  # this add-on's page in Home Assistant, opened by tapping the message
 
 
 @dataclass
@@ -66,17 +69,20 @@ async def ask(title: str, why: str, run: Callable[[], Awaitable[str]], who: str)
     _tidy()
     if not listening:
         raise CantAsk("House Tools can't hear back from Peter's iPhone at the moment, so it can't ask for approval.")
+    for r in waiting.values():
+        if r.title == title and time.time() - r.made < AGAIN:
+            return r
+    for k, r in list(waiting.items()):
+        if r.title == title:                                 # asked for again: a new message, and the old one stops counting
+            waiting.pop(k)
     if len(waiting) >= MOST_WAITING:
         raise CantAsk("There are already several requests waiting on Peter's iPhone.")
-    for r in waiting.values():
-        if r.title == title:
-            return r
     key = secrets.token_hex(16)
     r = Request(key, title, why, run, who)
     waiting[key] = r
     try:
-        await _message({"title": "Approve this?", "message": f"{title}\n{why[0].upper() + why[1:] if why else ''}".strip(), "data": {
-            "tag": f"house-tools-{key[:8]}", "group": "house-tools", "push": {"interruption-level": "time-sensitive"},
+        await _message({"title": "Approve this?", "message": f"{title}\n{why[0].upper() + why[1:] if why else ''}\nTap to open, or press and hold for Approve and Deny.".replace("\n\n", "\n"), "data": {
+            "tag": _tag(title), "group": "house-tools", **({"url": page_url, "clickAction": page_url} if page_url else {}), "push": {"interruption-level": "time-sensitive"},
             "actions": [{"action": f"HOUSETOOLS_YES_{key}", "title": "Approve", "authenticationRequired": True, "destructive": True},
                         {"action": f"HOUSETOOLS_NO_{key}", "title": "Deny", "authenticationRequired": False}]}})
     except (ha.HAError, CantAsk):
@@ -84,6 +90,29 @@ async def ask(title: str, why: str, run: Callable[[], Awaitable[str]], who: str)
         raise
     store.log(who, "approval", {"request": title}, "asked", why)
     return r
+
+
+def _tag(title: str) -> str:
+    return "house-tools-" + hashlib.sha256(title.encode()).hexdigest()[:10]
+
+
+def open_requests() -> list[dict[str, Any]]:
+    """What's waiting, for the page."""
+    _tidy()
+    return [{"key": r.key, "title": r.title, "why": r.why, "left": max(0, int(MINUTES * 60 - (time.time() - r.made)))} for r in waiting.values()]
+
+
+async def from_page(key: str, yes: bool) -> str:
+    """Approve or Deny pressed on the page, by the person allowed to."""
+    r = waiting.get(key)
+    await answered({"action": f"HOUSETOOLS_{'YES' if yes else 'NO'}_{key}"})
+    if not r or r.status == "waiting" or r.status == "ran out of time":
+        return "That request has run out. Ask again."
+    try:
+        await _message({"message": "clear_notification", "data": {"tag": _tag(r.title)}})
+    except (ha.HAError, CantAsk):
+        pass
+    return f"{r.title}: {r.status}." + (f" {r.result}." if r.result and r.result != r.title else "")
 
 
 async def answered(data: dict[str, Any]) -> None:
