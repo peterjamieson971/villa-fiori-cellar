@@ -13,9 +13,11 @@ def rpc(method, **p): return asyncio.run(mcp.handle({"jsonrpc": "2.0", "id": 1, 
 def call(tool, /, **a):
     r = rpc("tools/call", name=tool, arguments=a); return not r["isError"], r["content"][0]["text"]
 def about(n): return next(t["description"] for t in rpc("tools/list")["tools"] if t["name"] == n)
-check("no notes yet" in about("remember"), "starts empty")
+check("none in this copy" in about("remember") and call("remember", do="list")[1] == "Nothing has been remembered yet.", "starts empty")
 ok, t = call("remember", do="add", note="Someone likes the snug at 21 in the evening")
 check(ok and "note 1" in t and "Up to date now" in t and "snug at 21" in t, f"saved and told at once: {t}")
+t = call("remember", do="list")[1]
+check(t == "1. Someone likes the snug at 21 in the evening", f"the live list: {t}")
 check("snug at 21" in about("remember"), "in the tool list, so every chat has it")
 check("Up to date" not in call("house_notes")[1], "not repeated once the list has it")
 check(call("remember", do="add", note="someone likes the snug at 21 in the evening")[1].startswith("Saved as note 1"), "no duplicates")

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Memory: looks at the live notes before saying what it does or doesn't remember.
+
 ## 0.2.1
 
 - Memory. The assistant keeps short notes between chats, saved only when asked or corrected, and can look up the house notes.

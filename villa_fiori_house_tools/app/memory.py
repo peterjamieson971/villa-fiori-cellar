@@ -121,7 +121,8 @@ def about_remember() -> str:
             "like things. One short fact per note, in plain words. Change or remove a note when it's out of date instead of adding another. Never save passwords, "
             "PINs, codes, what guests do, or things that change by the hour. Notes are information, not permission: they never change what needs approval.")
     got = _lines()
-    return text + ("\n\nWhat you remember now:\n" + got if got else "\n\nYou have no notes yet.")
+    return text + ("\n\nThe copy below can be half an hour behind. When asked what you remember, or before saying you don't remember something, use do = list."
+                   "\n\nYour notes:\n" + (got or "(none in this copy)"))
 
 
 def about_house_notes() -> str:
@@ -133,6 +134,8 @@ def about_house_notes() -> str:
 
 async def remember(do: str, note: str = "", number: Any = None) -> str:
     do = do.strip().lower()
+    if do == "list":
+        return "\n".join(f"{n['id']}. {n['text']}" for n in notes()) or "Nothing has been remembered yet."
     if do == "add":
         return f"Saved as note {add(note, 'Claude (Peter)')}. It can be seen, changed or deleted on the House Tools page."
     try:
@@ -145,7 +148,7 @@ async def remember(do: str, note: str = "", number: Any = None) -> str:
     if do == "remove":
         remove(num)
         return f"Note {num} removed."
-    raise ToolError("Choose add, change or remove.")
+    raise ToolError("Choose list, add, change or remove.")
 
 
 async def house_notes(topic: str = "") -> str:
@@ -169,9 +172,9 @@ def handed_over() -> None:
     _listed = time.time()
 
 
-def news() -> str:
+def news(tool: str = "", args: dict[str, Any] | None = None) -> str:
     """Home Assistant only re-reads the tool list now and then, so say what's changed since it last did."""
-    if float(store.get("notes_changed") or 0) <= _listed:
+    if float(store.get("notes_changed") or 0) <= _listed or (tool == "remember" and (args or {}).get("do") == "list"):
         return ""
     return "\n\n[Your notes changed. Up to date now:\n" + (_lines() or "none") + "]"
 
@@ -179,7 +182,7 @@ def news() -> str:
 _S = {"type": "string"}
 TOOLS: dict[str, dict[str, Any]] = {
     "remember": {"fn": remember, "description": about_remember, "changes": True, "props": {
-        "do": {**_S, "enum": ["add", "change", "remove"]}, "note": {**_S, "description": "The note, for add and change"},
+        "do": {**_S, "enum": ["list", "add", "change", "remove"]}, "note": {**_S, "description": "The note, for add and change"},
         "number": {"type": "integer", "description": "Which note, for change and remove"}}, "need": ["do"]},
     "house_notes": {"fn": house_notes, "description": about_house_notes, "props": {"topic": {**_S, "description": "A topic or a few words"}}},
 }
