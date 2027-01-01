@@ -110,6 +110,8 @@ def is_in_use(st: dict[str, Any]) -> bool:
 
 
 LOW_BATTERY = 20
+VALVE_GRACE_S = 15 * 60      # a cold room's valve has this long to open before the boiler stops running for it
+VALVE_DONE_S = 5 * 60        # a valve shut this long just short of its target: the room has had its heat
 # Rooms that fire the boiler on their own when they ask for heat. Everything else is a "smaller" room.
 # Peter's focus rooms (28 Dec 2026): the Majlis, his office, the snug and the dining room.
 MAIN_ROOMS = ("majlis", "office", "snug", "dining", "living", "lounge")
@@ -117,9 +119,13 @@ MAIN_ROOMS = ("majlis", "office", "snug", "dining", "living", "lounge")
 
 def room_kind(slug: str, kinds: dict[str, str]) -> str:
     k = (kinds or {}).get(slug)
-    if k in ("main", "minor"):
+    if k in ("main", "minor", "floor"):      # floor: only turns the boiler on when it's below the minimum
         return k
     return "main" if any(m in slug for m in MAIN_ROOMS) and not any(x in slug for x in ("guest", "alison")) else "minor"
+
+
+def _list(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def room_profile(slug: str, profiles: dict[str, str], kinds: dict[str, str] | None = None) -> str:
@@ -234,6 +240,8 @@ class Controller:
         self.calling: dict[str, bool] = {}            # radiator rooms: is the valve open, asking for heat
         self.low_battery: set[str] = set()            # devices already logged as low
         self.room_want: dict[str, bool] = {}          # rooms deciding: is this room asking for heat
+        self.shut_since: dict[str, float] = {}        # rooms wanting heat with their valve shut, since when
+        self.stuck: set[str] = set()                  # of those, the ones given up on (and logged)
         self.minor_cold: set[str] = set()             # smaller rooms below their frost floor
         self.pushed: dict[str, tuple[str, float]] = {}  # comfort plan: (period key, temperature) last sent to each valve
         self._pushed_saved: dict[str, tuple[str, float]] | None = None  # what's on disk; None until it's been read back
@@ -439,8 +447,32 @@ class Controller:
                     want = False
             else:
                 want = False
+            # A radiator whose valve is shut can't warm its room, so the boiler doesn't run for it.
+            stuck, stuck_why = False, None
+            shut_valve = not sensor_only and va.get("hvac_action") == "idle"     # only when the valve says so
+            if want and shut_valve:
+                shut = now - self.shut_since.get(slug, now)
+                if temp > tgt_v - float(s["room_hysteresis"]):
+                    want = shut < VALVE_DONE_S
+                elif shut >= VALVE_GRACE_S:
+                    stuck, want = True, False
+                    late = _num((next((x for x in states if x["entity_id"] == f"number.{slug}_radiator_temperature_accuracy"), None) or {}).get("state"))
+                    stuck_why = f"{name} is {temp:.1f}° and should be {tgt_v:g}°, but its radiator valve is shut"
+                    if late is not None and -late > float(s["room_hysteresis"]) + 0.05:
+                        stuck_why += f". The valve is set to open only when the room is {-late:.1f}° below its target"
             if log_changes:
-                self.room_want[slug] = want
+                if (want or stuck) and shut_valve:
+                    self.shut_since.setdefault(slug, now)
+                else:
+                    self.shut_since.pop(slug, None)
+                if stuck and slug not in self.stuck:
+                    self.stuck.add(slug)
+                    db.log_event("valve", stuck_why + ". Not running the boiler for it")
+                elif not stuck and slug in self.stuck:
+                    self.stuck.discard(slug)
+                    if heating:
+                        db.log_event("valve", f"{name} radiator valve has opened")
+                self.room_want[slug] = want or stuck
             out.append({
                 "slug": slug, "name": name, "temp": temp, "where": where,
                 "humidity": _num((r.get("humidity") or {}).get("state")),
@@ -452,7 +484,7 @@ class Controller:
                 "thermostat_fresh": t_fresh, "battery": batt,
                 "low_battery": [k for k, b in batt.items() if b <= LOW_BATTERY],
                 "valve_age_min": round((now - v_seen) / 60) if v_seen else None,
-                "kind": kind, "counted": counted, "wants_heat": want,
+                "kind": kind, "counted": counted, "wants_heat": want, "stuck": stuck, "stuck_why": stuck_why,
                 "plan": plan["temp"], "plan_period": plan["period"], "plan_until": plan["until"], "plan_label": plan["label"],
                 "profile": profile, "sensor_only": sensor_only, "borrowed": r.get("borrowed"),
                 "override": override, "judged_against": tgt_v,
@@ -509,6 +541,8 @@ class Controller:
         wanting = [r for r in counted if r["wants_heat"]]
         main_w = [r["name"] for r in wanting if r["kind"] == "main"]
         minor_w = [r["name"] for r in wanting if r["kind"] == "minor"]
+        floor_w = [r["name"] for r in wanting if r["kind"] == "floor"]
+        stuck = [r["name"] for r in counted if r["stuck"]]
         strategy = s.get("strategy") or "rooms"
         using_rooms = strategy == "rooms" and bool(counted)
 
@@ -523,7 +557,7 @@ class Controller:
                 floor_t = float(night_floor or 0)
             cold = []
             for r in counted:
-                if r["kind"] != "minor" or r.get("temp") is None or not floor_t:
+                if r["kind"] == "main" or r.get("temp") is None or not floor_t:
                     continue
                 was = r["slug"] in self.minor_cold
                 if r["temp"] < floor_t or (was and r["temp"] < floor_t + 0.5):
@@ -541,6 +575,10 @@ class Controller:
                     reason = f"{listed} {'wants' if len(names) == 1 else 'want'} heat"
                 else:
                     reason = f"{listed} {'wants' if len(names) == 1 else 'want'} heat, but the boiler waits until {['no', 'one', 'two', 'three', 'four', 'five', 'six'][need] if need <= 6 else need} smaller rooms are cold"
+            elif floor_w:
+                reason = f"{_list(floor_w)} {'wants' if len(floor_w) == 1 else 'want'} heat, but only {'turns' if len(floor_w) == 1 else 'turn'} the boiler on below {floor_t:.0f}°"
+            elif stuck:
+                reason = f"{_list(stuck)} {'is cold but its valve is' if len(stuck) == 1 else 'are cold but their valves are'} shut, so the boiler stays off"
             else:
                 reason = f"All {len(counted)} rooms are warm enough"
         elif temp is None:
@@ -579,7 +617,7 @@ class Controller:
             "override": s.get("override"), "rooms": rooms,
             "radiators": rads, "calling": calling,
             "strategy": strategy, "using_rooms": using_rooms, "rooms_counted": len(counted),
-            "rooms_wanting": [r["name"] for r in wanting], "main_wanting": main_w, "minor_wanting": minor_w,
+            "rooms_wanting": [r["name"] for r in wanting], "main_wanting": main_w, "minor_wanting": minor_w, "floor_wanting": floor_w, "stuck": stuck,
             "min_minor_rooms": int(s["min_minor_rooms"]), "minor_floor": float(s.get("minor_floor") or 0), "minor_floor_night": s.get("minor_floor_night"),
             "minor_cold": sorted(self.minor_cold),
             "guests": bool((next((x for x in states if x["entity_id"] == s.get("guests_entity")), None) or {}).get("state") == "on"),

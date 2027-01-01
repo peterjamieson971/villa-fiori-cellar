@@ -152,7 +152,10 @@
   }
   function roomsHero(st, word, cls, b, watching) {
     const want = st.rooms_wanting || [];
+    const shut = (st.radiators || []).filter(r => r.stuck);
     return h("div", { class: "card hero" },
+      ...shut.map(r => h("button", { class: "valvewarn", onclick: () => { S.tab = "rooms"; render(); } }, icEl("radiator", 20, "#ffb74d", 2),
+        h("span", {}, h("b", {}, `Check the ${r.name} radiator valve`), h("small", {}, r.stuck_why + ". The boiler isn't running for it.")))),
       h("div", { class: "hero-top" },
         h("div", {},
           h("div", { class: "sec" }, "Rooms deciding"),
@@ -162,7 +165,7 @@
           watching ? h("div", { class: "muted", style: "font-size:13px;margin-top:6px" }, "Watching only: the Hive is unchanged") : null)),
       h("div", { class: "facts" },
         fact("rooms", "#ff8a3d", "Main rooms", st.main_wanting.length ? st.main_wanting.join(", ") : "None cold", "any one turns the boiler on"),
-        fact("thermo", "#64b5f6", "Smaller rooms", st.minor_wanting.length ? st.minor_wanting.join(", ") : "None cold", `boiler waits until ${nw(st.min_minor_rooms)} of these are cold${st.minor_floor ? `, or one drops below ${st.minor_floor}°` : ""}`),
+        fact("thermo", "#64b5f6", "Smaller rooms", st.minor_wanting.length ? st.minor_wanting.join(", ") : "None cold", (st.floor_wanting || []).length ? `${st.floor_wanting.join(", ")} cold, not counted` : `boiler waits until ${nw(st.min_minor_rooms)} of these are cold${st.minor_floor ? `, or one drops below ${st.minor_floor}°` : ""}`),
         fact("flame", b.firing ? "#ff8a3d" : "#90a4ae", "Boiler", b.firing ? "Firing" : "Idle", b.preset === "boost" ? "Hive boosting" : (b.state ? `Hive ${b.state} · hall ${deg(b.hall)}` : ""))),
       st.note ? h("div", { class: "note" }, st.note) : null,
       st.reason ? h("div", { class: "muted", style: "margin-top:10px;font-size:14px" }, st.reason) : null);
@@ -174,9 +177,9 @@
     const offN = rads.filter(r => r.off).length;
     return h("div", { class: "card" },
       h("div", { class: "sec" }, asking.length ? `Asking for heat: ${asking.join(", ")}` : "No room is asking for heat"),
-      h("div", { class: "rtiles" }, ...rads.map(r => h("button", { class: "rtile" + (r.wants_heat ? " heat" : "") + (r.off ? " off" : "") + (r.manual ? " manual" : "") + (r.low_battery.length ? " low" : ""), onclick: () => { S.tab = "rooms"; render(); } },
+      h("div", { class: "rtiles" }, ...rads.map(r => h("button", { class: "rtile" + (r.wants_heat ? " heat" : "") + (r.off ? " off" : "") + (r.manual ? " manual" : "") + (r.low_battery.length || r.stuck ? " low" : ""), onclick: () => { S.tab = "rooms"; render(); } },
         h("b", {}, r.name, r.kind === "main" ? h("span", { class: "dot", title: "Main room" }) : null),
-        h("small", {}, r.off ? `${deg(r.temp)} · heating off` : r.manual ? `${deg(r.temp)} · held at ${deg(r.target)}` : r.occupied === false ? `${deg(r.temp)} · not in use` : !r.has_valve ? `${deg(r.temp)} · plan ${deg(r.plan)}${r.wants_heat ? " · wants heat" : ""}` : r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.wants_heat ? " · wants heat" : r.heating ? " · valve open" : ""}` : "Valve not answering")))),
+        h("small", {}, r.off ? `${deg(r.temp)} · heating off` : r.manual ? `${deg(r.temp)} · held at ${deg(r.target)}` : r.occupied === false ? `${deg(r.temp)} · not in use` : !r.has_valve ? `${deg(r.temp)} · plan ${deg(r.plan)}${r.wants_heat ? " · wants heat" : ""}` : r.valve_ok ? `${deg(r.temp)} · set ${deg(r.target)}${r.stuck ? " · valve shut" : r.wants_heat ? " · wants heat" : r.heating ? " · valve open" : ""}` : "Valve not answering")))),
       h("div", { class: "muted", style: "font-size:12px;margin-top:8px" }, st.using_rooms
         ? `A cold main room (dotted) turns the boiler on by itself. Smaller rooms only turn it on once ${nw(st.min_minor_rooms)} of them are cold${st.minor_floor ? `, or if one drops below ${st.minor_floor}°` : ""}.${offN ? ` ${offN === 1 ? "One room has" : nw(offN).replace(/^./, c => c.toUpperCase()) + " rooms have"} heating off.` : ""} Tap a room to change it.`
         : `Each valve looks after its own room. The boiler follows ${st.source_name || "the chosen thermometer"}.`));
@@ -309,6 +312,7 @@
   function radTile(r) {
     const tag = r.off ? h("span", { class: "tag" }, "Heating off") : r.manual && !r.wants_heat ? h("span", { class: "tag manual" }, "Held manually") : !r.has_valve ? (r.wants_heat ? h("span", { class: "tag heat" }, "Wants heat") : h("span", { class: "tag" }, "No valve yet"))
       : !r.valve_ok ? h("span", { class: "tag stale" }, "Valve not answering")
+      : r.stuck ? h("span", { class: "tag stale" }, "Cold, valve shut")
       : r.wants_heat ? h("span", { class: "tag heat" }, "Wants heat") : r.heating ? h("span", { class: "tag heat" }, "Valve open") : h("span", { class: "tag" }, "Warm enough");
     const borrowedName = r.borrowed ? ((S.therm.find(t => t.entity_id === r.borrowed) || {}).name || r.borrowed) : "";
     const where = r.where === "thermostat" ? (r.borrowed ? `Using ${borrowedName}` : `Room thermostat${r.humidity != null ? ` · ${Math.round(r.humidity)}% humidity` : ""}`)
@@ -319,6 +323,7 @@
         h("button", { class: "switch" + (r.off ? "" : " on"), title: r.off ? "Turn heating on" : "Turn heating off", onclick: () => setEnabled(r, !!r.off) }, h("i", {}))),
       h("div", { class: "ttemp" }, r.temp == null ? "–" : Number(r.temp).toFixed(1), h("small", {}, "°")),
       h("div", { class: "s" }, where)];
+    if (r.stuck) kids.push(h("div", { class: "s bad", style: "margin-top:6px" }, r.stuck_why + ". The boiler isn't running for it."));
     if (r.occupied_entity) kids.push(h("div", { class: "rad-kind" },
       h("span", { class: "s" }, r.occupied ? "Room in use: follows the plan" : `Room empty: held at ${deg((S.settings || {}).guest_empty)}`),
       h("button", { class: "btn small" + (r.occupied ? " primary" : ""), onclick: () => setOccupied(r, !r.occupied) }, r.occupied ? "In use" : "Empty")));
@@ -346,8 +351,8 @@
       kids.push(h("div", { class: "rad-kind" }, h("span", { class: "s" }, PROF[r.profile] || "Plan"),
         h("select", { class: "sel", onchange: e => setProfile(r, e.target.value) }, Object.entries(PROF).map(([k, v]) => { const o = h("option", { value: k }, v.replace(" plan", "")); if (k === r.profile) o.selected = true; return o; }))));
       kids.push(h("div", { class: "rad-kind" },
-        h("span", { class: "s" }, r.kind === "main" ? "Main room: turns the boiler on by itself when cold" : "Smaller room: the boiler waits until other small rooms are cold too"),
-        h("button", { class: "btn small", onclick: () => setKind(r, r.kind === "main" ? "minor" : "main") }, r.kind === "main" ? "Make smaller" : "Make main")));
+        h("span", { class: "s" }, r.kind === "main" ? "Turns the boiler on by itself when cold" : r.kind === "floor" ? `Only turns the boiler on below ${deg((S.settings || {}).minor_floor)} by day, ${deg((S.settings || {}).minor_floor_night ?? (S.settings || {}).minor_floor)} at night. Warms up when the boiler is on for other rooms` : "The boiler waits until other smaller rooms are cold too"),
+        h("select", { class: "sel", onchange: e => setKind(r, e.target.value) }, Object.entries(KINDS).map(([k, v]) => { const o = h("option", { value: k }, v); if (k === r.kind) o.selected = true; return o; }))));
     }
     if (r.off && r.plan != null) kids.push(h("div", { class: "s", style: "margin-top:8px" }, `Held at ${deg(r.plan)} and never turns the boiler on. Switch on to go back to its plan.`));
     const opts = [h("option", { value: "" }, r.has_thermostat && !r.borrowed ? "Its own thermostat" : r.has_valve ? "Its own (valve reading)" : "Its own")]
@@ -369,10 +374,11 @@
     await saveSettings({ room_profiles: p }, `${r.name} now follows the ${prof} plan`);
     await load(["rads"]); render();
   }
+  const KINDS = { main: "Main room", minor: "Smaller room", floor: "Only when very cold" };
   async function setKind(r, kind) {
     const kinds = { ...(S.settings.room_kinds || {}) };
     kinds[r.slug] = kind;
-    await saveSettings({ room_kinds: kinds }, `${r.name} is now a ${kind === "main" ? "main" : "smaller"} room`);
+    await saveSettings({ room_kinds: kinds }, `${r.name}: ${KINDS[kind].toLowerCase()}`);
     await load(["rads"]); render();
   }
   async function sendTarget(r) {

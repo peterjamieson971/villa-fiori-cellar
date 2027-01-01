@@ -135,7 +135,7 @@ def build(states: list[dict[str, Any]], radiators: list[dict[str, Any]], status:
                 used.add(rr["slug"])
                 out["heat"] = {k: rr.get(k) for k in (
                     "slug", "temp", "target", "plan", "plan_label", "plan_until", "override", "judged_against",
-                    "wants_heat", "heating", "has_valve", "has_thermostat", "valve_ok", "sensor_only", "kind",
+                    "wants_heat", "stuck", "stuck_why", "heating", "has_valve", "has_thermostat", "valve_ok", "sensor_only", "kind",
                     "profile", "borrowed", "low_battery", "counted")}
                 out["temp"] = rr.get("temp")
             elif r.get("outdoor"):

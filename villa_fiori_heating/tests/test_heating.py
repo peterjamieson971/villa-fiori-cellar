@@ -280,7 +280,7 @@ async def _rooms_decide_test():
     t = [time.time()]
     def room(slug, name, tv, tgt):
         age = time.time() - t[0]
-        ha.mock_set(f"climate.{slug}_radiator", "heat", age_s=age, friendly_name=f"{name} Radiator", current_temperature=tv, temperature=tgt, hvac_action="idle")
+        ha.mock_set(f"climate.{slug}_radiator", "heat", age_s=age, friendly_name=f"{name} Radiator", current_temperature=tv, temperature=tgt, hvac_action="heating" if tv < tgt else "idle")
         ha.mock_set(f"sensor.{slug}_thermostat_temperature", tv, age_s=age, device_class="temperature", friendly_name=f"{name} Thermostat Temperature")
     db.put("strategy", "rooms"); db.put("mode", "watch"); db.put("min_minor_rooms", 2); db.put("room_kinds", {"kitchen": "main"}); db.put("plan_on", False)
     db.put("minor_floor_night", None)   # this test runs on the real clock: keep the day floor whatever the time
@@ -615,6 +615,76 @@ async def _steady_room_test():
         del ha.mock_states[k]
 
 asyncio.run(_steady_room_test())
+
+
+async def _shut_valve_test():
+    """A cold room whose radiator valve is shut can't be warmed: don't run the boiler for it, and say so."""
+    for k in list(ha.mock_states):
+        if k.startswith(("climate.", "sensor.", "select.", "number.")) and k != "climate.thermostat_1":
+            ha.mock_states.pop(k)
+    hive()
+    t = [time.time()]
+    def room(slug, tv, tgt, action):
+        age = time.time() - t[0]
+        name = slug.replace("_", " ").title()
+        ha.mock_set(f"climate.{slug}_radiator", "heat", age_s=age, friendly_name=f"{name} Radiator", current_temperature=tv, temperature=tgt, hvac_action=action)
+        ha.mock_set(f"sensor.{slug}_thermostat_temperature", tv, age_s=age, device_class="temperature", friendly_name=f"{name} Thermostat Temperature")
+    for k, v in {"strategy": "rooms", "mode": "watch", "min_minor_rooms": 2, "room_kinds": {}, "plan_on": False, "room_hysteresis": 0.4,
+                 "room_overshoot": 0.2, "minor_floor": 14.0, "minor_floor_night": 14.0, "rooms_off": [], "rooms_manual": []}.items():
+        db.put(k, v)
+    k7 = control.Controller(); k7.now = lambda: t[0]
+    get = lambda st, slug: next(r for r in st["radiators"] if r["slug"] == slug)  # noqa: E731
+    def count(text): return sum(text in e["message"] for e in db.events(200))
+
+    room("office", 19.3, 20, "idle"); room("hall", 21, 19, "idle")
+    st = await k7.tick()
+    check(st["demand"] and not get(st, "office")["stuck"], "a room that has just gone cold gets a few minutes for its valve to open")
+    t[0] += 10 * 60; room("office", 19.3, 20, "heating"); st = await k7.tick()
+    check(st["demand"] and not get(st, "office")["stuck"], "the valve opens: heat carries on")
+    t[0] += 30 * 60; room("office", 19.3, 20, "idle"); st = await k7.tick()
+    check(st["demand"], "the valve shuts while still cold: a few minutes' grace again")
+    ha.mock_set("number.office_radiator_temperature_accuracy", -1.0)
+    for _ in range(4):
+        t[0] += 5 * 60; room("office", 19.3, 20, "idle"); st = await k7.tick()
+    r = get(st, "office")
+    check(not st["demand"] and r["stuck"] and not r["wants_heat"], f"still shut after that: no boiler for it ({st['reason']})")
+    check("Office" in st["reason"] and "valve" in st["reason"] and st["stuck"] == ["Office"], "and the reason says which valve")
+    check("1.0° below" in r["stuck_why"], f"it explains a valve set to open late ({r['stuck_why']})")
+    n = count("Not running the boiler")
+    t[0] += 60; room("office", 19.3, 20, "idle"); await k7.tick()
+    check(n == 1 and count("Not running the boiler") == 1, "logged once, not every minute")
+    check({x["slug"]: x for x in await k7.radiators(log_changes=False)}["office"]["stuck"], "the Rooms screen sees the same")
+    t[0] += 6 * 60; room("office", 19.3, 20, "heating"); st = await k7.tick()
+    check(st["demand"] and not get(st, "office")["stuck"] and st["stuck"] == [], "the valve opens after all: heat straight away")
+
+    # nearly at its target and the valve has closed: that's warm enough, so don't hold out for the last fraction
+    t[0] += 10 * 60; room("office", 19.9, 20, "idle"); await k7.tick()
+    t[0] += 6 * 60; room("office", 19.9, 20, "idle"); st = await k7.tick()
+    check(not st["demand"] and not get(st, "office")["stuck"], f"valve closed just short of the target: done, and not a fault ({st['reason']})")
+
+    # a new plan period: the valve was shut for hours, but that was right until now
+    t[0] += 5 * 3600; room("office", 17, 17, "idle"); await k7.tick()
+    t[0] += 3 * 3600; room("office", 17, 20, "idle"); st = await k7.tick()
+    check(st["demand"] and not get(st, "office")["stuck"], "the morning step up isn't mistaken for a stuck valve")
+    for _ in range(4):
+        t[0] += 5 * 60; room("office", 17, 20, "idle"); room("hall", 13, 19, "idle"); st = await k7.tick()
+    check(st["demand"] and "below 14°" in st["reason"], "the frost floor still turns the boiler on, whatever the valve says")
+
+    # a room that only asks when it's very cold
+    db.put("room_kinds", {"utility": "floor"})
+    room("office", 20.5, 20, "idle"); room("hall", 18, 19, "heating"); room("utility", 14.6, 19, "heating")
+    for _ in range(4):
+        t[0] += 10 * 60; room("office", 20.5, 20, "idle"); room("hall", 18, 19, "heating"); room("utility", 14.6, 19, "heating"); st = await k7.tick()
+    check(not st["demand"] and st["minor_wanting"] == ["Hall"] and st["floor_wanting"] == ["Utility"], f"it doesn't count as one of the two cold rooms ({st['reason']})")
+    t[0] += 10 * 60; room("hall", 20, 19, "idle"); room("utility", 14.6, 19, "heating"); st = await k7.tick()
+    check(not st["demand"] and "Utility" in st["reason"] and "below 14°" in st["reason"], f"on its own it says when it would ({st['reason']})")
+    t[0] += 10 * 60; room("hall", 20, 19, "idle"); room("utility", 13.8, 19, "heating"); st = await k7.tick()
+    check(st["demand"] and st["minor_cold"] == ["utility"], "below the floor it turns the boiler on by itself")
+
+asyncio.run(_shut_valve_test())
+with TestClient(app) as c:
+    check(c.post("/api/settings", json={"room_kinds": {"utility": "floor"}}).status_code == 200, "the new room type can be chosen")
+    check(c.post("/api/settings", json={"room_kinds": {"utility": "attic"}}).status_code == 400, "an unknown one can't")
 
 print(f"\n{len(fails)} failures")
 sys.exit(1 if fails else 0)

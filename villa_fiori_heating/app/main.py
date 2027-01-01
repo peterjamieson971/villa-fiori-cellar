@@ -390,8 +390,8 @@ async def save_settings(body: SettingsIn):
         raise HTTPException(400, "Strategy must be rooms or thermometer")
     if "room_profiles" in changes and any(v not in ("main", "standard", "guest", "primary") for v in changes["room_profiles"].values()):
         raise HTTPException(400, "Unknown room plan")
-    if "room_kinds" in changes and any(v not in ("main", "minor") for v in changes["room_kinds"].values()):
-        raise HTTPException(400, "Each room must be main or minor")
+    if "room_kinds" in changes and any(v not in ("main", "minor", "floor") for v in changes["room_kinds"].values()):
+        raise HTTPException(400, "Each room must be main, smaller or only when very cold")
     if "room_sensors" in changes and any(not str(v).startswith("sensor.") for v in changes["room_sensors"].values()):
         raise HTTPException(400, "Room sensors must be sensor entities")
     before = db.all_settings()

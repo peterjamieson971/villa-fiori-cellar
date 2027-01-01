@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.5
+- The boiler no longer runs for a room whose radiator valve is shut. A cold room's valve gets 15 minutes to open; after that the room stops counting, and Home and Rooms say which valve to check and why. Heat carries on as soon as the valve opens.
+- A room whose valve has closed just short of its target now counts as warm enough, instead of holding the boiler on for the last fraction of a degree.
+- New room type, "Only when very cold": the room never counts as one of the smaller rooms, and only turns the boiler on below the minimum (14° by day, 10° at night). It still warms up whenever the boiler is on for other rooms.
+
 ## 0.7.4
 - Fix: a room temperature changed by hand is kept when the app restarts. Before, a restart put the room back on the plan.
 - Floor plan: shows each TV itself instead of its HDMI matrix output, so a TV that's on shows as on. Adds the TV in Alison's office.

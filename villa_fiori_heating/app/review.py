@@ -47,7 +47,7 @@ LABELS = {"main_day": "Main rooms by day", "main_night": "Main rooms at night", 
           "other_night": "Other rooms at night", "guest_empty": "Empty guest rooms", "room_off_temp": "Rooms with heating off",
           "minor_floor": "Day frost floor for smaller rooms", "minor_floor_night": "Night frost floor for smaller rooms",
           "min_minor_rooms": "Smaller rooms needed to fire the boiler", "day_from": "Day starts", "night_from": "Night starts"}
-ROOM_SETTINGS = {"off": (True, False), "kind": ("main", "minor"), "profile": ("main", "standard", "guest", "primary"), "manual": (False,)}
+ROOM_SETTINGS = {"off": (True, False), "kind": ("main", "minor", "floor"), "profile": ("main", "standard", "guest", "primary"), "manual": (False,)}
 
 _running = False
 
@@ -127,7 +127,7 @@ def describe_change(ch: dict[str, Any] | None, names: dict[str, str]) -> str:
         return ""
     if ch.get("room"):
         n = names.get(ch["room"], ch["room"])
-        return {"off": f"{n}: heating {'off' if ch['value'] else 'on'}", "kind": f"{n}: {ch['value']} room",
+        return {"off": f"{n}: heating {'off' if ch['value'] else 'on'}", "kind": f"{n}: " + {"main": "main room", "minor": "smaller room", "floor": "only when very cold"}.get(str(ch["value"]), ""),
                 "profile": f"{n}: {ch['value']} plan", "manual": f"{n}: back to plan"}[ch["setting"]]
     v = ch["value"]
     label = LABELS.get(ch["setting"], ch["setting"].replace("_", " "))
@@ -149,6 +149,8 @@ def _brief(status: dict[str, Any], rads: list[dict[str, Any]], s: dict[str, Any]
             bits.append("no valve")
         bits.append(f"plan {r.get('plan')}° ({r.get('plan_label')})")
         bits.append(f"{r.get('kind')} room, {r.get('profile')} plan")
+        if r.get("stuck"):
+            bits.append("COLD BUT ITS VALVE IS SHUT: " + str(r.get("stuck_why")))
         for flag, label in (("wants_heat", "WANTS HEAT"), ("heating", "valve open"), ("off", "heating switched off"),
                             ("manual", "held manually"), ("override", "changed by hand")):
             if r.get(flag):
@@ -181,7 +183,7 @@ It is {now.strftime('%A %d %B %Y, %H:%M')}.
 
 How the heating works: a heating app runs a Worcester Bosch combi boiler through a Hive thermostat (held at a 17.5 degree safety net
 and boosted when rooms need heat). Each room has a radiator valve and usually its own thermometer. A cold main room turns the boiler
-on by itself; smaller rooms only do when {s.get('min_minor_rooms')} are cold, or one falls below the frost floor
+on by itself; smaller rooms only do when {s.get('min_minor_rooms')} are cold, or one falls below the frost floor; "floor" rooms never count towards that and only ask below the frost floor. A room whose valve is shut never runs the boiler
 ({s.get('minor_floor')} degrees by day, {s.get('minor_floor_night')} at night). Rooms switched off are held at {s.get('room_off_temp')} and never call for heat.
 A change made by hand lasts until the next plan change; a room "held manually" keeps its setting until Peter hands it back.
 Empty guest rooms hold {s.get('guest_empty')}. The snug and dining room are one open space.
@@ -225,7 +227,7 @@ Reply with only a JSON object, no markdown, in exactly this shape:
 
 Rules for "suggestions" (at most three; often none): "change" may set one of {', '.join(list(NUM_KEYS) + list(TIME_KEYS))}
 (temperatures in 0.5 steps, times on the quarter hour), or a room: {{"room": "<slug>", "setting": "off", "value": true|false}},
-{{"room": "<slug>", "setting": "kind", "value": "main|minor"}}, {{"room": "<slug>", "setting": "profile", "value": "main|standard|guest|primary"}},
+{{"room": "<slug>", "setting": "kind", "value": "main|minor|floor"}}, {{"room": "<slug>", "setting": "profile", "value": "main|standard|guest|primary"}},
 {{"room": "<slug>", "setting": "manual", "value": false}}. Use "change": null for advice the app can't apply itself.
 Nothing is changed until Peter applies it. "todos" (at most three; often none) are physical jobs: batteries, draughts, a valve to check, a
 thermostat to fit. Write in plain British English with no jargon."""

@@ -223,3 +223,9 @@ button.rtile { text-align: left; color: inherit; font: inherit; cursor: pointer;
 .answer { background: rgba(179,157,219,.12); border-left: 3px solid #b39ddb; border-radius: 8px; padding: 8px 12px; font-size: 14px; margin: 6px 0; }
 @media (max-width: 860px) { .nav { grid-template-columns: repeat(3, 1fr); } }
 .btn.locked { background: rgba(76,175,80,.16); border-color: rgba(76,175,80,.4); color: #a5d6a7; }
+
+/* A cold room whose valve is shut */
+.valvewarn { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; margin-bottom: 14px; padding: 12px 14px; border-radius: 14px;
+  border: 1px solid rgba(255,183,77,.45); background: rgba(255,183,77,.12); color: inherit; font: inherit; cursor: pointer; }
+.valvewarn b, .valvewarn small { display: block; }
+.valvewarn small { font-size: 13px; opacity: .8; margin-top: 2px; }

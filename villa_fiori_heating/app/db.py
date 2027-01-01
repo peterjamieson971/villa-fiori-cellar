@@ -64,7 +64,7 @@ DEFAULTS: dict[str, Any] = {
     # 0.3: rooms decide. Each room with a valve asks for heat on its own; the boiler fires when a main room
     # asks, or when enough of the smaller rooms do. The thermometer above is only the backup.
     "strategy": "rooms",                # rooms | thermometer
-    "room_kinds": {},                   # room slug -> "main" | "minor" (otherwise guessed from the name)
+    "room_kinds": {},                   # room slug -> "main" | "minor" | "floor" (only when below minor_floor) (otherwise guessed from the name)
     "minor_floor": 14.0,
     "minor_floor_night": 10.0,          # the same, overnight (night_from to day_from); None = use minor_floor                # a smaller room colder than this turns the boiler on by itself
     "min_minor_rooms": 2,               # smaller rooms that must be asking before they fire the boiler on their own
