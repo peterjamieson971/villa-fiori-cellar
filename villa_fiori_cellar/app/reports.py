@@ -133,6 +133,7 @@ def wine_rows(category: str = "wine") -> list[dict]:
             st["opened_at"] = min(x for x in (st["opened_at"], b["opened_at"]) if x) if b["opened_at"] else st["opened_at"]
         key = f"{b['depot']} · {b['shelf']}" if b["depot"] else "Not on a shelf"
         st["where"][key] = st["where"].get(key, 0) + 1
+    ours = {o["wine_id"]: o for o in db.rows("SELECT wine_id, stars, again FROM opinions")}
     out = []
     for w in rows:
         st = stock.get(w["id"], {"n": 0, "open": 0, "where": {}, "opened_at": None, "last_added": None})
@@ -156,6 +157,8 @@ def wine_rows(category: str = "wine") -> list[dict]:
             "window": status, "window_text": words, "window_basis": w["window_basis"], "confidence": w["window_confidence"],
             "sources": srcs, "acclaim": [a.get("text") for a in acc], "score": score, "badges": badges(w),
             "tom_verdict": w["tom_verdict"], "tom_url": w["tom_url"],
+            "our_stars": ours[w["id"]]["stars"] if w["id"] in ours else None,
+            "our_again": None if w["id"] not in ours or ours[w["id"]]["again"] is None else bool(ours[w["id"]]["again"]),
             "in_stock": st["n"], "open": st["open"], "opened_at": st["opened_at"], "last_added": st["last_added"],
             "where": [f"{k} ({v})" if v > 1 else k for k, v in st["where"].items()],
             "value": round((w["price"] or 0) * st["n"], 2), "researched_at": w["researched_at"], "created_at": w["created_at"],

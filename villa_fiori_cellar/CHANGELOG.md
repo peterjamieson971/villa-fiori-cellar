@@ -1,3 +1,12 @@
+## 0.1.120
+
+- New Rate & reorder button on the bar home, made for the kitchen tablet, with two tabs.
+- Recently opened: every wine opened or finished in the last 60 days, the ones still to rate first. Give it one to five stars and say whether you would buy it again. Tap a star or an answer a second time to clear it. Bottles taken off as corrections don't count.
+- What to buy: wines you'd buy again once there isn't an unopened one left, anything below its level, a keg when it's needed, and whatever you add by hand, grouped by the shop it came from. The shop, date and price come from the latest receipt; where there's no receipt you can set the shop. Change how many, tick things off as you buy them, or leave one off this time. An item leaves the list when a bottle of it goes into stock.
+- Wines that have run out without an answer are listed underneath: would you buy it again?
+- Our rating also shows on the wine's own page, in searches and in Wine reports (with a sort, and in the spreadsheet). Guests don't see it.
+- The reorder list in the night's journal leaves out anything you've said you wouldn't buy again.
+
 ## 0.1.119
 
 - New Tom's Picks: the wines we have that are on Tom Gilbey's list, with his rating (Class with Bells On, Class, Pass or Arse). It's a button on the Stock list and a filter and sort in Wine reports. His rating also shows beside the wine in every search, on its own page (with his review and a link) and on the handheld.

@@ -456,3 +456,56 @@ html.adm .rc-other[open] summary { margin-bottom: 10px; }
 html.adm .card .list > button.item.rc-past:not(:is(.sg, .sg-sheet-bg) button) { width: 100%; justify-content: flex-start; text-align: left; gap: 12px;
   border-radius: 0; min-height: 0; padding: 12px 16px; background: none; border: none; font-weight: 400; }
 html.adm .card .list > button.item.rc-past + .item { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+
+/* ================================================================ Rate & reorder: big enough for fingers on the kitchen tablet */
+html.adm .rr-tabs { display: flex; gap: 6px; padding: 5px; margin-bottom: 12px; border-radius: 18px; background: rgba(0, 0, 0, 0.25); }
+html.adm .rr-tabs a { flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; border-radius: 14px; color: rgba(255, 255, 255, 0.8); text-decoration: none; font-size: 18px; font-weight: 600; }
+html.adm .rr-tabs a.on { background: #2196f3; color: #fff; }
+html.adm .rr-tabs i { font-style: normal; font-size: 15px; min-width: 26px; padding: 2px 8px; border-radius: 99px; text-align: center; background: rgba(255, 255, 255, 0.18); }
+html.adm .rr-list { padding: 4px 18px; }
+html.adm .rr .adm-sec { margin-top: 14px; }
+.rr-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; min-height: 84px; }
+.rr-row + .rr-row { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.rr-img { width: 46px; height: 60px; border-radius: 10px; object-fit: cover; flex: none; background: rgba(255, 255, 255, 0.06); }
+.rr-img.none { display: flex; align-items: center; justify-content: center; color: rgba(255, 255, 255, 0.35); }
+.rr-ic svg { width: 28px; height: 28px; display: block; }
+.rr-name { flex: 1; min-width: 0; cursor: pointer; }
+.rr-name b { display: block; font-size: 18px; font-weight: 600; line-height: 1.3; }
+.rr-name small { display: block; margin-top: 3px; font-size: 15px; line-height: 1.5; color: var(--muted); }
+.rr-name .rr-mini { color: #ffd60a; white-space: nowrap; }
+.rr-stars { display: flex; flex: none; }
+html.adm .rr-stars button.rr-star { width: 50px; height: 56px; min-height: 0; padding: 7px; border: none; background: none; box-shadow: none; color: rgba(255, 255, 255, 0.35); }
+html.adm .rr-stars button.rr-star.on { color: #ffd60a; }
+.rr-star svg { width: 100%; height: 100%; display: block; }
+.rr-again { flex: none; text-align: center; }
+.rr-again small { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
+.rr-again div { display: flex; gap: 6px; }
+html.adm .rr-again button { min-width: 64px; min-height: 48px; border-radius: 14px; font-size: 17px; font-weight: 600; }
+html.adm .rr-again button.yes.on { background: #2e9d57; border-color: #2e9d57; color: #fff; }
+html.adm .rr-again button.no.on { background: #b3423a; border-color: #b3423a; color: #fff; }
+.rr-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 4px; color: var(--muted); font-size: 16px; line-height: 1.45; }
+html.adm .rr-top button { flex: none; min-height: 48px; }
+html.adm .rr-row button.rr-tick { flex: none; width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.4); background: none; font-size: 24px; }
+html.adm .rr-row button.rr-tick.on { background: #2e9d57; border-color: #2e9d57; color: #fff; }
+.rr-row.got .rr-name b { text-decoration: line-through; opacity: 0.7; }
+.rr-qty { display: flex; align-items: center; flex: none; gap: 4px; }
+.rr-qty b { min-width: 34px; text-align: center; font-size: 20px; }
+html.adm .rr-qty button, html.adm button.rr-off { width: 48px; min-height: 48px; padding: 0; border-radius: 14px; font-size: 22px; }
+html.adm button.rr-off { font-size: 17px; color: var(--muted); }
+html.adm button.rr-shop { flex: none; min-height: 48px; border-radius: 14px; font-size: 15px; white-space: nowrap; }
+.rr-shops { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+html.adm .rr-shops button { min-height: 52px; font-size: 16px; }
+html.adm .rr-shops button.on { background: #2196f3; border-color: #2196f3; color: #fff; }
+.rr-find { max-height: 46vh; overflow-y: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+html.adm .rr-find .item { display: flex; width: 100%; min-height: 54px; text-align: left; gap: 12px; }
+.rr-none { display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; padding: 44px 20px !important; color: var(--muted); }
+.rr-none b { font-size: 20px; color: #fff; }
+.rr-own { display: flex; align-items: center; gap: 14px 32px; flex-wrap: wrap; }
+.rr-own > button { margin-left: auto; }
+@media (max-width: 820px) {
+  .rr-row { flex-wrap: wrap; gap: 10px 12px; }
+  .rr-row .rr-name { flex: 1 1 calc(100% - 140px); }
+  .rr-row.rate .rr-stars { flex: 1; } html.adm .rr-stars button.rr-star { width: 40px; height: 46px; padding: 5px; }
+  .rr-row.buy .rr-qty { margin-left: 60px; } .rr-top { flex-wrap: wrap; }
+  html.adm .rr-tabs a { font-size: 16px; }
+}

@@ -277,6 +277,24 @@ CREATE TABLE IF NOT EXISTS tom_checks (
     why     TEXT NOT NULL
 );
 
+-- What we thought of it ourselves, and where we said we buy it (a newer receipt beats that).
+CREATE TABLE IF NOT EXISTS opinions (
+    wine_id INTEGER PRIMARY KEY REFERENCES wines(id) ON DELETE CASCADE,
+    stars   INTEGER,                       -- 1 to 5
+    again   INTEGER,                       -- would buy again: 1 yes, 0 no, NULL not said
+    shop    TEXT NOT NULL DEFAULT '',
+    shop_at REAL,
+    at      REAL
+);
+-- Changes made by hand on the buy list. Each lasts until a bottle of it next goes into stock.
+CREATE TABLE IF NOT EXISTS buy_marks (
+    wine_id INTEGER PRIMARY KEY REFERENCES wines(id) ON DELETE CASCADE,
+    state   TEXT NOT NULL DEFAULT '',      -- got, off or nothing
+    by_hand INTEGER NOT NULL DEFAULT 0,    -- put on the list by us, not worked out
+    qty     INTEGER,
+    at      REAL NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS stock_check_scans_shelf ON stock_check_scans(check_id, shelf_id);
 """
 

@@ -1089,6 +1089,7 @@ def _wine_summary(w: dict) -> dict:
     out["opened_ml"] = round(opened["ml"])
     his = tomlist.about(w.get("tom_url") or "")
     out["tom_vintage"] = his["vintage"] if his else ""
+    out.update(ratings.opinion(w["id"]))
     return out
 
 
@@ -2319,5 +2320,6 @@ from . import reports as _reports  # noqa: E402
 _reports.register(app, require_display_or_admin=require_display_or_admin, opts=OPTS)
 receipts.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role,
                   label_dir=LABEL_DIR, opts=OPTS, tier_for_price=tier_for_price, tiers=TIERS)
-from . import sessions  # noqa: E402
+from . import ratings, sessions  # noqa: E402
+ratings.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role)
 sessions.register(app, require_display_or_admin=require_display_or_admin, effective_role=effective_role, hub=hub)

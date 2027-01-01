@@ -152,10 +152,23 @@ def journal(sid: int, closing_at: Optional[float] = None) -> dict:
     return j
 
 
+def kegs_to_buy() -> list[dict]:
+    """The keg on draught, when it's low and there's no spare."""
+    out = []
+    spare = sum(k["n"] for k in bar.spare_kegs())
+    for t in db.rows("SELECT * FROM taps WHERE kind='draught'"):
+        left = t["keg_ml"] - t["poured_ml"]
+        if t["item_id"] and left < 2000 and spare == 0:
+            w = db.row("SELECT * FROM wines WHERE id=?", (t["item_id"],)) or {}
+            out.append({"tap": t["id"], "wine_id": t["item_id"], "title": f"PerfectDraft keg ({_title(w)})",
+                        "why": f"About {left / 1000:.1f} L left and no spare keg"})
+    return out
+
+
 def reorder(sid: int, start: float, end: float) -> list[dict]:
     """What to buy: locations below their minimum (from Levels), plus anything drunk tonight that's now
-    run out completely, plus kegs if the PerfectDraft is low with none spare."""
-    from . import levels
+    run out completely (unless we've said we wouldn't buy it again), plus kegs if the PerfectDraft is low with none spare."""
+    from . import levels, ratings
     out: dict[int, dict] = {}
     for b in levels.overview()["buys"]:
         e = out.setdefault(b["wine_id"], {"wine_id": b["wine_id"], "title": b["title"], "qty": 0, "why": "Below your level"})
@@ -163,18 +176,16 @@ def reorder(sid: int, start: float, end: float) -> list[dict]:
     used = db.rows(
         "SELECT DISTINCT w.id, w.producer, w.name, w.category FROM bottles b JOIN wines w ON w.id=b.wine_id "
         "WHERE b.removed_at BETWEEN ? AND ? AND b.status='consumed' AND b.check_id IS NULL AND w.category NOT IN ('keg')", (start, end))
+    never = ratings.wont_buy()
     for w in used:
+        if w["id"] in never:
+            continue
         left = db.row("SELECT COUNT(*) AS n FROM bottles WHERE wine_id=? AND status='in' AND (level_ml IS NULL OR level_ml > 0)",
                       (w["id"],))["n"]
         if left == 0 and w["id"] not in out:
             out[w["id"]] = {"wine_id": w["id"], "title": _title(w), "qty": None, "why": "Ran out tonight"}
-    for t in db.rows("SELECT * FROM taps WHERE kind='draught'"):
-        left = t["keg_ml"] - t["poured_ml"]
-        spare = sum(k["n"] for k in bar.spare_kegs())
-        if t["item_id"] and left < 2000 and spare == 0:
-            w = db.row("SELECT * FROM wines WHERE id=?", (t["item_id"],)) or {}
-            out[-t["id"]] = {"wine_id": t["item_id"], "title": f"PerfectDraft keg ({_title(w)})", "qty": 1,
-                             "why": f"About {left / 1000:.1f} L left and no spare keg"}
+    for k in kegs_to_buy():
+        out[-k["tap"]] = {"wine_id": k["wine_id"], "title": k["title"], "qty": 1, "why": k["why"]}
     return list(out.values())
 
 

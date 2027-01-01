@@ -37,8 +37,8 @@
       h("div", { class: "rep-main" },
         h("div", { class: "rep-t" }, title(r) || "Unnamed", r.score ? h("span", { class: "rep-score" }, `${r.score}`) : null),
         h("div", { class: "rep-sub" }, [r.type_label, r.blend || r.main_grape, [r.region, r.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ")),
-        r.alcohol_free || badges.length || r.tom_verdict ? h("div", { class: "rep-chips" }, r.alcohol_free ? pill("0.0%", "#64d2ff") : null, badges,
-          r.tom_verdict ? window.tomPill(r.tom_verdict, "Tom: ") : null) : null),
+        r.alcohol_free || badges.length || r.tom_verdict || r.our_stars ? h("div", { class: "rep-chips" }, r.alcohol_free ? pill("0.0%", "#64d2ff") : null, badges,
+          window.ourPill(r), r.tom_verdict ? window.tomPill(r.tom_verdict, "Tom: ") : null) : null),
       h("div", { class: "rep-w" }, h("span", { class: "rep-wpill", style: `--c:${wc}` }, wt), windowBar(r, year)),
       h("div", { class: "rep-s" }, h("div", {}, h("b", {}, r.in_stock), h("span", { class: "muted small" }, r.open ? ` · ${r.open} open` : r.in_stock === 1 ? " bottle" : " bottles")),
         r.where.length ? h("span", { class: "rep-where", title: r.where.join("\n") }, r.where[0].replace(/ · /, " › ") + (r.where.length > 1 ? ` +${r.where.length - 1}` : "")) : null));
@@ -77,6 +77,7 @@
       urgency: (a, b) => a.urgency - b.urgency || b.badges.length - a.badges.length || (a.drink_to || "9999").localeCompare(b.drink_to || "9999"),
       vintage: (a, b) => String(b.vintage).localeCompare(String(a.vintage)),
       tom: (a, b) => (TOM_RANK.indexOf(a.tom_verdict) + 9) % 9 - (TOM_RANK.indexOf(b.tom_verdict) + 9) % 9 || title(a).localeCompare(title(b)),
+      ours: (a, b) => (b.our_stars || 0) - (a.our_stars || 0) || title(a).localeCompare(title(b)),
       score: (a, b) => (b.score || 0) - (a.score || 0),
       price: (a, b) => (b.price || 0) - (a.price || 0),
       added: (a, b) => (b.created_at || 0) - (a.created_at || 0),
@@ -89,7 +90,7 @@
     const cols = [["Producer", "producer"], ["Wine", "name"], ["Vintage", "vintage"], ["Type", "type_label"], ["Main grape", "main_grape"], ["Blend", "blend"],
       ["Region", "region"], ["Country", "country"], ["ABV", "abv"], ["Alcohol-free", r => r.alcohol_free ? "Yes" : ""], ["Drink from", "drink_from"], ["Drink until", "drink_to"],
       ["Peak from", "peak_from"], ["Peak until", "peak_to"], ["Status", r => (WIN[r.window] || WIN[""])[0]], ["Basis", "window_basis"], ["Confidence", "confidence"],
-      ["Acclaim", r => r.acclaim.join("; ")], ["Badges", r => r.badges.map(b => BADGE[b][0]).join("; ")], ["Tom Gilbey", "tom_verdict"], ["In stock", "in_stock"], ["Open", "open"],
+      ["Acclaim", r => r.acclaim.join("; ")], ["Badges", r => r.badges.map(b => BADGE[b][0]).join("; ")], ["Tom Gilbey", "tom_verdict"], ["Our rating", "our_stars"], ["Would buy again", r => r.our_again == null ? "" : r.our_again ? "Yes" : "No"], ["In stock", "in_stock"], ["Open", "open"],
       ["Where", r => r.where.join("; ")], ["Price", "price"], ["Value", "value"]];
     const esc = v => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const lines = [cols.map(c => c[0]).join(",")].concat(rows.map(r => cols.map(([, k]) => esc(typeof k === "function" ? k(r) : r[k])).join(",")));
@@ -165,7 +166,7 @@
         sel("window", [["", "Any drinking window"], ["past", "Past its best"], ["soon", "Drink soon"], ["peak", "At its peak"], ["ready", "Ready"], ["young", "Too young"]]),
         sel("badge", [["", "Any mark"], ["special", "Special"], ["acclaimed", "Critically acclaimed"], ["award", "Award winner"], ["notable", "Notable producer"]]),
         sel("tom", [["", "Tom's Picks: off"], ["any", "Tom's Picks: all"], ...TOM_RANK.map(k => [k, "Tom: " + window.TOM[k][0]])]),
-        sel("sort", [["urgency", "Drink first"], ["tom", "Tom's best first"], ["vintage", "Vintage, newest"], ["score", "Score, highest"], ["price", "Price, highest"], ["added", "Recently added"], ["name", "Name, A–Z"]])),
+        sel("sort", [["urgency", "Drink first"], ["tom", "Tom's best first"], ["ours", "Our best first"], ["vintage", "Vintage, newest"], ["score", "Score, highest"], ["price", "Price, highest"], ["added", "Recently added"], ["name", "Name, A–Z"]])),
       more, count);
     body.append(filters, list);
     function draw() {

@@ -446,7 +446,7 @@ const ADM_TITLES = { Stock: "Stock in & out", Bar: "Bar & cocktails", Receipt: "
 
 /* The tablet's header: Back tile, title card, bar switch. On the bar home Back returns to the tablet's own
    page (HA navigates without reloading); everywhere else it goes up within the app. */
-const TAB_SUBS = { till: "Ordering for guests: everything, Private included", receipt: "Photos of a shop receipt set what we paid", orders: "Queue, guests and tonight", bar: "PerfectDraft, slushy, cocktails", levels: "What's open, what's low",
+const TAB_SUBS = { rate: "What we thought, and what to buy next", till: "Ordering for guests: everything, Private included", receipt: "Photos of a shop receipt set what we paid", orders: "Queue, guests and tonight", bar: "PerfectDraft, slushy, cocktails", levels: "What's open, what's low",
   reports: "Drink now, windows, research", stock: "Scan bottles and shelves", wines: "Everything you keep", wine: "Stock list",
   depots: "Fridges, racks, labels", depot: "Depots & shelves", displays: "Screens and their roles", settings: "Guest level and alerts" };
 function tabletHome(e) {
@@ -528,6 +528,7 @@ function barSwitch() {
 /* ------------------------------------------------------------------ home */
 
 const TILE_ICONS = {
+  star: '<path d="M12 3.2l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.7l6.1-.9z"/>',
   stock: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><path d="M8 9v6M11 9v6M14 9v6M17 9v6"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
   levels: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
@@ -561,6 +562,7 @@ function viewHome() {
       tile("#/bar", "bar", "#d94a64", "Bar & cocktails", "PerfectDraft, slushy, cocktails"),
       tile("#/levels", "levels", "#30d158", "Levels", "What's open, what's low"),
       tile("#/reports", "list", "#ffd60a", "Wine reports", "Drink now, windows, research"),
+      tile("#/rate", "star", "#ffd60a", "Rate & reorder", "Our ratings, what to buy"),
       tile("#/stock", "stock", "#0a84ff", "Stock in & out", "Scan bottles and shelves")),
     h("div", { class: "adm-sec", style: "margin-top:22px" }, "Set-up"),
     h("div", { class: "tiles" },
@@ -1352,6 +1354,9 @@ function tomPill(rating, before) {
     (before || "") + (rating === "CLASS WITH BELLS ON" ? "★ " : "") + l);
 }
 window.tomPill = tomPill; window.TOM = TOM;
+// What we gave it ourselves.
+const ourPill = w => w.our_stars ? h("span", { class: "pill", style: "background:#ffd60a2e;color:#ffd60a;border-color:#ffd60a55;font-weight:600;white-space:nowrap", title: "Our rating" }, `Us: ${"★".repeat(w.our_stars)}`) : null;
+window.ourPill = ourPill;
 const tomTasted = (w, his) => !his || !his.vintage || his.vintage === "NV" || his.vintage === String(w.vintage || "") ? "" : `He tasted the ${his.vintage}`;
 
 function wineCard(w, extra) {
@@ -1362,6 +1367,7 @@ function wineCard(w, extra) {
     const col = { young: "#0a84ff", ready: "#30d158", peak: "#1f9d55", soon: "#ff9f0a", past: "#ff453a" }[st] || "#8e8e93";
     marks = h("div", { class: "wine-marks" }, h("span", { class: "pill", style: `background:${col}2e;color:${col};font-weight:600` }, words),
       window.badgesOf(w).map(([t, c]) => h("span", { class: "pill", style: `background:${c}2e;color:${c};font-weight:600` }, t)),
+      w.our_stars ? ourPill(w) : null,
       w.tom_verdict ? tomPill(w.tom_verdict, "Tom: ") : null,
       w.alcohol_free ? h("span", { class: "pill", style: "background:#64d2ff2e;color:#64d2ff;font-weight:600" }, "Alcohol-free") : null);
   }
@@ -1935,6 +1941,7 @@ async function viewWines() {
       h("div", { class: "grow" }, h("div", { class: "title" }, wineTitle(w)),
         h("div", { class: "sub" }, [CATEGORY_NAMES[w.category] || "", w.style || w.region, w.tier !== "house" ? w.tier : "",
           w.opened ? `open bottle ~${w.opened_ml} ml left` : ""].filter(Boolean).join(" · "))),
+      ourPill(w),
       w.tom_verdict ? tomPill(w.tom_verdict) : null,
       colourPill(w.colour), w.untracked ? h("span", { class: "pill" }, "Always") : h("span", { class: "count" }, w.in_stock))));
   };
@@ -2123,6 +2130,7 @@ async function viewWine(id) {
   page(wineTitle(w),
     wineCard(w, h("div", { class: "row", style: "margin-top:12px" },
       h("button", { class: "primary", onclick: () => stockEditor(w, () => viewWine(id)) }, "✏️ Adjust quantities & locations"))),
+    window.Cellar.ourCard(w),
     w.category === "wine" ? tomCard(w, () => viewWine(id)) : null,
     w.category === "wine" ? await researchCard(w, () => viewWine(id)) : null,
     await window.Cellar.locationsCard(w),
@@ -2463,6 +2471,7 @@ async function route() {
     if (view === "orders") return await window.Cellar.viewOrders();
     if (view === "levels") return await window.Cellar.viewLevels();
     if (view === "reports") return await window.Cellar.viewReports(arg);
+    if (view === "rate") return await window.Cellar.viewRate(arg);
     if (view === "bar") return await window.Cellar.viewBar();
     if (view === "till") { document.documentElement.classList.add("till-on"); return await window.Cellar.renderTill(root()); }
     viewHome();
@@ -2471,7 +2480,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.119";
+const APP_VERSION = "0.1.120";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }
