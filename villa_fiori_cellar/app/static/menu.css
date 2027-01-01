@@ -327,3 +327,7 @@ html:has(.sg) { background: #120c08; color-scheme: dark; }
   background: none; color: rgba(255,255,255,0.8); border: none; }
 .sg-side .subcat .n { font-size: 12px; opacity: .55; }
 .sg-side .subcat.on { background: rgba(255,255,255,0.18); color: #fff; font-weight: 600; }
+
+/* Tom's Picks: his best two ratings, at the foot of a wine's picture */
+.sg-tag.tom { top: auto; bottom: 10px; color: #c9f7d3; }
+.sg-tag.tom.bells { color: #ffe08a; }

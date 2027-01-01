@@ -252,7 +252,7 @@ n2 = c.post("api/wines", headers=A, json={"category": "keg", "producer": "Perfec
 check(n1.status_code == 200 and n2.status_code == 200, f"two items without barcodes: {n2.status_code} {n2.text[:80]}")
 import re, pathlib
 root = pathlib.Path(__file__).resolve().parent
-for base in (root / "villa-fiori-cellar", root.parent):
+for base in (root / "villa-fiori-cellar", root.parent, root.parent.parent):
     if (base / "villa_fiori_cellar" / "config.yaml").exists():
         break
 cfg = re.search(r'^version: "([^"]+)"', (base / "villa_fiori_cellar/config.yaml").read_text(), re.M).group(1)
@@ -827,40 +827,6 @@ check(_wt.rule_window({"wine_type": "white", "vintage": "2022", "name": "Chablis
 check(_wt.rule_window({"wine_type": "white", "vintage": "2025", "name": "Picpoul de Pinet"}) == ("2025", "2027", "everyday white or rosé: within 2 years of the vintage"), "an everyday white still gets it")
 check(_wt.rule_window({"wine_type": "sparkling", "vintage": "2021", "name": "Sparkling Shiraz"}) is None, "vintage fizz is left for research")
 
-# ---- 0.1.102: Tom Gilbey verdicts (private)
-tw = c.patch(f"api/wines/{er['id']}", headers=A, json={"tom_verdict": "class", "tom_url": "https://tomgilbey.com/wine/example"})
-check(tw.status_code == 200 and tw.json()["tom_verdict"] == "CLASS", f"Tom Gilbey verdict saved: {tw.text[:120]}")
-check(c.patch(f"api/wines/{er['id']}", headers=A, json={"tom_verdict": "MEH"}).status_code == 400, "only CLASS, PASS or ARSE")
-check(c.patch(f"api/wines/{er['id']}", headers=A, json={"tom_url": "javascript:alert(1)"}).status_code == 400, "link must be https")
-rpt = [r for r in c.get("api/reports/wines", headers=A).json()["wines"] if r["id"] == er["id"]][0]
-check(rpt["tom_verdict"] == "CLASS" and rpt["tom_url"].startswith("https://"), "report shows Tom's verdict")
-mg = [x for x in c.get("api/menu", headers=A).json()["wine"] if x["id"] == er["id"]]
-check(mg and "tom_verdict" not in mg[0] and "tom_url" not in mg[0], "Tom's verdict stays off the guest menu")
-
-# ---- 0.1.102: match pasted Wine Club text against our wines
-import importlib, sys as _sys
-_sys.path.insert(0, "/home/claude/villa-fiori-cellar/villa_fiori_cellar")
-_tom = importlib.import_module("app.tom")
-_ws = [{"id": 1, "producer": "Château Musar", "name": "Hochar Père et Fils", "vintage": "2018"},
-       {"id": 2, "producer": "Cloudy Bay", "name": "Sauvignon Blanc", "vintage": "2023"},
-       {"id": 4, "producer": "Veuve Clicquot", "name": "Rosé", "vintage": ""},
-       {"id": 5, "producer": "Penfolds", "name": "Bin 389", "vintage": "2019"}]
-_txt = "Picks\nChateau Musar Hochar Pere et Fils 2018\nLovely. CLASS\nhttps://tomgilbey.com/wines/musar\nCloudy Bay Sauvignon Blanc 2021\nMeh.\nPASS\nVeuve Clicquot Rosé NV\nARSE\nPenfolds Koonunga Hill 2022 CLASS\n"
-_m = {x["wine_id"]: x for x in _tom.match(_txt, _ws)}
-check(_m.get(1, {}).get("verdict") == "CLASS" and _m[1]["url"].endswith("/musar") and _m[1]["sure"], f"Musar matched with link: {_m.get(1)}")
-check(_m.get(4, {}).get("verdict") == "ARSE", "each wine gets its own verdict, not its neighbour's")
-check(_m.get(2, {}).get("verdict") == "PASS" and not _m[2]["sure"] and "2021" in _m[2]["vintage_note"], "different vintage flagged, not pre-ticked")
-check(5 not in _m, "a different Penfolds wine isn't matched")
-tm = c.post("api/reports/tom-match", headers=A, json={"text": _txt})
-check(tm.status_code == 200 and "matches" in tm.json() and tm.json()["checked"] >= 1, f"match endpoint: {tm.text[:100]}")
-
-_ws2 = [{"id": 11, "producer": "Veuve Clicquot", "name": "Brut", "vintage": ""},
-        {"id": 12, "producer": "Veuve Clicquot", "name": "Rosé", "vintage": ""},
-        {"id": 13, "producer": "Veuve Clicquot", "name": "Rich Rosé", "vintage": ""},
-        {"id": 14, "producer": "Tempus Two", "name": "Shiraz", "vintage": ""},
-        {"id": 15, "producer": "Tempus Two", "name": "Copper Series", "vintage": "2021"}]
-_m2 = {x["wine_id"]: x for x in _tom.match("Veuve Clicquot Rosé NV\nPASS\nTempus Two Copper Series 2021\nCLASS", _ws2)}
-check(set(_m2) == {12, 15}, f"general names must match too (Brut, Rich Rosé, Shiraz stay out): {sorted(_m2)}")
 # ---------------------------------------------------------------- receipt import
 import io as _io
 from PIL import Image as _Image

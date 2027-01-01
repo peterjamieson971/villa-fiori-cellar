@@ -1,3 +1,11 @@
+## 0.1.119
+
+- New Tom's Picks: the wines we have that are on Tom Gilbey's list, with his rating (Class with Bells On, Class, Pass or Arse). It's a button on the Stock list and a filter and sort in Wine reports. His rating also shows beside the wine in every search, on its own page (with his review and a link) and on the handheld.
+- New page to upload an export of his list (#/toms-list), made for the Mac. It cleans the file and removes duplicates, then shows what's new, what changed and what that does to our wines before anything is saved. An upload can be undone.
+- Matching is careful: the maker, the telling words in the name, the type and roughly the vintage must all agree. Anything close is asked about, and the answer is remembered. A wine added later is rated straight away.
+- Guests get a Tom's Picks filter with his best two ratings only. The guest menu is never told about a Pass or an Arse, or shown his reviews.
+- Replaces "Match Tom's list" in Wine reports, where his emails were pasted in.
+
 ## 0.1.118
 
 - New Stock check on the handheld's Scan screen. Scan a shelf label, choose that shelf or its whole depot, and scan every bottle. A large number counts down what's left, and a button lists the items still to scan. Scan one and set the number for a case, tap an item that has no barcode, or find it by photo. Scan the shelf's label again to finish it.

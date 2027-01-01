@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from . import db
 from . import wine_types as wt, ha
+from .tomlist import GUEST_RATINGS
 
 log = logging.getLogger("cellar.bar")
 
@@ -418,6 +419,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                 item["wine_type"] = w["wine_type"] or ""
                 item["pours"] = wt.pours_for(w["wine_type"])
                 item["window"], item["window_text"] = wt.window_status(w)
+                item["tom"] = GUEST_RATINGS.get(w["tom_verdict"], "")     # only his best two: nobody's offered an Arse
                 try:
                     item["acclaim"] = wt.guest_acclaim(json.loads(w["acclaim"] or "[]"))
                 except Exception:  # noqa: BLE001

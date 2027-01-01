@@ -8,7 +8,7 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import db, ha, tom
+from . import db, ha
 from . import wine_types as wt
 
 URGENCY = {"past": 0, "soon": 1, "peak": 2, "ready": 3, "": 4, "young": 5}
@@ -187,10 +187,6 @@ def tonight(rows: list[dict]) -> list[dict]:
     return picks[:3]
 
 
-class TomIn(BaseModel):
-    text: str = ""
-
-
 class ViewsIn(BaseModel):
     views: list[dict] = Field(default_factory=list)
 
@@ -226,15 +222,6 @@ def register(app: FastAPI, *, require_display_or_admin, opts: dict) -> None:
         return {"wines": rows, "drink_now": drink_now(rows), "tonight": tonight(rows), "counts": counts,
                 "types": [[k, v["label"] + (f" ({by_type[k]})" if by_type.get(k) else "")] for k, v in wt.TYPES.items() if by_type.get(k)],
                 "views": views, "year": time.localtime().tm_year}
-
-    @app.post("/api/reports/tom-match")
-    def report_tom_match(request: Request, body: TomIn):
-        """Find our wines in text Peter pasted from Tom Gilbey's Wine Club. Nothing pasted is stored."""
-        require_display_or_admin(request)
-        if len(body.text) > 400_000:
-            raise HTTPException(400, "That's a lot of text: paste a page at a time")
-        ours = [r for r in wine_rows("wine") if r["in_stock"] > 0]
-        return {"matches": tom.match(body.text, ours), "checked": len(ours)}
 
     @app.get("/api/reports/inventory")
     def report_inventory(request: Request):

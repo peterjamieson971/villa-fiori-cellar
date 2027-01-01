@@ -320,3 +320,6 @@ body.hh-body #app-version { bottom: 1px; right: 6px; font-size: 9px; z-index: 6;
 .hh-flows.home .hh-flowbtn, .hh-flowbtn.home { min-height: 72px; padding: 9px 14px; }
 .hh-flows.home .ic, .hh-flowbtn.home .ic { width: 46px; height: 46px; }
 .hh-flowbtn.home { margin-top: -4px; }
+
+.hh-pill.bells { background: rgba(255,214,10,.16); color: var(--yellow); }
+.hh-tom { font-size: 12px; padding: 3px 9px; flex: none; }

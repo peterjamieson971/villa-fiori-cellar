@@ -239,3 +239,16 @@ body:has(.gm-basket) #app-version { display: none; }
 .pic-opt { display: flex !important; flex-direction: column; align-items: stretch !important; gap: 6px; padding: 6px 6px 8px !important; min-height: 0 !important; height: auto !important; border-radius: 18px !important; }
 .pic-opt img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border-radius: 12px; }
 .pic-opt span { font-size: 12px; opacity: .75; }
+
+/* Tom's Picks */
+.tom-head { padding: 2px 2px 8px; }
+.tom-counts { gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.tom-check { border: 1px solid #ff9f0a66 !important; background: #ff9f0a14 !important; }
+.tom-check .sub { line-height: 1.9; }
+.tom-check .tom-pill { line-height: 1.3; }
+.tom-drop { margin-bottom: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 150px; border-radius: 18px;
+  border: 2px dashed rgba(255,255,255,.28); box-sizing: border-box; background: transparent; color: inherit; font: inherit; cursor: pointer; height: auto; }
+.tom-drop.over { border-color: #0a84ff; background: #0a84ff1f; }
+.tom-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.tom-stats .card { margin: 0; gap: 10px; }
+.tom-stats h3 { margin: 0 0 4px; }

@@ -4,7 +4,7 @@
   const W = window.Cellar = window.Cellar || {};
   const WIN = { past: ["Past its best", "#ff453a"], soon: ["Drink soon", "#ff9f0a"], peak: ["At its peak", "#1f9d55"],
     ready: ["Ready", "#30d158"], young: ["Too young", "#0a84ff"], "": ["No window yet", "#636366"] };
-  const TOM = { CLASS: "#30d158", PASS: "#ff9f0a", ARSE: "#ff453a" };
+  const TOM_RANK = ["CLASS WITH BELLS ON", "CLASS", "PASS", "ARSE"];
   const BADGE = { special: ["Special", "#bf5af2"], acclaimed: ["Critically acclaimed", "#ffd60a"], award: ["Award winner", "#ff9f0a"], notable: ["Notable producer", "#64d2ff"] };
   const pill = (t, c) => h("span", { class: "pill", style: `background:${c}2e;color:${c};font-weight:600` }, t);
   const title = r => [r.producer, r.name && r.name !== r.producer ? r.name : "", r.vintage].filter(Boolean).join(" ");
@@ -38,14 +38,14 @@
         h("div", { class: "rep-t" }, title(r) || "Unnamed", r.score ? h("span", { class: "rep-score" }, `${r.score}`) : null),
         h("div", { class: "rep-sub" }, [r.type_label, r.blend || r.main_grape, [r.region, r.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ")),
         r.alcohol_free || badges.length || r.tom_verdict ? h("div", { class: "rep-chips" }, r.alcohol_free ? pill("0.0%", "#64d2ff") : null, badges,
-          r.tom_verdict ? pill("Tom: " + r.tom_verdict, TOM[r.tom_verdict]) : null) : null),
+          r.tom_verdict ? window.tomPill(r.tom_verdict, "Tom: ") : null) : null),
       h("div", { class: "rep-w" }, h("span", { class: "rep-wpill", style: `--c:${wc}` }, wt), windowBar(r, year)),
       h("div", { class: "rep-s" }, h("div", {}, h("b", {}, r.in_stock), h("span", { class: "muted small" }, r.open ? ` · ${r.open} open` : r.in_stock === 1 ? " bottle" : " bottles")),
         r.where.length ? h("span", { class: "rep-where", title: r.where.join("\n") }, r.where[0].replace(/ · /, " › ") + (r.where.length > 1 ? ` +${r.where.length - 1}` : "")) : null));
   }
 
   // ---------------------------------------------------------------- filters
-  const BLANK = { q: "", type: "", grape: "", country: "", window: "", badge: "", af: "", stock: "in", from: "", to: "", price: "", open: "", conf: "", sort: "urgency" };
+  const BLANK = { q: "", type: "", grape: "", country: "", window: "", badge: "", tom: "", af: "", stock: "in", from: "", to: "", price: "", open: "", conf: "", sort: "urgency" };
   function applyFilters(rows, f) {
     const q = (f.q || "").toLowerCase().split(/\s+/).filter(Boolean);
     const yr = v => { const m = String(v || "").match(/(19|20)\d\d/); return m ? +m[0] : null; };
@@ -55,8 +55,8 @@
       if (f.grape && !(r.blend || r.main_grape || "").toLowerCase().includes(f.grape.toLowerCase())) return false;
       if (f.country && r.country !== f.country) return false;
       if (f.window && r.window !== f.window) return false;
-      if (f.badge === "tom") { if (r.tom_verdict !== "CLASS") return false; }
-      else if (f.badge === "tom_any") { if (!r.tom_verdict) return false; }
+      if (f.tom === "any" ? !r.tom_verdict : f.tom && r.tom_verdict !== f.tom) return false;
+      if (f.badge === "tom" || f.badge === "tom_any") { if (!r.tom_verdict) return false; }      // views saved before Tom's Picks
       else if (f.badge && !r.badges.includes(f.badge)) return false;
       if (f.af === "yes" && !r.alcohol_free) return false;
       if (f.open === "open" && !r.open) return false;
@@ -76,6 +76,7 @@
     const by = {
       urgency: (a, b) => a.urgency - b.urgency || b.badges.length - a.badges.length || (a.drink_to || "9999").localeCompare(b.drink_to || "9999"),
       vintage: (a, b) => String(b.vintage).localeCompare(String(a.vintage)),
+      tom: (a, b) => (TOM_RANK.indexOf(a.tom_verdict) + 9) % 9 - (TOM_RANK.indexOf(b.tom_verdict) + 9) % 9 || title(a).localeCompare(title(b)),
       score: (a, b) => (b.score || 0) - (a.score || 0),
       price: (a, b) => (b.price || 0) - (a.price || 0),
       added: (a, b) => (b.created_at || 0) - (a.created_at || 0),
@@ -122,42 +123,6 @@
       box(c.open, "Open bottles", "#bf5af2", "#/levels"));
   }
 
-  // Paste text from Tom Gilbey's Wine Club; we find our bottles in it and offer his verdicts to tick.
-  function tomPanel(anchor) {
-    document.querySelector(".rep-tom")?.remove();
-    const ta = h("textarea", { rows: 6, placeholder: "Copy a page of his Wine Club (or one of his emails) and paste it here" });
-    const out = h("div", { class: "rep-tom-out" });
-    const panel = h("div", { class: "card stack rep-tom" },
-      h("div", { class: "row", style: "justify-content:space-between;align-items:center" },
-        h("b", {}, "Match Tom Gilbey's list"), h("button", { class: "small ghost", onclick: () => panel.remove() }, "Close")),
-      h("div", { class: "muted small" }, "We look for bottles we have in stock and the CLASS, PASS or ARSE next to each. Only his verdict and link are saved, on our bottles; the rest of what you paste isn't kept, and none of it shows on the guest menu."),
-      ta, h("div", {}, h("button", { onclick: run }, "Find our bottles")), out);
-    anchor.after(panel); ta.focus();
-    async function run() {
-      out.innerHTML = "";
-      if (!ta.value.trim()) return;
-      const r = await api("api/reports/tom-match", { method: "POST", body: { text: ta.value } });
-      if (!r.matches.length) { out.append(h("div", { class: "muted" }, `None of our ${r.checked} wines in stock turned up in that text.`)); return; }
-      const rows = r.matches.map(m => {
-        const box = h("input", { type: "checkbox", checked: m.sure && m.current !== m.verdict });
-        const c = TOM[m.verdict];
-        return { m, box, el: h("label", { class: "rep-tom-r" }, box,
-          h("div", {}, h("div", {}, h("b", {}, [m.producer, m.name, m.vintage].filter(Boolean).join(" ")), " ",
-              h("span", { class: "pill", style: `background:${c}2e;color:${c};font-weight:600` }, m.verdict),
-              m.current && m.current !== m.verdict ? h("span", { class: "muted small" }, ` (was ${m.current})`) : null,
-              m.current === m.verdict ? h("span", { class: "muted small" }, " already set") : null),
-            h("div", { class: "muted small" }, m.vintage_note || (m.sure ? "" : "Partial name match: check it's the same wine"), m.vintage_note || !m.sure ? " · " : "", "“", m.snippet, "”"))) };
-      });
-      const saveBtn = h("button", { onclick: async () => {
-        const pick = rows.filter(x => x.box.checked);
-        for (const { m } of pick) await api(`api/wines/${m.wine_id}`, { method: "PATCH", body: Object.assign({ tom_verdict: m.verdict }, m.url ? { tom_url: m.url } : {}) });
-        toast(`Saved ${pick.length} verdict${pick.length === 1 ? "" : "s"}`); viewReports("wines");
-      } }, "Save ticked");
-      out.append(h("div", { class: "muted small" }, `${r.matches.length} of our ${r.checked} wines found. Ticked ones are exact name matches; check the rest.`),
-        ...rows.map(x => x.el), saveBtn);
-    }
-  }
-
   function winesTab(body, data) {
     const f = Object.assign({}, BLANK, JSON.parse(sessionStorage.getItem("rep_filters") || "{}"));
     const countries = [...new Set(data.wines.map(r => r.country).filter(Boolean))].sort();
@@ -193,14 +158,14 @@
     const filters = h("div", { class: "card rep-filters" },
       h("div", { class: "rep-ftop" }, search, viewSel, save,
         h("button", { class: "small ghost", onclick: () => { Object.assign(f, BLANK); sessionStorage.removeItem("rep_filters"); viewReports("wines"); } }, "Clear"),
-        h("button", { class: "small", onclick: () => csv(applyFilters(data.wines, f)) }, "Spreadsheet"),
-        h("button", { class: "small", onclick: () => tomPanel(filters) }, "Match Tom's list")),
+        h("button", { class: "small", onclick: () => csv(applyFilters(data.wines, f)) }, "Spreadsheet")),
       h("div", { class: "rep-fgrid" },
         sel("type", [["", "All types"], ...data.types]), sel("grape", [["", "All grapes"], ...grapes.map(g => [g, g])]),
         sel("country", [["", "All countries"], ...countries.map(c => [c, c])]),
         sel("window", [["", "Any drinking window"], ["past", "Past its best"], ["soon", "Drink soon"], ["peak", "At its peak"], ["ready", "Ready"], ["young", "Too young"]]),
-        sel("badge", [["", "Any mark"], ["special", "Special"], ["acclaimed", "Critically acclaimed"], ["award", "Award winner"], ["notable", "Notable producer"], ["tom", "Tom Gilbey: CLASS"], ["tom_any", "Tom Gilbey: any verdict"]]),
-        sel("sort", [["urgency", "Drink first"], ["vintage", "Vintage, newest"], ["score", "Score, highest"], ["price", "Price, highest"], ["added", "Recently added"], ["name", "Name, A–Z"]])),
+        sel("badge", [["", "Any mark"], ["special", "Special"], ["acclaimed", "Critically acclaimed"], ["award", "Award winner"], ["notable", "Notable producer"]]),
+        sel("tom", [["", "Tom's Picks: off"], ["any", "Tom's Picks: all"], ...TOM_RANK.map(k => [k, "Tom: " + window.TOM[k][0]])]),
+        sel("sort", [["urgency", "Drink first"], ["tom", "Tom's best first"], ["vintage", "Vintage, newest"], ["score", "Score, highest"], ["price", "Price, highest"], ["added", "Recently added"], ["name", "Name, A–Z"]])),
       more, count);
     body.append(filters, list);
     function draw() {

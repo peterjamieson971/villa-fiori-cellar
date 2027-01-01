@@ -419,7 +419,7 @@ function page(title, ...content) {
     r.append(tabletHeader(title));
   } else if (C.mode === "admin") {
     const hs = location.hash || "";
-    const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : hs.startsWith("#/receipt") ? "#/stock" : "#/";
+    const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : hs.startsWith("#/toms-list") ? "#/wines" : hs.startsWith("#/receipt") ? "#/stock" : "#/";
     const back = title ? h("a", { class: "btn adm-back", href: up, title: "Back", "aria-label": "Back" }) : null;
     if (back) back.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
     const mark = h("span", { class: "mark" });
@@ -460,7 +460,7 @@ function tabletHome(e) {
 function tabletHeader(title) {
   const hs = location.hash || "";
   const view = (hs.match(/^#\/([^/]*)/) || [])[1] || "";
-  const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : hs.startsWith("#/receipt") ? "#/stock" : "#/";
+  const up = hs.startsWith("#/wine/") ? (sessionStorage.getItem("rep_back") || "#/wines") : hs.startsWith("#/depot/") ? "#/depots" : hs.startsWith("#/toms-list") ? "#/wines" : hs.startsWith("#/receipt") ? "#/stock" : "#/";
   const back = title ? h("a", { class: "tb-back", href: up }) : h("a", { class: "tb-back", href: C.tablet, onclick: tabletHome });
   back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg><span>Back</span>';
   const name = title ? (ADM_TITLES[title] || title) : "Bar & wine";
@@ -1344,6 +1344,16 @@ async function wineScanned(w) {
   addBottlesFlow(w);
 }
 
+/* Tom Gilbey's ratings, the same everywhere on our own screens. */
+const TOM = { "CLASS WITH BELLS ON": ["Class with Bells On", "#ffd60a"], CLASS: ["Class", "#30d158"], PASS: ["Pass", "#a1a1a8"], ARSE: ["Arse", "#ff453a"] };
+function tomPill(rating, before) {
+  const [l, c] = TOM[rating] || [rating, "#8e8e93"];
+  return h("span", { class: "pill tom-pill", style: `background:${c}2e;color:${c};border-color:${c}55;font-weight:600;white-space:nowrap`, title: "Tom Gilbey's rating" },
+    (before || "") + (rating === "CLASS WITH BELLS ON" ? "★ " : "") + l);
+}
+window.tomPill = tomPill; window.TOM = TOM;
+const tomTasted = (w, his) => !his || !his.vintage || his.vintage === "NV" || his.vintage === String(w.vintage || "") ? "" : `He tasted the ${his.vintage}`;
+
 function wineCard(w, extra) {
   const isWine = (w.category || "wine") === "wine" && w.wine_type;
   let marks = null;
@@ -1352,9 +1362,7 @@ function wineCard(w, extra) {
     const col = { young: "#0a84ff", ready: "#30d158", peak: "#1f9d55", soon: "#ff9f0a", past: "#ff453a" }[st] || "#8e8e93";
     marks = h("div", { class: "wine-marks" }, h("span", { class: "pill", style: `background:${col}2e;color:${col};font-weight:600` }, words),
       window.badgesOf(w).map(([t, c]) => h("span", { class: "pill", style: `background:${c}2e;color:${c};font-weight:600` }, t)),
-      w.tom_verdict ? (() => { const c = { CLASS: "#30d158", PASS: "#ff9f0a", ARSE: "#ff453a" }[w.tom_verdict];
-        return h(w.tom_url ? "a" : "span", { class: "pill", href: w.tom_url || null, target: w.tom_url ? "_blank" : null, rel: "noopener",
-          style: `background:${c}2e;color:${c};font-weight:600;text-decoration:none` }, "Tom Gilbey: " + w.tom_verdict); })() : null,
+      w.tom_verdict ? tomPill(w.tom_verdict, "Tom: ") : null,
       w.alcohol_free ? h("span", { class: "pill", style: "background:#64d2ff2e;color:#64d2ff;font-weight:600" }, "Alcohol-free") : null);
   }
   return h("div", { class: "card" },
@@ -1748,8 +1756,6 @@ function wineFields(w) {
     if (kind === "wine") {
       inputs.about = h("textarea", { placeholder: "A short paragraph guests see about the producer and the place" }, values.about || "");
       inputs.starred = h("input", { type: "checkbox", checked: !!values.starred });
-      inputs.tom_verdict = h("select", {}, ["", "CLASS", "PASS", "ARSE"].map(v => h("option", { value: v, selected: (values.tom_verdict || "") === v }, v || "—")));
-      inputs.tom_url = h("input", { value: values.tom_url || "", placeholder: "https://tomgilbey.com/…" });
     }
     inputs.price = h("input", { type: "number", step: "0.01", inputmode: "decimal", value: values.price ?? "" });
     inputs.tier = h("select", {}, h("option", { value: "" }, "Set from price"),
@@ -1781,9 +1787,6 @@ function wineFields(w) {
       K.food ? h("div", {}, h("label", {}, "Food"), inputs.food_pairing) : null,
       inputs.about ? h("div", {}, h("label", {}, "About this wine"), inputs.about) : null,
       inputs.starred ? h("label", { class: "row", style: "gap:8px;align-items:center" }, inputs.starred, h("span", {}, "Special: one of ours (a bottle we're saving, a gift, a favourite)")) : null,
-      inputs.tom_verdict ? h("div", { class: "grid2" },
-        h("div", {}, h("label", {}, "Tom Gilbey verdict"), inputs.tom_verdict),
-        h("div", {}, h("label", {}, "Link to his page"), inputs.tom_url)) : null,
       h("div", { class: "grid2" },
         h("div", {}, h("label", {}, `Price paid per ${K.one} (£)`), inputs.price),
         h("div", {}, h("label", {}, "Who can see it"), inputs.tier)),
@@ -1904,12 +1907,13 @@ async function viewWines() {
   const q = h("input", { placeholder: "Search name, brand, style, region…", value: sessionStorage.getItem("cellar_q") || "" });
   const onlyIn = h("input", { type: "checkbox", checked: sessionStorage.getItem("cellar_in") !== "0" });
   const list = h("div", { class: "list" }, h("div", { class: "spinner" }));
-  let cat = sessionStorage.getItem("cellar_cat") || "";
+  let cat = sessionStorage.getItem("cellar_cat") || "", tomOnly = "";
   const catRow = h("div", { class: "row", style: "margin-bottom:12px" });
   const drawCats = () => {
     catRow.innerHTML = "";
     [["", "All"], ["wine", "Wine"], ["beer", "Beer"], ["cider", "Cider"], ["keg", "Kegs"], ["spirit", "Spirits"], ["mixer", "Mixers"], ["soft", "Soft"]].forEach(([v, l]) =>
       catRow.append(h("button", { class: "small " + (cat === v ? "primary" : ""), onclick: () => { cat = v; sessionStorage.setItem("cellar_cat", v); drawCats(); load(); } }, l)));
+    catRow.append(h("button", { class: "small tom-btn " + (cat === "tom" ? "primary" : ""), onclick: () => { cat = "tom"; tomOnly = ""; sessionStorage.setItem("cellar_cat", cat); drawCats(); load(); } }, "★ Tom's Picks"));
   };
   drawCats();
   page("Stock list", catRow,
@@ -1919,6 +1923,11 @@ async function viewWines() {
   const load = async () => {
     sessionStorage.setItem("cellar_q", q.value);
     sessionStorage.setItem("cellar_in", onlyIn.checked ? "1" : "0");
+    if (cat === "tom") {
+      const data = await api("api/tom");
+      if (cat === "tom") drawPicks(list, data, { q: q.value, inStock: onlyIn.checked, only: tomOnly, pick: v => { tomOnly = tomOnly === v ? "" : v; load(); }, again: load });
+      return;
+    }
     const { wines } = await api(`api/wines?q=${encodeURIComponent(q.value)}&stock=${onlyIn.checked ? "in" : "any"}&category=${cat}`);
     list.innerHTML = "";
     if (!wines.length) list.append(h("div", { class: "muted" }, "Nothing here yet. Use Stock in & out to scan the first bottle."));
@@ -1926,12 +1935,132 @@ async function viewWines() {
       h("div", { class: "grow" }, h("div", { class: "title" }, wineTitle(w)),
         h("div", { class: "sub" }, [CATEGORY_NAMES[w.category] || "", w.style || w.region, w.tier !== "house" ? w.tier : "",
           w.opened ? `open bottle ~${w.opened_ml} ml left` : ""].filter(Boolean).join(" · "))),
+      w.tom_verdict ? tomPill(w.tom_verdict) : null,
       colourPill(w.colour), w.untracked ? h("span", { class: "pill" }, "Always") : h("span", { class: "count" }, w.in_stock))));
   };
   let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 250); });
   onlyIn.addEventListener("change", load);
   onScan(code => { q.value = code; load(); });
   load();
+}
+
+/* Tom's Picks: our wines on Tom Gilbey's list, his best first, and any that need a yes or no. */
+function drawPicks(list, data, o) {
+  const words = o.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const show = w => (!o.inStock || w.in_stock > 0) && words.every(x => `${w.title} ${w.region || ""} ${(TOM[w.tom_verdict] || [""])[0]}`.toLowerCase().includes(x));
+  const rated = data.wines.filter(show), checks = data.checks.filter(show);
+  list.innerHTML = "";
+  const when = t => new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  list.append(h("div", { class: "row between tom-head" },
+    h("span", { class: "muted small" }, data.last ? `${data.size.toLocaleString("en-GB")} wines on his list · updated ${when(data.last.at)}` : "No list uploaded yet"),
+    h("a", { class: "small", href: "#/toms-list" }, data.last ? "Upload a new list" : "Upload his list")));
+  if (!data.size) return;
+  const n = k => rated.filter(w => w.tom_verdict === k).length;
+  list.append(h("div", { class: "row tom-counts" }, Object.keys(TOM).map(k => h("button", { class: "small" + (o.only === k ? " primary" : ""), onclick: () => o.pick(k) }, `${TOM[k][0]}: ${n(k)}`))));
+  checks.forEach(w => list.append(tomCheck(w, o.again)));
+  const rows = rated.filter(w => !o.only || w.tom_verdict === o.only);
+  rows.forEach(w => list.append(h("a", { class: "item", href: "#/wine/" + w.id },
+    h("div", { class: "grow" }, h("div", { class: "title" }, w.title), h("div", { class: "sub" }, [window.wineTypeLabel(w.wine_type), w.region, tomTasted(w, w.tom)].filter(Boolean).join(" · "))),
+    tomPill(w.tom_verdict), h("span", { class: "count" }, w.in_stock))));
+  if (!rows.length) list.append(h("div", { class: "muted", style: "padding:12px 0" }, rated.length || checks.length ? "None with that rating." : `None of our wines${o.inStock ? " in stock" : ""} match${o.q ? " that search" : ""}.`));
+}
+function tomCheck(w, again) {
+  const say = yes => async () => { try { await api("api/tom/answer", { method: "POST", body: { wine_id: w.id, url: w.tom.url, yes } }); toast(yes ? "Rated" : "Left off"); again(); } catch (e) { toast(e.message, true); } };
+  return h("div", { class: "item tom-check" },
+    h("div", { class: "grow" }, h("div", { class: "title" }, "Is this the same wine? ", w.title),
+      h("div", { class: "sub" }, `${w.why}. He gave it `, tomPill(w.tom.rating), " ", h("a", { href: w.tom.url, target: "_blank", rel: "noopener" }, "See his page"))),
+    h("button", { class: "small primary", onclick: say(true) }, "Yes"), h("button", { class: "small", onclick: say(false) }, "No"));
+}
+
+// On a wine's own page: what he said, and putting a wrong match right.
+function tomCard(w, done) {
+  const post = async (path, body, msg) => { try { await api("api/tom/" + path, { method: "POST", body }); toast(msg); done(); } catch (e) { toast(e.message, true); } };
+  const find = async () => {
+    const q = h("input", { placeholder: "Search his list", value: w.producer || w.name || "" }), out = h("div", { class: "list", style: "max-height:50vh;overflow:auto" });
+    const d = dialog("Which one is it?", h("div", { class: "stack" }, q, out, h("button", { onclick: () => d.close() }, "Cancel")));
+    const load = async () => {
+      const { wines } = await api("api/tom/search?q=" + encodeURIComponent(q.value));
+      out.innerHTML = "";
+      if (!wines.length) out.append(h("div", { class: "muted" }, q.value.trim() ? "Nothing on his list by that name." : "Type part of the name."));
+      wines.forEach(x => out.append(h("button", { class: "item", style: "width:100%;text-align:left", onclick: () => { d.close(); post("answer", { wine_id: w.id, url: x.url, yes: true }, "Matched"); } },
+        h("div", { class: "grow" }, h("div", { class: "title" }, x.name), h("div", { class: "sub" }, [x.vintage, x.region, x.shop].filter(Boolean).join(" · "))), tomPill(x.rating))));
+    };
+    let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 250); });
+    load(); q.focus();
+  };
+  if (!w.tom) return h("div", { class: "card row between" }, h("span", { class: "muted" }, "Not rated by Tom Gilbey, as far as we can tell."), h("button", { class: "small", onclick: find }, "Find it on his list"));
+  return h("div", { class: "card stack" },
+    h("div", { class: "row between" }, h("h3", { style: "margin:0" }, "Tom Gilbey says"), tomPill(w.tom.rating)),
+    w.tom.review ? h("div", {}, w.tom.review) : null,
+    h("div", { class: "muted small" }, ["“" + w.tom.name + "”", w.tom.vintage && w.tom.vintage !== "NV" ? "He tasted the " + w.tom.vintage : "", w.tom.shop, w.tom.listed ? "" : "Not in his latest list"].filter(Boolean).join(" · ")),
+    h("div", { class: "row" }, h("a", { class: "small", href: w.tom.url, target: "_blank", rel: "noopener" }, "His page"),
+      h("button", { class: "small", onclick: () => post("answer", { wine_id: w.id, url: w.tom.url, yes: false }, "Taken off this wine") }, "Wrong wine"),
+      h("button", { class: "small", onclick: find }, "Choose another")));
+}
+
+/* Upload a new export of his list: see what it will change, then save it. Made for the Mac. */
+async function viewTomList() {
+  const out = h("div", { class: "stack" });
+  const file = h("input", { type: "file", accept: ".csv,text/csv", style: "display:none" });
+  const drop = h("div", { class: "tom-drop", role: "button", tabindex: "0", onclick: () => file.click(), onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); file.click(); } } }, h("b", {}, "Drop the export here, or choose a file"), h("span", { class: "muted small" }, "The CSV of tomgilbey.com. Nothing is saved until you say so."));
+  const last = h("div", { class: "muted small" });
+  const drawLast = d => { last.innerHTML = ""; if (!d.last) return;
+    last.append(`Now using ${d.last.filename}: ${d.last.wines.toLocaleString("en-GB")} wines, uploaded ${new Date(d.last.at * 1000).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}. `,
+      d.last.can_undo ? h("button", { class: "small ghost", onclick: async () => {
+        if (!(await confirmBox("Go back to the list from before this upload?", "Undo upload"))) return;
+        try { drawLast(await api("api/tom/undo", { method: "POST", body: {} })); toast("Back to the list before"); } catch (e) { toast(e.message, true); } } }, "Undo this upload") : ""); };
+  const take = async f => {
+    if (!f) return;
+    out.innerHTML = ""; out.append(h("div", { class: "spinner" }));
+    const fd = new FormData(); fd.append("file", f, f.name);
+    try { const p = await api("api/tom/preview", { method: "POST", body: fd }); out.innerHTML = ""; out.append(...tomPreview(p, () => { out.innerHTML = ""; }, d => { out.innerHTML = ""; drawLast(d); out.append(tomSaved(d)); })); }
+    catch (e) { out.innerHTML = ""; out.append(h("div", { class: "card", style: "border-color:#ff453a88" }, h("b", {}, "That file wasn't used"), h("div", { class: "muted" }, e.message))); }
+    file.value = "";
+  };
+  file.addEventListener("change", () => take(file.files[0]));
+  ["dragenter", "dragover"].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => take(e.dataTransfer.files[0]));
+  page("Tom's list", drop, file, last, out);
+  try { drawLast(await api("api/tom")); } catch (_) { /* nothing yet */ }
+}
+function tomSaved(d) {
+  const live = d.wines.filter(w => w.in_stock > 0), ask = d.checks.filter(w => w.in_stock > 0);
+  return h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Saved"),
+    h("div", {}, `${live.length} wine${live.length === 1 ? "" : "s"} in stock ${live.length === 1 ? "has" : "have"} his rating` + (ask.length ? `, and ${ask.length} need${ask.length === 1 ? "s" : ""} a yes or no.` : ".")),
+    h("div", {}, h("button", { class: "primary", onclick: () => { sessionStorage.setItem("cellar_cat", "tom"); sessionStorage.setItem("cellar_q", ""); location.hash = "#/wines"; } }, "See Tom's Picks")));
+}
+function tomPreview(p, cancel, saved) {
+  const num = n => Number(n).toLocaleString("en-GB"), stat = (l, n) => h("div", { class: "row between" }, h("span", {}, l), h("b", {}, num(n)));
+  const live = p.ours.rated.filter(w => w.in_stock > 0), ask = p.ours.checks.filter(w => w.in_stock > 0), moves = p.ours.changes.filter(w => w.in_stock > 0);
+  const more = (title, rows) => rows.length ? h("details", { class: "card" }, h("summary", {}, `${title} (${rows.length})`), h("div", { class: "list", style: "margin-top:10px" }, rows)) : null;
+  const chosen = {};
+  const save = h("button", { class: "primary", onclick: async () => {
+    save.disabled = true; save.textContent = "Saving…";
+    try { const d = await api("api/tom/save", { method: "POST", body: { token: p.token, ratings: chosen } }); toast("Tom's list saved"); saved(d); }
+    catch (e) { toast(e.message, true); save.textContent = "Save this list"; ready(); }
+  } }, "Save this list");
+  const ready = () => { save.disabled = p.clashes.some(c => !chosen[c.url]); };
+  ready();
+  return [
+    p.short ? h("div", { class: "card", style: "border-color:#ff9f0a88" }, h("b", {}, "This looks like only part of his list"),
+      h("div", { class: "muted" }, `It has ${num(p.wines)} wines and the last one had ${num(p.was)}. Wines missing from it keep the ratings they have.`)) : null,
+    p.clashes.length ? h("div", { class: "card stack", style: "border-color:#ff9f0a88" }, h("b", {}, "These are in the file twice with different ratings. Which is right?"),
+      p.clashes.map(c => { const row = h("div", { class: "row between" }); const draw = () => { row.replaceChildren(h("a", { href: c.url, target: "_blank", rel: "noopener" }, c.name),
+        h("span", { class: "row" }, c.ratings.map(r => h("button", { class: "small" + (chosen[c.url] === r ? " primary" : ""), onclick: () => { chosen[c.url] = r; draw(); ready(); } }, TOM[r][0])))); }; draw(); return row; })) : null,
+    h("div", { class: "tom-stats" },
+      h("div", { class: "card stack" }, h("h3", {}, "The file"), stat("Wines read", p.wines), stat("Duplicates removed", p.duplicates), stat("Rows left out", p.left_out_n), stat("Worth a look", p.notes.length)),
+      h("div", { class: "card stack" }, h("h3", {}, p.first ? "His list" : "Since last time"), p.first ? Object.keys(TOM).map(k => stat(TOM[k][0], p.ratings[k] || 0))
+        : [stat("New on his list", p.added), stat("Rating changed", p.changed.length), stat("Not in this file", p.gone)]),
+      h("div", { class: "card stack" }, h("h3", {}, "Your wines in stock"), stat("Rated", live.length), stat("To check", ask.length), p.first ? null : stat("Changing", moves.length))),
+    !p.first && moves.length ? h("div", { class: "card" }, h("b", {}, "What changes for your wines"), h("div", { class: "list", style: "margin-top:10px" }, moves.map(m => h("div", { class: "item" }, h("div", { class: "grow title" }, m.title),
+      m.from ? tomPill(m.from) : h("span", { class: "muted small" }, "Not rated"), h("span", {}, "→"), m.to ? tomPill(m.to) : h("span", { class: "muted small" }, "Not rated"))))) : null,
+    h("div", { class: "row" }, save, h("button", { onclick: cancel }, "Cancel"), h("span", { class: "muted small" }, "Nothing is saved yet")),
+    more("Your wines he's rated", live.map(w => h("div", { class: "item" }, h("div", { class: "grow title" }, w.title), tomPill(w.rating)))),
+    more("To check after saving", ask.map(w => h("div", { class: "item" }, h("div", { class: "grow" }, h("div", { class: "title" }, w.title), h("div", { class: "sub" }, w.why)), tomPill(w.rating)))),
+    more("Ratings he's changed", p.changed.map(w => h("div", { class: "item" }, h("div", { class: "grow title" }, w.name), tomPill(w.from), h("span", {}, "→"), tomPill(w.to)))),
+    more("Worth a look", p.notes.map(w => h("div", { class: "item" }, h("div", { class: "grow" }, h("a", { class: "title", href: w.url, target: "_blank", rel: "noopener" }, w.name), h("div", { class: "sub" }, w.why))))),
+    more("Rows left out", p.left_out.map(w => h("div", { class: "item" }, h("div", { class: "grow title" }, w.name), h("span", { class: "muted small" }, `Row ${w.row}: ${w.why}`))))].filter(Boolean);
 }
 
 function pictureEditor(w, fields) {
@@ -1994,6 +2123,7 @@ async function viewWine(id) {
   page(wineTitle(w),
     wineCard(w, h("div", { class: "row", style: "margin-top:12px" },
       h("button", { class: "primary", onclick: () => stockEditor(w, () => viewWine(id)) }, "✏️ Adjust quantities & locations"))),
+    w.category === "wine" ? tomCard(w, () => viewWine(id)) : null,
     w.category === "wine" ? await researchCard(w, () => viewWine(id)) : null,
     await window.Cellar.locationsCard(w),
     h("div", { class: "card stack" },
@@ -2325,6 +2455,7 @@ async function route() {
     if (view === "receipt") return await viewReceipt();
     if (view === "wines") return await viewWines();
     if (view === "wine") return await viewWine(arg);
+    if (view === "toms-list") return await viewTomList();
     if (view === "depots") return await viewDepots();
     if (view === "depot") return await viewDepot(arg);
     if (view === "displays") return await viewDisplays();
@@ -2340,7 +2471,7 @@ async function route() {
 
 /* ------------------------------------------------------------------ version */
 // The version these screens were built as. If the server is newer, this screen is stale: reload it.
-const APP_VERSION = "0.1.118";
+const APP_VERSION = "0.1.119";
 function versionTag() {
   let el = document.getElementById("app-version");
   if (!el) { el = document.createElement("div"); el.id = "app-version"; document.body.appendChild(el); }

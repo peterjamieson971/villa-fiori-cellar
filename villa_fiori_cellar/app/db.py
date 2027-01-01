@@ -239,6 +239,44 @@ CREATE TABLE IF NOT EXISTS stock_check_scans (
     n        INTEGER NOT NULL,         -- 1 for a scan; a correction when a quantity is set
     ts       REAL NOT NULL
 );
+
+-- Tom Gilbey's list, from the exports Peter uploads. A wine on it is known by its link, never its name.
+CREATE TABLE IF NOT EXISTS tom_wines (
+    url        TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    rating     TEXT NOT NULL,              -- CLASS WITH BELLS ON, CLASS, PASS or ARSE
+    kind       TEXT NOT NULL DEFAULT '',
+    price      TEXT NOT NULL DEFAULT '',
+    vintage    TEXT NOT NULL DEFAULT '',   -- a year, NV, or not given
+    region     TEXT NOT NULL DEFAULT '',
+    country    TEXT NOT NULL DEFAULT '',
+    shop       TEXT NOT NULL DEFAULT '',
+    review     TEXT NOT NULL DEFAULT '',   -- for our own screens only
+    listed     INTEGER NOT NULL DEFAULT 1, -- 0: not in the latest export, rating kept
+    added_at   REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tom_uploads (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    at       REAL NOT NULL,
+    filename TEXT NOT NULL,
+    wines    INTEGER NOT NULL,
+    prev     BLOB                          -- the list before this upload, for Undo (latest upload only)
+);
+-- What we said about a match: yes, it's that wine; or no, it isn't.
+CREATE TABLE IF NOT EXISTS tom_choices (
+    wine_id INTEGER NOT NULL REFERENCES wines(id) ON DELETE CASCADE,
+    url     TEXT NOT NULL,
+    yes     INTEGER NOT NULL,
+    at      REAL NOT NULL,
+    PRIMARY KEY (wine_id, url)
+);
+CREATE TABLE IF NOT EXISTS tom_checks (
+    wine_id INTEGER PRIMARY KEY REFERENCES wines(id) ON DELETE CASCADE,
+    url     TEXT NOT NULL,
+    why     TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS stock_check_scans_shelf ON stock_check_scans(check_id, shelf_id);
 """
 
@@ -287,7 +325,7 @@ MIGRATIONS = [
     ("wines", "starred", "INTEGER NOT NULL DEFAULT 0"),      # your own "Special" mark
     ("wines", "locked", "TEXT NOT NULL DEFAULT ''"),         # fields you typed yourself: the nightly job never overwrites them           # slushy: a picture of what's in it       # guest (iPad or phone) or bar (poured on the handheld)               # standing barcode on the PerfectDraft (VFC-T0001)       # a guest's own phone (Stagger Inn Wi-Fi)  # guest orders come from here first (the bar fridge)
     ("wines", "deep_at", "REAL"),
-    ("wines", "tom_verdict", "TEXT NOT NULL DEFAULT ''"),    # Tom Gilbey Wine Club verdict: CLASS, PASS or ARSE (private: never on the guest menu)
+    ("wines", "tom_verdict", "TEXT NOT NULL DEFAULT ''"),    # his rating, set by tomlist.refresh(); guests only ever learn of CLASS and CLASS WITH BELLS ON
     ("wines", "tom_url", "TEXT NOT NULL DEFAULT ''"),        # link to his page for the wine                            # when the second, harder research pass last tried this wine
 ]
 

@@ -9,7 +9,7 @@
   const BAR_NAME = "The Stagger Inn";
   const CATS = [["cocktails", "Cocktails"], ["draught", "Draught"], ["slushy", "Slushies"], ["wine", "Wine"], ["beer", "Beer"],
     ["cider", "Cider"], ["spirit", "Spirits"], ["soft", "Soft drinks"]];
-  const state = { data: null, cat: null, wt: "", q: "", basket: [], note: "", root: null, mine: [], tracking: null };
+  const state = { data: null, cat: null, tom: false, wt: "", q: "", basket: [], note: "", root: null, mine: [], tracking: null };
 
   /* ---------------------------------------------------------------- small helpers */
 
@@ -97,6 +97,7 @@
   function matches(it, q) {
     const hay = [it.title, it.style, it.region, it.country, it.grapes, it.main_grape, it.blend, it.type_label, it.description, it.colour,
       it.alcohol_free ? "alcohol-free alcohol free 0.0 non-alcoholic" : "",
+      it.tom ? "tom's picks toms picks tom gilbey class" + (it.tom === "bells" ? " with bells on" : "") : "",
       ...(it.ingredients || []).map(i => i.type)].join(" ").toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
   }
@@ -175,11 +176,13 @@
           h("div", { class: "sg-row" }, open.map(openCard)));
       }
       if (!state.cat) { body.append(h("div", { class: "sg-empty" }, "The menu is being got ready.")); return; }
-      const anyAF = state.items.some(i => i.alcohol_free);
+      const anyAF = state.items.some(i => i.alcohol_free), anyTom = state.items.some(i => i.tom);
+      if (!anyTom) state.tom = false;
       body.append(h("div", { class: "sg-chips" },
-        anyAF ? h("button", { class: "sg-chip" + (state.af ? " on" : ""), onclick: () => { state.af = !state.af; drawBody(); } }, "Alcohol-free") : null,
-        cats.map(([k, l]) => h("button", { class: "sg-chip" + (state.cat === k && !state.af ? " on" : ""),
-        onclick: () => { state.cat = k; state.af = false; state.wt = ""; drawBody(); } }, l))));
+        anyAF ? h("button", { class: "sg-chip" + (state.af ? " on" : ""), onclick: () => { state.af = !state.af; state.tom = false; drawBody(); } }, "Alcohol-free") : null,
+        anyTom ? h("button", { class: "sg-chip" + (state.tom ? " on" : ""), onclick: () => { state.tom = !state.tom; state.af = false; drawBody(); } }, "★ Tom's Picks") : null,
+        cats.map(([k, l]) => h("button", { class: "sg-chip" + (state.cat === k && !state.af && !state.tom ? " on" : ""),
+        onclick: () => { state.cat = k; state.af = false; state.tom = false; state.wt = ""; drawBody(); } }, l))));
       if (state.af) {
         // Every alcohol-free drink, whatever it is, grouped as on the menu.
         const af = state.items.filter(i => i.alcohol_free);
@@ -189,6 +192,17 @@
           if (these.length) body.append(h("div", { class: "sg-sec" }, l), h("div", { class: "sg-grid" }, these.map(card)));
         });
         document.querySelectorAll(".sg-side .cat").forEach(b => b.classList.toggle("on", b.dataset.cat === "_af"));
+        return;
+      }
+      if (state.tom) {
+        // Wines Tom Gilbey rates Class or Class with Bells On. The menu never says what he thinks of the rest.
+        body.append(h("h2", { class: "sg-h2" }, "Tom's Picks"), h("div", { class: "sg-lede" }, "Wines we have that Tom Gilbey rates."));
+        [["bells", "Class with Bells On"], ["class", "Class"]].forEach(([k, l]) => {
+          const his = state.items.filter(i => i.tom === k);
+          if (his.length) body.append(h("div", { class: "sg-sec" }, l), h("div", { class: "sg-grid" }, his.map(card)));
+        });
+        document.querySelectorAll(".sg-side .cat").forEach(b => b.classList.toggle("on", b.dataset.cat === "_tom"));
+        const open = document.querySelector(".sg-side .subcats"); if (open) open.classList.remove("show");
         return;
       }
       const label = (CATS.find(([k]) => k === state.cat) || [])[1];
@@ -273,6 +287,7 @@
   function card(it) {
     const pic = picture(it, "sg-pic");
     const tag = it.alcohol_free ? ["0.0%", true] : it.cat === "slushy" ? ["Frozen", true] : it.kind === "tap" ? ["On draught", true] : it.special ? ["House special"] : it.open ? ["Open", true] : null;
+    if (it.tom) pic.append(h("span", { class: "sg-tag tom" + (it.tom === "bells" ? " bells" : "") }, it.tom === "bells" ? "★ Tom: Bells On" : "Tom: Class"));
     if (tag) pic.append(h("span", { class: "sg-tag" + (tag[1] ? " live" : "") }, tag[0]));
     const sub = subOf(it);
     return h("button", { class: "sg-card g-card", onclick: () => openItem(it) }, pic,
@@ -290,7 +305,7 @@
     return WT_ORDER.filter(k => n[k]).map(k => [k, WT_SHORT[k], n[k]]);
   }
   function pickWineType(k) {
-    state.cat = "wine"; state.af = false; state.wt = k; state.q = "";
+    state.cat = "wine"; state.af = false; state.tom = false; state.wt = k; state.q = "";
     const i = document.querySelector(".sg-search input"); if (i) i.value = "";
     state.drawBody();
     const top = document.querySelector(".sg-main, .sg-body"); if (top && top.scrollTo) top.scrollTo({ top: 0, behavior: "smooth" });
@@ -304,9 +319,11 @@
       h("div", { class: "eb" }, till ? "Ordering for guests" : greeting()), h("div", { class: "ttl" }, till ? "Take an order" : BAR_NAME),
       till ? h("div", { class: "eb", style: "margin:-4px 0 10px;text-transform:none;letter-spacing:0" }, "Everything, Private included" + (state.data && !state.data.bar_open ? " · bar closed" : "")) : null,
       state.items.some(i => i.alcohol_free) ? h("button", { class: "cat" + (state.af ? " on" : ""), "data-cat": "_af",
-        onclick: () => { state.af = true; state.q = ""; const i = document.querySelector(".sg-search input"); if (i) i.value = ""; state.drawBody(); } }, "Alcohol-free") : null,
-      cats.map(([k, l]) => [h("button", { class: "cat" + (state.cat === k && !state.af ? " on" : ""), "data-cat": k,
-        onclick: () => { state.cat = k; state.af = false; state.wt = ""; state.q = ""; const i = document.querySelector(".sg-search input"); if (i) i.value = ""; state.drawBody(); } }, l),
+        onclick: () => { state.af = true; state.tom = false; state.q = ""; const i = document.querySelector(".sg-search input"); if (i) i.value = ""; state.drawBody(); } }, "Alcohol-free") : null,
+      state.items.some(i => i.tom) ? h("button", { class: "cat" + (state.tom ? " on" : ""), "data-cat": "_tom",
+        onclick: () => { state.tom = true; state.af = false; state.q = ""; const i = document.querySelector(".sg-search input"); if (i) i.value = ""; state.drawBody(); } }, "★ Tom's Picks") : null,
+      cats.map(([k, l]) => [h("button", { class: "cat" + (state.cat === k && !state.af && !state.tom ? " on" : ""), "data-cat": k,
+        onclick: () => { state.cat = k; state.af = false; state.tom = false; state.wt = ""; state.q = ""; const i = document.querySelector(".sg-search input"); if (i) i.value = ""; state.drawBody(); } }, l),
         // Wine types sit underneath Wine, and show while Wine is open.
         k === "wine" && wineTypes().length > 1 ? h("div", { class: "subcats" }, wineTypes().map(([t, tl, n]) =>
           h("button", { class: "subcat", "data-wt": t, onclick: () => pickWineType(state.wt === t ? "" : t) }, tl, h("span", { class: "n" }, n)))) : null]),

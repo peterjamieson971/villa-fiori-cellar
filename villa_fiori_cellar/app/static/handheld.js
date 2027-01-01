@@ -53,6 +53,8 @@
     box.append(w.label_image ? h("img", { src: "api/labels/" + w.label_image, alt: "" }) : kindIcon(w.category || "wine", Math.round(wpx * 0.45)));
     return box;
   }
+  const tomPill = w => w && w.tom_verdict ? h("span", { class: "hh-pill hh-tom " + { "CLASS WITH BELLS ON": "bells", CLASS: "green", PASS: "grey", ARSE: "red" }[w.tom_verdict] },
+    { "CLASS WITH BELLS ON": "★ Bells On", CLASS: "Class", PASS: "Pass", ARSE: "Arse" }[w.tom_verdict]) : null;      // Tom Gilbey's rating
   const title = w => [w.producer, w.name && w.name !== w.producer ? w.name : ""].filter(Boolean).join(" ") || "Unnamed";
   const K = cat => KINDS[cat] || KINDS.wine;
 
@@ -587,7 +589,7 @@
       list.innerHTML = "";
       if (!q.value.trim()) list.append(...fixed);
       wines.filter(w => w.category !== "keg").slice(0, 30).forEach(w => list.append(h("button", { class: "hh-row", onclick: () => pick({ kind: "item", ref_id: w.id }) },
-        h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)), h("div", { class: "hh-s" }, [K(w.category).label, w.style].filter(Boolean).join(" · "))),
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)), h("div", { class: "hh-s" }, [K(w.category).label, w.style].filter(Boolean).join(" · "))), tomPill(w),
         h("span", { class: "hh-s" }, String(w.in_stock)))));
     };
     q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 200); });
@@ -1205,7 +1207,7 @@
           const full = await api("api/wines/" + w.id);
           if (S.flow && S.flow.mode === "enquire") S.flow.result = { type: "wine", w: full }; else S.scan = { type: "wine", w: full };
           show("scan"); } },
-        h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)), w.vintage ? h("div", { class: "hh-s" }, w.vintage) : null),
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, title(w)), w.vintage ? h("div", { class: "hh-s" }, w.vintage) : null), tomPill(w),
         h("span", { class: "hh-n" }, String(w.n))))) : h("div", { class: "hh-note" }, "Nothing here at the moment."),
       h("div", { class: "hh-grid2" },
         h("button", { class: "hh-btn small tinted", onclick: e => officeLabel("shelves=" + r.shelf.id, e.currentTarget, "this label") }, "Print label"),
@@ -1234,6 +1236,7 @@
           h("div", { style: "font-size:15px;font-weight:600;margin-top:8px" }, `${w.in_stock} ${units(w, w.in_stock)} in stock`))),
       locs.map(l => h("div", { class: "hh-row" }, h("span", { class: "hh-pill " + (l.kind === "fridge" ? "fridge" : "dry") }, l.kind === "fridge" ? "Fridge" : "Dry"),
         h("span", { class: "grow" }, `${l.depot} · ${l.shelf}`), h("span", { class: "hh-n", style: "font-size:17px" }, String(l.n)))),
+      w.tom_verdict ? h("div", { class: "hh-row" }, h("span", { class: "grow hh-s" }, "Tom Gilbey" + (w.tom_vintage && w.tom_vintage !== "NV" && w.tom_vintage !== w.vintage ? ` · tasted the ${w.tom_vintage}` : "")), tomPill(w)) : null,
       w.unplaced ? h("div", { class: "hh-row" }, h("span", { class: "grow hh-s" }, "Not on a shelf"), h("span", { class: "hh-n", style: "font-size:17px" }, String(w.unplaced))) : null,
       w.opened ? h("div", { class: "hh-row" }, h("span", { class: "grow hh-s" }, `Open bottle · about ${w.opened_ml} ml left`),
         h("button", { class: "hh-btn small", onclick: () => levelSheet(w) }, "Correct")) : null);

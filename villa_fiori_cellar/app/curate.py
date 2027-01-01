@@ -487,6 +487,8 @@ async def nightly(entity: str, notify_service: str = "", limit: int | None = Non
             await ha.notify(notify_service, msg + ".", "Cellar overnight")
         except Exception:  # noqa: BLE001
             pass
+    from . import tomlist
+    tomlist.refresh()          # a region or grape filled in overnight can settle a match
     return summary
 
 

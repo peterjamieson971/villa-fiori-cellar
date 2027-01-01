@@ -154,6 +154,7 @@ async def startup() -> None:
     from . import curate as _cur
     _cur.RESEARCH_CFG.update({"api_key": OPTS["anthropic_api_key"], "model": OPTS["research_model"], "label_dir": str(LABEL_DIR)})
     _reprice_old_runs()
+    tomlist.refresh()
     if not ha.MOCK:
         asyncio.create_task(_cur.scheduler(OPTS["ai_task_entity"], ""))   # morning summary on the admin screen only
     asyncio.create_task(_ha_role_sync())
@@ -1086,6 +1087,8 @@ def _wine_summary(w: dict) -> dict:
     out["unplaced"] = unplaced
     out["opened"] = opened["n"]
     out["opened_ml"] = round(opened["ml"])
+    his = tomlist.about(w.get("tom_url") or "")
+    out["tom_vintage"] = his["vintage"] if his else ""
     return out
 
 
@@ -1098,7 +1101,7 @@ def scan(request: Request, code: str):
                 "WHERE s.code=?", (code.upper(),))
     if sh:
         bottles = db.rows(
-            "SELECT w.id, w.producer, w.name, w.vintage, w.colour, COUNT(*) AS n FROM bottles b "
+            "SELECT w.id, w.producer, w.name, w.vintage, w.colour, w.tom_verdict, COUNT(*) AS n FROM bottles b "
             "JOIN wines w ON w.id=b.wine_id WHERE b.shelf_id=? AND b.status='in' "
             "GROUP BY w.id ORDER BY w.producer, w.name", (sh["id"],))
         return {"type": "shelf", "shelf": sh, "wines": bottles,
@@ -1190,15 +1193,13 @@ class WineIn(BaseModel):
     peak_from: str = ""
     peak_to: str = ""
     starred: bool = False
-    tom_verdict: str = ""                    # Tom Gilbey Wine Club: CLASS, PASS or ARSE
-    tom_url: str = ""
 
 
 WINE_FIELDS = ["barcode", "producer", "name", "vintage", "colour", "country", "region", "grapes", "abv",
                "tasting_notes", "food_pairing", "drink_from", "drink_to", "price", "tier", "label_image",
                "category", "style", "size_ml", "description", "options", "untracked", "also_mixer",
                "wine_type", "main_grape", "blend", "grape_source", "alcohol_free", "type_checked",
-               "profile", "about", "peak_from", "peak_to", "starred", "tom_verdict", "tom_url"]
+               "profile", "about", "peak_from", "peak_to", "starred"]
 
 
 def _tidy_wine(data: dict, given: set[str]) -> dict:
@@ -1208,13 +1209,6 @@ def _tidy_wine(data: dict, given: set[str]) -> dict:
     if isinstance(data.get("alcohol_free"), str):
         v = data["alcohol_free"].strip().lower()
         data["alcohol_free"] = None if v == "" else v in ("yes", "true", "1", "y")
-    if isinstance(data.get("tom_verdict"), str):
-        v = data["tom_verdict"].strip().upper()
-        if v not in ("", "CLASS", "PASS", "ARSE"):
-            raise HTTPException(400, "Tom Gilbey verdict must be CLASS, PASS or ARSE")
-        data["tom_verdict"] = v
-    if isinstance(data.get("tom_url"), str) and data["tom_url"].strip() and not data["tom_url"].strip().startswith("https://"):
-        raise HTTPException(400, "Tom Gilbey link must start with https://")
     if isinstance(data.get("options"), str):
         data["options"] = ", ".join(o.strip() for o in data["options"].split(",") if o.strip())
     if data.get("wine_type") and data["wine_type"] not in wt.TYPES:
@@ -1295,6 +1289,7 @@ def wine_get(request: Request, wine_id: int):
         raise HTTPException(404, "No such wine")
     out = _wine_summary(w)
     out["last_bought"] = receipts.last_bought(wine_id)
+    out["tom"] = tomlist.about(w["tom_url"])
     return out
 
 
@@ -1333,6 +1328,7 @@ def wine_create(request: Request, body: WineIn):
     except sqlite3.IntegrityError:
         # Two saves at once (a double tap): the first one won.
         raise already(data.get("barcode") or "")
+    tomlist.refresh()
     hub.push_all({"type": "menu"})
     return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (wid,)))
 
@@ -1377,14 +1373,6 @@ def wine_patch(request: Request, wine_id: int, body: dict):
                 v = wt.parse_profile(v)
             if f in ("untracked", "also_mixer", "alcohol_free", "type_checked", "starred"):
                 v = 1 if v else 0
-            if f == "tom_verdict":
-                v = str(v or "").strip().upper()
-                if v not in ("", "CLASS", "PASS", "ARSE"):
-                    raise HTTPException(400, "Tom Gilbey verdict must be CLASS, PASS or ARSE")
-            if f == "tom_url":
-                v = str(v or "").strip()
-                if v and not v.startswith("https://"):
-                    raise HTTPException(400, "Tom Gilbey link must start with https://")
             if f == "grape_source" and v not in ("label", "region", "you", ""):
                 v = ""
             if f == "wine_type":
@@ -1424,6 +1412,7 @@ def wine_patch(request: Request, wine_id: int, body: dict):
         args.append(time.time())
         with db.tx() as c:
             c.execute(f"UPDATE wines SET {', '.join(sets)} WHERE id=?", (*args, wine_id))
+        tomlist.refresh()
     hub.push_all({"type": "menu"})
     return _wine_summary(db.row("SELECT * FROM wines WHERE id=?", (wine_id,)))
 
@@ -1439,6 +1428,7 @@ async def wine_research(request: Request, wine_id: int):
         raise HTTPException(404, "No such wine")
     try:
         out = await curate.research_one(wine_id, OPTS["ai_task_entity"], "Research now")
+        tomlist.refresh()
     except Exception as e:  # noqa: BLE001
         log.warning("Research failed: %s", e)
         raise HTTPException(502, "Claude couldn't research this wine just now. Try again.")
@@ -2320,7 +2310,9 @@ bar.register(app, require_display_or_admin=require_display_or_admin, require_adm
              web_picture=web_picture, web_pictures=web_pictures)
 from . import levels  # noqa: E402
 levels.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role)
-from . import stockcheck  # noqa: E402
+from . import stockcheck, tomlist  # noqa: E402
+tomlist.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role,
+                 require_admin=require_admin, hub=hub)
 stockcheck.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role, hub=hub)
 phone.register(app, static_dir=STATIC, opts=OPTS, hub=hub)
 from . import reports as _reports  # noqa: E402
