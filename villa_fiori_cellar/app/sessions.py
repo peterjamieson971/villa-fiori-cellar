@@ -133,7 +133,7 @@ def journal(sid: int, closing_at: Optional[float] = None) -> dict:
     # Bottles finished and opened during the session.
     finished = db.rows(
         "SELECT w.id, w.producer, w.name, w.category, COUNT(*) AS n FROM bottles b JOIN wines w ON w.id=b.wine_id "
-        "WHERE b.status='consumed' AND b.removed_at BETWEEN ? AND ? AND w.category != 'keg' GROUP BY w.id ORDER BY n DESC",
+        "WHERE b.status='consumed' AND b.check_id IS NULL AND b.removed_at BETWEEN ? AND ? AND w.category != 'keg' GROUP BY w.id ORDER BY n DESC",
         (s["opened_at"], end))
     opened = db.rows(
         "SELECT w.id, w.producer, w.name, w.category, COUNT(*) AS n FROM bottles b JOIN wines w ON w.id=b.wine_id "
@@ -162,7 +162,7 @@ def reorder(sid: int, start: float, end: float) -> list[dict]:
         e["qty"] += b["qty"]
     used = db.rows(
         "SELECT DISTINCT w.id, w.producer, w.name, w.category FROM bottles b JOIN wines w ON w.id=b.wine_id "
-        "WHERE b.removed_at BETWEEN ? AND ? AND b.status='consumed' AND w.category NOT IN ('keg')", (start, end))
+        "WHERE b.removed_at BETWEEN ? AND ? AND b.status='consumed' AND b.check_id IS NULL AND w.category NOT IN ('keg')", (start, end))
     for w in used:
         left = db.row("SELECT COUNT(*) AS n FROM bottles WHERE wine_id=? AND status='in' AND (level_ml IS NULL OR level_ml > 0)",
                       (w["id"],))["n"]

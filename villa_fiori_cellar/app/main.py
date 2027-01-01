@@ -1102,6 +1102,7 @@ def scan(request: Request, code: str):
             "JOIN wines w ON w.id=b.wine_id WHERE b.shelf_id=? AND b.status='in' "
             "GROUP BY w.id ORDER BY w.producer, w.name", (sh["id"],))
         return {"type": "shelf", "shelf": sh, "wines": bottles,
+                "checked_at": stockcheck.last_checked(sh["id"]),
                 "where": f"{sh['depot']} · {sh['name']}"}
     t = db.row("SELECT * FROM taps WHERE code=?", (code.upper(),))
     if t:
@@ -1121,7 +1122,7 @@ def shelf_history(shelf_id: int, request: Request, limit: int = 40):
     if not db.row("SELECT 1 FROM shelves WHERE id=?", (shelf_id,)):
         raise HTTPException(404, "No such location")
     rows = db.rows(
-        "SELECT l.ts, l.kind, l.wine_id, l.shelf_id, l.from_shelf, l.backfilled, w.producer, w.name, w.vintage, w.category "
+        "SELECT l.ts, l.kind, l.wine_id, l.shelf_id, l.from_shelf, l.backfilled, l.check_id, w.producer, w.name, w.vintage, w.category "
         "FROM stock_log l LEFT JOIN wines w ON w.id=l.wine_id "
         "WHERE l.shelf_id=? OR l.from_shelf=? ORDER BY l.ts DESC, l.id DESC LIMIT 600", (shelf_id, shelf_id))
     where = {r["id"]: f"{r['depot']} · {r['name']}" for r in db.rows(
@@ -1137,6 +1138,7 @@ def shelf_history(shelf_id: int, request: Request, limit: int = 40):
                 kind, other = "moved_in", where.get(r["from_shelf"], "no location")
         last = out[-1] if out else None
         if last and last["kind"] == kind and last["wine_id"] == r["wine_id"] and last["other"] == other \
+                and last["check"] == bool(r["check_id"]) \
                 and abs(last["_ts"] - r["ts"]) < 90:
             last["n"] += 1
             last["_ts"] = r["ts"]
@@ -1146,7 +1148,7 @@ def shelf_history(shelf_id: int, request: Request, limit: int = 40):
         out.append({"ts": r["ts"], "_ts": r["ts"], "kind": kind, "wine_id": r["wine_id"], "n": 1, "other": other,
                     "what": " ".join(x for x in (r["producer"], r["name"] if r["name"] != r["producer"] else "", r["vintage"]) if x) or "Something deleted",
                     "producer": r["producer"] or "", "name": r["name"] or "", "vintage": r["vintage"] or "",
-                    "category": r["category"], "rebuilt": bool(r["backfilled"])})
+                    "category": r["category"], "check": bool(r["check_id"]), "rebuilt": bool(r["backfilled"])})
     for o in out:
         o.pop("_ts")
     return {"events": out}
@@ -2318,6 +2320,8 @@ bar.register(app, require_display_or_admin=require_display_or_admin, require_adm
              web_picture=web_picture, web_pictures=web_pictures)
 from . import levels  # noqa: E402
 levels.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role)
+from . import stockcheck  # noqa: E402
+stockcheck.register(app, require_display_or_admin=require_display_or_admin, require_stock_role=_require_stock_role, hub=hub)
 phone.register(app, static_dir=STATIC, opts=OPTS, hub=hub)
 from . import reports as _reports  # noqa: E402
 _reports.register(app, require_display_or_admin=require_display_or_admin, opts=OPTS)

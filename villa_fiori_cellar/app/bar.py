@@ -982,7 +982,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
             return
         marks = ",".join("?" * len(item_ids))
         b = db.row(f"SELECT b.*, w.size_ml FROM bottles b JOIN wines w ON w.id=b.wine_id WHERE b.wine_id IN ({marks}) "
-                   f"AND b.last_poured_at IS NOT NULL AND (b.status='in' OR b.removed_at > ?) "
+                   f"AND b.last_poured_at IS NOT NULL AND b.check_id IS NULL AND (b.status='in' OR b.removed_at > ?) "
                    f"ORDER BY b.last_poured_at DESC LIMIT 1", (*item_ids, time.time() - 16 * 3600))
         if not b:
             return
@@ -1028,7 +1028,7 @@ def register(app: FastAPI, *, require_display_or_admin, require_admin, require_s
                         if l["mixer_id"]:
                             _unpour(c, [l["mixer_id"]], MIXER_ML * qty)
                     else:
-                        for b in db.rows("SELECT id FROM bottles WHERE wine_id=? AND status='consumed' AND removed_at > ? "
+                        for b in db.rows("SELECT id FROM bottles WHERE wine_id=? AND status='consumed' AND check_id IS NULL AND removed_at > ? "
                                          "ORDER BY removed_at DESC LIMIT ?", (l["ref_id"], o["created_at"] - 5, qty)):
                             c.execute("UPDATE bottles SET status='in', removed_at=NULL WHERE id=?", (b["id"],))
             c.execute("DELETE FROM order_lines WHERE order_id=?", (oid,))

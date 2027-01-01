@@ -207,6 +207,39 @@ CREATE TABLE IF NOT EXISTS wine_suggestions (
     created_at REAL NOT NULL,
     status    TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'accepted', 'rejected'))
 );
+
+-- A stock check counts a shelf (or a depot, shelf by shelf) and trues stock up to what was found.
+-- Nothing but these tables changes until it's applied; undo holds what Apply did to each bottle.
+CREATE TABLE IF NOT EXISTS stock_checks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope       TEXT NOT NULL CHECK (scope IN ('shelf', 'depot')),
+    depot_id    INTEGER,
+    status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'applied', 'undone', 'discarded')),
+    started_at  REAL NOT NULL,
+    finished_at REAL,
+    answers     TEXT NOT NULL DEFAULT '{}',
+    result      TEXT NOT NULL DEFAULT '',
+    undo        TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS stock_check_shelves (
+    check_id   INTEGER NOT NULL REFERENCES stock_checks(id) ON DELETE CASCADE,
+    shelf_id   INTEGER NOT NULL REFERENCES shelves(id) ON DELETE CASCADE,
+    status     TEXT NOT NULL CHECK (status IN ('counting', 'done')),
+    snapshot   TEXT NOT NULL,          -- JSON {item id: how many were on record when counting began}
+    started_at REAL NOT NULL,
+    done_at    REAL,
+    PRIMARY KEY (check_id, shelf_id)
+);
+CREATE TABLE IF NOT EXISTS stock_check_scans (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    check_id INTEGER NOT NULL REFERENCES stock_checks(id) ON DELETE CASCADE,
+    shelf_id INTEGER NOT NULL REFERENCES shelves(id) ON DELETE CASCADE,
+    wine_id  INTEGER REFERENCES wines(id) ON DELETE CASCADE,   -- NULL: a barcode we don't know yet
+    code     TEXT NOT NULL DEFAULT '',
+    n        INTEGER NOT NULL,         -- 1 for a scan; a correction when a quantity is set
+    ts       REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS stock_check_scans_shelf ON stock_check_scans(check_id, shelf_id);
 """
 
 # Columns added after the first release. SQLite has no ADD COLUMN IF NOT EXISTS.
@@ -228,6 +261,7 @@ MIGRATIONS = [
     ("displays", "ip", "TEXT NOT NULL DEFAULT ''"),          # a guest phone's address on the Stagger Inn Wi-Fi
     ("bottles", "opened_at", "REAL"),                        # when the first pour came out of it
     ("bottles", "last_poured_at", "REAL"),
+    ("bottles", "check_id", "INTEGER"),                       # taken off by this stock check: nobody knows when it went
     ("displays", "offline_alert", "INTEGER NOT NULL DEFAULT 0"),
     ("wines", "options", "TEXT NOT NULL DEFAULT ''"),        # choices guests pick from, e.g. "Still, Sparkling"
     ("wines", "untracked", "INTEGER NOT NULL DEFAULT 0"),    # always available, not counted (coffee, tea, water)
@@ -398,6 +432,10 @@ CREATE TRIGGER IF NOT EXISTS stock_log_back AFTER UPDATE OF status ON bottles
     WHEN OLD.status IN ('consumed', 'removed') AND NEW.status = 'in' BEGIN
     DELETE FROM stock_log WHERE id = (SELECT id FROM stock_log WHERE bottle_id = NEW.id AND kind IN ('finished', 'removed') ORDER BY ts DESC, id DESC LIMIT 1);
 END;
+CREATE TRIGGER IF NOT EXISTS bottle_back AFTER UPDATE OF status ON bottles
+    WHEN NEW.status = 'in' AND NEW.check_id IS NOT NULL BEGIN
+    UPDATE bottles SET check_id = NULL WHERE id = NEW.id;
+END;
 CREATE TRIGGER IF NOT EXISTS stock_log_gone AFTER DELETE ON bottles BEGIN
     DELETE FROM stock_log WHERE bottle_id = OLD.id;
 END;
@@ -407,6 +445,8 @@ END;
 def _stock_log_v1(c) -> None:
     fresh = not c.execute("SELECT 1 FROM sqlite_master WHERE name='stock_log'").fetchone()
     c.executescript(STOCK_LOG)
+    if "check_id" not in {r[1] for r in c.execute("PRAGMA table_info(stock_log)").fetchall()}:
+        c.execute("ALTER TABLE stock_log ADD COLUMN check_id INTEGER")      # which stock check made the change
     if fresh:
         # What we can rebuild from the bottles themselves: when each went in, and when each came out.
         # Moves before today weren't recorded, so a moved bottle shows as added where it is now.

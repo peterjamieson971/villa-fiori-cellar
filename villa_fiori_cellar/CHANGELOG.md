@@ -1,3 +1,12 @@
+## 0.1.118
+
+- New Stock check on the handheld's Scan screen. Scan a shelf label, choose that shelf or its whole depot, and scan every bottle. A large number counts down what's left, and a button lists the items still to scan. Scan one and set the number for a case, tap an item that has no barcode, or find it by photo. Scan the shelf's label again to finish it.
+- The review shows only what doesn't match. A bottle found on the wrong shelf becomes a move, an extra one is added (or moved from where the records had it), and each missing bottle is asked about: drunk, a correction, or leave it. A new barcode can be photographed there and then.
+- Nothing changes in stock until you tap Apply, and a whole check can be undone afterwards. The count is saved as you go: Pause, serve an order, and Resume from the Scan screen.
+- If stock changes on a shelf after you counted it, the review asks you to count that item again.
+- Bottles marked as drunk in a stock check don't appear in the night's journal, as nobody knows when they went.
+- Past checks are listed, each location shows when it was last checked, and its history says which changes came from a stock check.
+
 ## 0.1.117
 
 - Handheld Scan: every job now finishes with a big green Finish button at the bottom (with the count, e.g. "Finish · 3 moved") instead of a small End link at the top. Cancel buttons sit in the same place.

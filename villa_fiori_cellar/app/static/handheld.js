@@ -21,6 +21,7 @@
     bag: '<path d="M5 7h14l-1.5 11a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/>',
     chev: '<path d="M9 5l7 7-7 7"/>',
     camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+    tally: '<rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V2.5h6V4M8.5 12.5l2.5 2.5 4.5-5"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     spark: '<path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -73,11 +74,13 @@
   let bannerTimer = null;
   function feedback(ok, text, sub, action) {
     document.querySelectorAll(".hh-flash,.hh-banner").forEach(e => e.remove());
-    root.append(h("div", { class: "hh-flash " + (ok ? "ok" : "bad") }));
+    const warn = ok === "warn", cls = warn ? "warn" : ok ? "ok" : "bad";   // warn: taken, but worth a look
+    if (warn) ok = false;
+    root.append(h("div", { class: "hh-flash " + cls }));
     if (navigator.vibrate) navigator.vibrate(ok ? 35 : [90, 60, 90]);
     tone(ok ? [1320] : [330, 260], ok ? 0.07 : 0.12);
-    const b = h("div", { class: "hh-banner " + (ok ? "ok" : "bad") },
-      ic(ok ? "check" : "x", 22, ok ? "#30d158" : "#ff6961", 3),
+    const b = h("div", { class: "hh-banner " + cls },
+      ic(ok || warn ? "check" : "x", 22, warn ? "#ff9f0a" : ok ? "#30d158" : "#ff6961", 3),
       h("div", { class: "grow" }, text, sub ? h("small", {}, sub) : null),
       action ? h("button", { onclick: () => { b.remove(); action[1](); } }, action[0]) : null);
     root.append(b);
@@ -605,6 +608,7 @@
     move: { title: "Move", first: "Scan where it is now", sub: "The location label it's on", done: "moved", icon: "move", cls: "move" },
     remove: { title: "Remove", first: "Scan the location label", sub: "Where you're taking it from", done: "removed", icon: "minus", cls: "remove" },
     enquire: { title: "Enquire", first: "Scan a location or an item", sub: "See what's there, or all about an item", icon: "search", cls: "enquire" },
+    check: { title: "Stock check", icon: "tally", cls: "check" },
   };
   function startFlow(mode, opts) {
     S.flow = Object.assign({ mode, step: mode === "enquire" ? "scan" : "shelf", shelf: null, count: 0, recent: [], w: null, to: null, photo: false }, opts || {});
@@ -620,6 +624,7 @@
 
   async function flowScan(code) {
     const F = S.flow;
+    if (F.mode === "check") return checkScan(code);
     let r;
     try { r = await api("api/scan?code=" + encodeURIComponent(code)); } catch (e) { feedback(false, e.message); return; }
     if (F.mode === "enquire") return enquireShow(r, code);
@@ -664,6 +669,7 @@
 
   async function flowAdd(w) {
     const F = S.flow;
+    if (F.mode === "check") return checkAdopt(w);      // a stock check only counts; nothing is added yet
     try {
       const out = await api("api/bottles", { method: "POST", body: { wine_id: w.id, shelf_id: F.shelf.id, count: 1 } });
       F.count++; F.recent.unshift({ id: out.id, title: title(out), shelf: F.shelf.id });
@@ -748,7 +754,7 @@
     if (!events.length) return h("div", { class: "hh-note" }, "Nothing has happened here yet.");
     return h("div", { class: "hh-card" }, events.map(e => {
       const [label, tone] = KIND_TXT[e.kind] || [e.kind, "grey"];
-      const sub = [when(e.ts), e.other ? (e.kind === "moved_in" ? "from " : "to ") + e.other : null].filter(Boolean).join(" · ");
+      const sub = [when(e.ts), e.check ? "Stock check" : null, e.other ? (e.kind === "moved_in" ? "from " : "to ") + e.other : null].filter(Boolean).join(" · ");
       return h("div", { class: "hh-row hh-hist" },
         h("span", { class: "hh-pill " + tone }, label),
         h("div", { class: "grow" }, h("div", { class: "hh-t" }, (e.n > 1 ? e.n + " × " : "") + (e.producer || e.name ? title(e) : e.what)), h("div", { class: "hh-s" }, sub)));
@@ -810,13 +816,16 @@
         flowButton("move", "From one place to another", true),
         flowButton("remove", "Take items out of stock", true)),
     ];
+    const open = await api("api/stockcheck").then(r => r.open).catch(() => null);
     return head("Scan", null, "Choose what you're doing").concat([
-      h("div", { class: "hh-flows" },
-        flowButton("add", "Put items on a shelf or in a fridge"),
+      h("div", { class: "hh-flows home" },
+        open ? resumeCard(open) : null,
+        flowButton("add", "Put items away"),
         flowButton("move", "From one place to another"),
         flowButton("remove", "Take items out of stock"),
-        flowButton("enquire", "What's on a location, or all about an item")),
-      h("button", { class: "hh-flowbtn photo", onclick: () => { S.menu = "photo"; show("scan"); } },
+        flowButton("enquire", "A location, or an item"),
+        open ? null : flowButton("check", "Count a shelf or a whole depot")),
+      h("button", { class: "hh-flowbtn photo home", onclick: () => { S.menu = "photo"; show("scan"); } },
         h("span", { class: "ic" }, ic("camera", 26, "currentColor", 2.2)),
         h("span", { class: "tx" }, h("b", {}, "No item barcode"), h("small", {}, "Add, move or remove using a photo")),
         ic("chev", 18, "rgba(235,235,245,.3)", 2.4)),
@@ -826,6 +835,7 @@
   // Every flow screen: the job at the top, the next step in large text, and its buttons at the bottom.
   function flowView(F) {
     const fl = FLOWS[F.mode];
+    if (F.mode === "check") return checkView(F);
     const top = h("div", { class: "hh-flowhead" },
       h("span", { class: "ic " + fl.cls }, ic(F.photo && F.mode !== "enquire" ? "camera" : fl.icon, 18, "currentColor", 2.6)),
       h("b", {}, fl.title + (F.photo ? " by photo" : "")));
@@ -897,6 +907,278 @@
     return [top];
   }
 
+  /* ---------------------------------------------------------------- Stock check
+     Count a shelf, or a whole depot shelf by shelf: scan every bottle, then settle what doesn't match.
+     The server keeps the count as it goes (api/stockcheck), so leaving, a flat battery or a restart loses
+     nothing. Stock changes only when the review is applied, and that can be undone.
+     F.step: shelf (scan a label) | scope (this shelf or the depot) | count | depot | review | result */
+  let checkChain = Promise.resolve();
+  function checkScan(code) {          // one scan at a time, in order, however fast they come
+    return checkChain = checkChain.then(() => checkScanNow(code)).catch(e => feedback(false, e.message));
+  }
+  const many = (n, one, more) => `${n} ${n === 1 ? one : more || one + "s"}`;
+  const fullTitle = x => x.title + (x.vintage ? " " + x.vintage : "");
+
+  function checkTake(c) {             // the server's picture of the check decides which screen this is
+    const F = S.flow;
+    F.c = c; F.list = F.list && !!c.current;
+    F.shelf = c.current ? { id: c.current.id, where: c.current.where } : null;
+    F.step = c.status !== "open" ? "result" : c.current ? "count" : c.scope === "depot" ? "depot" : "review";
+  }
+  async function checkCall(path, body, quiet) {
+    const F = S.flow;
+    try { checkTake(await api(`api/stockcheck/${F.c.id}/${path}`, { method: "POST", body: body || {} })); }
+    catch (e) { feedback(false, e.message); return false; }
+    if (!quiet) await checkShow();
+    return true;
+  }
+  async function checkShow() {
+    const F = S.flow;
+    if (F && F.step === "review") {
+      try { F.rv = await api(`api/stockcheck/${F.c.id}/review`); } catch (e) { feedback(false, e.message); }
+    }
+    return show("scan");
+  }
+  async function checkResume(id) {
+    startFlow("check"); checkTake(await api("api/stockcheck/" + id)); return checkShow();
+  }
+  function resumeCard(c) {
+    const sub = c.scope === "depot" ? `${c.where} · ${c.done} of ${many(c.shelves.length, "shelf", "shelves")} done`
+      : c.current ? `${c.where} · ${c.current.left} left` : `${c.where} · ready to review`;
+    return h("button", { class: "hh-flowbtn check hh-resume", onclick: () => checkResume(c.id) },
+      h("span", { class: "ic" }, ic("tally", 28, "currentColor", 2.2)),
+      h("span", { class: "tx" }, h("b", {}, "Resume stock check"), h("small", {}, sub)),
+      ic("chev", 18, "rgba(235,235,245,.3)", 2.4));
+  }
+
+  async function checkScanNow(code) {
+    const F = S.flow;
+    if (!F || F.mode !== "check") return;
+    if (F.asking) { feedback(false, "Answer the question first"); return; }
+    if (F.step === "result") { feedback(false, "This check is finished", "Tap Done first"); return; }
+    if (F.step === "review") { feedback(false, "You're reviewing", F.c.scope === "depot" ? "Tap Count more to carry on scanning" : "Tap Count again to start the shelf again"); return; }
+    if (F.step === "shelf" || F.step === "scope") {
+      const r = await api("api/scan?code=" + encodeURIComponent(code));
+      if (r.type !== "shelf") { feedback(false, "Scan a shelf label first", "Then the bottles on it"); return; }
+      const d = (await api("api/depots")).depots.find(x => x.id === r.shelf.depot_id);
+      F.pick = { id: r.shelf.id, where: r.where, depot: r.shelf.depot, n: shelfOf(r).n, checked: r.checked_at,
+        shelves: d ? d.shelves.length : 1, all: d ? d.shelves.reduce((a, s) => a + s.bottles, 0) : 0 };
+      F.step = "scope"; feedback(true, r.where); return show("scan");
+    }
+    let r;
+    try { r = await api(`api/stockcheck/${F.c.id}/scan`, { method: "POST", body: { code, shelf_id: F.shelf ? F.shelf.id : null } }); }
+    catch (e) { feedback(false, F.step === "depot" ? "Scan a shelf label first" : e.message, F.step === "depot" ? "Then the bottles on it" : null); return; }
+    const was = F.shelf;
+    checkTake(r.state);
+    await checkEvent(r, was);
+  }
+  async function checkEvent(r, was) {
+    const F = S.flow, cur = F.c.current, last = cur && cur.last;
+    if (r.event === "ok") feedback(true, r.title, cur.left ? `${cur.left} left` : "That's everything we expected");
+    else if (r.event === "extra") feedback("warn", r.title, last && last.want ? `Counted: ${last.got}, expected ${last.want}` : "Counted. Not expected on this shelf");
+    else if (r.event === "unknown") feedback("warn", "New barcode, counted", "Photograph it now, or in the review", ["Photo", () => checkIdentify(r.code, F.shelf)]);
+    else if (r.event === "untracked") feedback(false, r.title, "Always available, so it isn't counted");
+    else if (r.event === "tap") feedback(false, "That's the " + r.title + " label", "Scan a bottle or a shelf");
+    else if (r.event === "outside") feedback(false, r.shelf.where, F.c.scope === "depot" ? "Not in " + F.c.depot.name : "You're checking " + F.c.where);
+    else if (r.event === "done") checkSaid(was);
+    else if (r.event === "empty") return checkDone();
+    else if (r.event === "other" || r.event === "again") return checkNext(r.shelf, r.event === "again");
+    return checkShow();
+  }
+  function checkSaid(was) {
+    const F = S.flow, s = F.c.shelves.find(x => was && x.id === was.id);
+    if (s) feedback(s.short || s.extra ? "warn" : true, s.name + " done", shortExtra(s));
+  }
+  const shortExtra = s => [s.short ? s.short + " short" : null, s.extra ? s.extra + " extra" : null].filter(Boolean).join(", ") || "All there";
+  async function checkAsk(msg, yes) {
+    const F = S.flow; F.asking = true;
+    const ok = await ask(msg, yes); F.asking = false; return ok;
+  }
+  async function checkDone() {
+    const F = S.flow, cur = F.c.current, was = F.shelf;
+    const none = !cur.scanned && cur.want > 0;
+    if (none && !(await checkAsk(`Nothing scanned on ${cur.where}. The records have ${many(cur.want, "bottle")} there. Is it really empty?`, "Yes, it's empty"))) return;
+    if (await checkCall("done", { shelf_id: cur.id, empty: none }, true)) { checkSaid(was); return checkShow(); }
+  }
+  async function checkNext(sh, again) {
+    const F = S.flow, cur = F.c.current;
+    if (again && !(await checkAsk(`You've already counted ${sh.name}. Count it again from the start?`, "Count it again"))) return;
+    if (cur) {
+      if (!(await checkAsk(`Finish ${cur.name} and start ${sh.name}?${cur.left ? ` ${cur.name} still has ${cur.left} left to scan.` : ""}`, "Start " + sh.name))) return;
+      if (!(await checkCall("done", { shelf_id: cur.id, empty: true }, true))) return;
+    }
+    if (await checkCall("shelf", { shelf_id: sh.id })) feedback(true, sh.where);
+  }
+  async function checkCount(wineId) {  // one more of something that has no barcode, or won't scan
+    const F = S.flow;
+    try {
+      const r = await api(`api/stockcheck/${F.c.id}/scan`, { method: "POST", body: { wine_id: wineId, shelf_id: F.shelf.id } });
+      checkTake(r.state); await checkEvent(r, F.shelf);
+    } catch (e) { feedback(false, e.message); }
+  }
+  // A barcode we don't have: photograph the label. Once the item exists, its scans count by themselves.
+  function checkIdentify(code, shelf) { S.flow.adopt = code; S.flow.shelf = shelf; startWizard(code, true); }
+  async function checkAdopt(w) {
+    const F = S.flow, byCode = F.adopt; F.adopt = null;
+    if (!byCode) return checkCount(w.id);
+    checkTake(await api("api/stockcheck/" + F.c.id));
+    feedback(true, title(w), "Identified and counted");
+    return checkShow();
+  }
+  function numberSheet(x, start, save) {
+    let n = start;
+    const num = h("b", {}, String(n)), set = v => { n = Math.max(0, Math.min(500, v)); num.textContent = String(n); };
+    const s = sheet("How many on this shelf?",
+      h("div", { class: "hh-t", style: "margin-top:-4px" }, fullTitle(x)),
+      x.want != null ? h("div", { class: "hh-s" }, x.want ? many(x.want, "bottle") + " on record" : "None on record here") : null,
+      h("div", { class: "hh-num" }, h("button", { "aria-label": "One fewer", onclick: () => set(n - 1) }, "−"), num, h("button", { "aria-label": "One more", onclick: () => set(n + 1) }, "+")),
+      h("div", { class: "hh-grid2" },
+        x.want ? h("button", { class: "hh-btn", onclick: () => set(x.want) }, "All " + x.want) : h("button", { class: "hh-btn", onclick: () => set(0) }, "None"),
+        h("button", { class: "hh-btn", onclick: () => set(n + 6) }, "+ 6")),
+      h("button", { class: "hh-btn primary big wide", onclick: async () => { s.close(); await save(n); } }, "Save"));
+  }
+  const checkNumber = (x, start) => numberSheet(x, start, async n => {
+    if (await checkCall("count", { shelf_id: S.flow.shelf.id, wine_id: x.wine_id, n })) feedback(true, fullTitle(x), `${n} counted`);
+  });
+
+  function checkView(F) {
+    const big = (text, cls, fn, icon) => h("button", { class: "hh-btn big wide " + (cls || ""), onclick: fn }, icon ? ic(icon, 20, "currentColor", 2.4) : null, text);
+    const bar = (...b) => h("div", { class: "hh-cta" }, ...b.filter(Boolean));
+    const quit = () => { S.flow = null; show("scan"); };
+    const top = pause => h("div", { class: "hh-flowhead" }, h("span", { class: "ic check" }, ic("tally", 18, "currentColor", 2.4)),
+      h("b", { class: "grow" }, "Stock check"),
+      pause ? h("button", { class: "hh-btn small", onclick: () => { quit(); feedback(true, "Saved", "Carry on from the Scan screen any time"); } }, "Pause") : null);
+    const where = (t, s) => h("div", {}, h("div", { class: "hh-big" }, t), s ? h("div", { class: "hh-s", style: "font-size:14px" }, s) : null);
+    const checked = t => t ? "last checked " + when(t).replace(/^(Today|Yesterday)/, c => c.toLowerCase()) : "never checked";
+    const C = F.c;
+
+    if (F.step === "shelf") {
+      const past = h("div");
+      api("api/stockcheck").then(({ recent }) => { if (recent.length) past.append(h("div", { class: "hh-sec", style: "margin-bottom:8px" }, "Past checks"),
+        h("div", { class: "hh-card" }, recent.slice(0, 8).map(r => h("button", { class: "hh-row", onclick: () => checkResume(r.id) },
+          h("div", { class: "grow" }, h("div", { class: "hh-t" }, r.where), h("div", { class: "hh-s" }, when(r.finished_at) + " · " + (r.status === "undone" ? "undone" : checkSummary(r.result)))),
+          ic("chev", 18, "rgba(235,235,245,.3)", 2.4))))); }).catch(() => {});
+      return [top(), h("div", { class: "hh-ready" }, h("div", { class: "hh-ring" }, h("span", {}, ic("scan", 48, "#0a84ff", 1.8))),
+          h("div", {}, h("div", { class: "hh-big" }, "Scan a shelf label"), h("div", { class: "hh-s hh-bigsub" }, "Then choose that shelf, or its whole depot"))),
+        past, bar(big("Cancel", "", quit))];
+    }
+    if (F.step === "scope") {
+      const p = F.pick;
+      const go = scope => async () => {
+        try { checkTake(await api("api/stockcheck/start", { method: "POST", body: { shelf_id: p.id, scope } })); } catch (e) { feedback(false, e.message); return; }
+        checkShow();
+      };
+      return [top(), h("div", { class: "hh-card pad hh-confirm" }, h("div", { class: "hh-s" }, "You scanned"), h("div", { class: "hh-big" }, p.where),
+          h("div", { class: "hh-s" }, `${many(p.n, "bottle")} on record · ${checked(p.checked)}`)),
+        h("div", { class: "hh-flows" },
+          h("button", { class: "hh-flowbtn check", onclick: go("shelf") }, h("span", { class: "tx" }, h("b", {}, "Check this shelf"), h("small", {}, many(p.n, "bottle"))), ic("chev", 18, "rgba(235,235,245,.3)", 2.4)),
+          p.shelves > 1 ? h("button", { class: "hh-flowbtn check", onclick: go("depot") }, h("span", { class: "tx" }, h("b", {}, "Check the whole depot"), h("small", {}, `${p.depot}: ${many(p.shelves, "shelf", "shelves")}, ${many(p.all, "bottle")}`)), ic("chev", 18, "rgba(235,235,245,.3)", 2.4)) : null),
+        bar(big("Cancel", "", quit))];
+    }
+
+    if (F.step === "count") {
+      const k = C.current, L = k.last, over = k.counted.filter(x => x.got > x.want);
+      const row = (x, n, extra) => h("button", { class: "hh-row", onclick: () => x.wine_id ? checkNumber(x, extra ? x.got : x.got + 1) : checkIdentify(x.code, F.shelf) },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, fullTitle(x)),
+          h("div", { class: "hh-s" }, !x.wine_id ? "New barcode: tap to photograph it" : extra ? (x.want ? `${x.got} counted, ${x.want} expected` : "Not expected here") : x.barcode ? `${x.got} of ${x.want} scanned` : `${x.got} of ${x.want} · no barcode, tap to count it`)),
+        h("span", { class: "hh-n" + (extra ? " hh-over" : "") }, n));
+      const list = !F.list ? null : [
+        k.remaining.length ? [h("div", { class: "hh-sec" }, "Still to scan"), h("div", { class: "hh-card" }, k.remaining.map(x => row(x, String(x.want - x.got))))] : null,
+        over.length || k.unknown.length ? [h("div", { class: "hh-sec" }, "Extra"), h("div", { class: "hh-card" },
+          over.map(x => row(x, "+" + (x.got - x.want), true)), k.unknown.map(u => row({ code: u.code, title: "Barcode " + u.code }, "+" + u.n, true)))] : null];
+      return [top(true), where(k.where, C.scope === "depot" ? `Shelf ${C.done + 1} of ${C.shelves.length}` : null),
+        h("div", { class: "hh-left" + (k.left ? "" : " all") }, h("b", {}, k.left ? String(k.left) : k.want ? "All there" : k.scanned ? String(k.scanned) : "0"),
+          h("span", {}, k.left ? "left to scan" : k.want ? "" : k.scanned ? "found, none expected" : "expected here")),
+        k.want ? h("div", { class: "hh-bar hh-prog" }, h("div", { style: `width:${Math.round(100 * k.found / k.want)}%;background:${k.left ? "var(--tint)" : "var(--green)"}` })) : null,
+        h("div", { class: "hh-s", style: "font-size:14px;padding:0 4px" }, (k.want ? `${k.found} of ${k.want} scanned` : "Scan anything that's on it") + (k.scanned > k.found ? ` · ${k.scanned - k.found} extra` : "")),
+        L ? h("button", { class: "hh-card pad hh-last", onclick: () => L.wine_id ? checkNumber(L, L.got) : checkIdentify(L.code, F.shelf) },
+          h("div", { class: "hh-s" }, "Last scanned"),
+          h("div", { class: "row between" }, h("span", { class: "hh-t", style: "font-size:18px" }, fullTitle(L)), h("span", { class: "hh-pill " + (L.got > L.want ? "orange" : "green") }, L.want ? `${L.got} of ${L.want}` : many(L.got, "extra", "extra"))),
+          h("div", { class: "hh-s" }, L.wine_id ? "Tap to set how many" : "Tap to photograph the label")) : null,
+        k.remaining.length || over.length || k.unknown.length ? h("button", { class: "hh-btn tinted wide", onclick: () => { F.list = !F.list; show("scan"); } }, F.list ? "Hide the list" : k.left ? `Show the ${k.left} left` : "Show the extras") : null,
+        list,
+        h("button", { class: "hh-btn small tinted wide", onclick: () => { F.adopt = null; findByPhoto(w => checkCount(w.id), r => startWizardFromLabel(r)); } }, ic("camera", 18, "currentColor", 2.2), "Won't scan? Find it by photo"),
+        bar(h("div", { class: "hh-grid2" },
+          h("button", { class: "hh-btn big", disabled: !L, onclick: () => checkCall("undo-scan", { shelf_id: k.id }) }, "Undo last"),
+          h("button", { class: "hh-btn big good", onclick: checkDone }, ic("check", 20, "currentColor", 2.4), "Shelf done")))];
+    }
+
+    if (F.step === "depot") {
+      const all = C.done === C.shelves.length;
+      return [top(true), where(C.depot.name, `${C.done} of ${many(C.shelves.length, "shelf", "shelves")} done`),
+        all ? null : h("div", { class: "hh-context" }, ic("scan", 16, "#409cff", 2.4), h("span", { class: "grow" }, h("b", {}, "Scan the next shelf's label"))),
+        h("div", { class: "hh-card" }, C.shelves.map(s => h("button", { class: "hh-row", onclick: () => checkNext(s, s.status === "done") },
+          s.status === "done" ? ic("check", 20, "#30d158", 3) : h("span", { class: "hh-todo" }),
+          h("div", { class: "grow" }, h("div", { class: "hh-t" }, s.name), h("div", { class: "hh-s" }, s.status === "done" ? `${s.scanned} counted` : `${many(s.want, "bottle")} · ${checked(s.checked_at)}`)),
+          s.status === "done" ? h("span", { class: "hh-pill " + (s.short || s.extra ? "orange" : "green") }, shortExtra(s)) : ic("chev", 18, "rgba(235,235,245,.3)", 2.4)))),
+        bar(C.done ? big(all ? "Review" : "Review what's done", all ? "primary" : "", () => { F.step = "review"; checkShow(); }) : null,
+          big("Drop this check", "danger", () => checkDrop(quit)))];
+    }
+    if (F.step === "review") return checkReview(F, { top, bar, big, where, quit });
+
+    // result
+    const R = C.result || { lines: [] };
+    return [top(), where(C.where, when(C.finished_at)),
+      h("div", { class: "hh-left all" + (C.status === "undone" ? " off" : "") }, h("b", { class: "sm" }, C.status === "undone" ? "Undone" : R.left ? "Updated" : "Stock is up to date")),
+      C.status === "undone" ? h("div", { class: "hh-s" }, "Stock was put back as it was before this check. This is what it had found.") : null,
+      h("div", { class: "hh-card" }, [["Counted", R.counted], ["Moved from another shelf", R.moved], ["Given a shelf", R.placed], ["Added", R.added], ["Marked as drunk", R.drunk], ["Taken off as a correction", R.corrected], ["Left as it was", R.left]]
+        .filter(([l, n]) => n || l === "Counted").map(([l, n]) => h("div", { class: "hh-row" }, h("span", { class: "grow" }, l), h("span", { class: "hh-n" }, String(n || 0))))),
+      R.lines.length ? [h("div", { class: "hh-sec" }, "What changed"), h("div", { class: "hh-card" }, R.lines.map(x => h("div", { class: "hh-row" },
+        h("div", { class: "grow" }, h("div", { class: "hh-t" }, (x.n > 1 ? x.n + " × " : "") + fullTitle(x)), h("div", { class: "hh-s" }, x.text + " · " + x.where)))))] : null,
+      bar(C.status === "applied" && R.lines.length ? big("Undo this check", "", async () => {
+          if (await checkAsk("Put stock back as it was before this check?", "Undo it") && await checkCall("undo")) feedback(true, "Undone", "Stock is as it was before");
+        }) : null, big("Done", "primary", quit))];
+  }
+  const checkSummary = R => [`${R.counted} counted`, R.moved && R.moved + " moved", R.added && R.added + " added", R.drunk + R.corrected && (R.drunk + R.corrected) + " taken off"].filter(Boolean).join(", ");
+  async function checkDrop(quit) {
+    if (!(await checkAsk("Drop this stock check? The count is lost, and stock stays as it is.", "Drop it"))) return;
+    try { await api(`api/stockcheck/${S.flow.c.id}/discard`, { method: "POST", body: {} }); } catch (e) { feedback(false, e.message); return; }
+    quit(); feedback(true, "Dropped", "Nothing was changed");
+  }
+
+  // The review: only what doesn't match. Missing bottles are asked about one by one; the rest come with the likely answer.
+  function checkReview(F, { top, bar, big, where, quit }) {
+    const V = F.rv || { lines: [], need: 0, changes: 0 }, id = F.c.id;
+    const send = async (path, body) => { try { F.rv = await api(`api/stockcheck/${id}/${path}`, { method: "POST", body }); } catch (e) { feedback(false, e.message); return checkShow(); } return show("scan"); };
+    const say = (l, doing, which) => send("answer", { key: l.key, do: doing, which: which || l.which || null });
+    const HEAD = {
+      changed: l => `Changed since you counted · ${l.shelf.where}`, missing: l => `Missing from ${l.shelf.where}`, new: l => `New barcode on ${l.shelf.where}`,
+      move: l => "In the wrong place", elsewhere: l => `Extra on ${l.shelf.where}`, unplaced: l => "In stock, but not on any shelf", extra: l => `Extra on ${l.shelf.where}`,
+    };
+    const choose = l => { const s = sheet(fullTitle(l), h("div", { class: "hh-s", style: "margin-top:-4px" }, HEAD[l.kind](l)),
+      l.options.map(o => h("button", { class: "hh-btn big wide" + (o.do === l.do ? " primary" : ""), onclick: () => { s.close(); say(l, o.do); } }, o.label))); };
+    const seg = (opts, on, pick) => h("div", { class: "hh-seg" }, opts.map(([v, t]) => h("button", { class: v === on ? "on" : "", onclick: () => pick(v) }, t)));
+    const card = l => {
+      const name = h("div", { class: "hh-t", style: "font-size:18px" }, (l.n > 1 ? l.n + " × " : "") + fullTitle(l) + (l.of > 1 ? ` · ${l.i}\u00a0of\u00a0${l.of}` : ""));
+      const body = l.kind === "changed" ? [h("div", { class: "hh-s" }, `You counted ${l.counted}. The records went from ${l.was} to ${l.now} since. How many are there now?`),
+          big("Count it again", "primary", () => numberSheet({ title: l.title, vintage: l.vintage, want: l.now }, l.now, n => send("recount", { shelf_id: l.shelf.id, wine_id: l.wine_id, n })))]
+        : l.kind === "missing" ? [h("div", { class: "hh-s" }, "What happened to it?"),
+          seg([["drunk", "Drunk"], ["correction", "Correction"], ["keep", "Leave it"]], l.do, v => say(l, v)),
+          l.which_options && l.do && l.do !== "keep" ? seg([["open", "The open one"], ["sealed", "A sealed one"]], l.which, v => say(l, l.do, v)) : null]
+        : l.kind === "new" ? [h("div", { class: "hh-s" }, l.do === "ignore" ? "Ignoring it" : "We don't have this barcode. Photograph the label to add it."),
+          h("div", { class: "hh-grid2" }, h("button", { class: "hh-btn primary", onclick: () => checkIdentify(l.code, l.shelf) }, ic("camera", 18, "currentColor", 2.2), "Photo"),
+            h("button", { class: "hh-btn" + (l.do === "ignore" ? " good" : ""), onclick: () => say(l, "ignore") }, l.do === "ignore" ? "Ignored" : "Ignore it"))]
+        : [h("div", { class: "hh-s" }, l.kind === "move" ? `On record on ${l.from.where}, found on ${l.to.where}` : l.kind === "unplaced" ? `Found on ${l.shelf.where}`
+            : l.kind === "elsewhere" ? (l.do ? "On record on another shelf" : "On record in more than one place. Where did it come from?") : "Not on record anywhere else"),
+          h("button", { class: "hh-answer" + (l.do ? "" : " ask"), onclick: () => choose(l) }, h("span", { class: "grow" }, l.do ? l.options.find(o => o.do === l.do).label : "Choose"), ic("chev", 16, "currentColor", 2.6))];
+      return h("div", { class: "hh-card pad hh-diff " + (l.need ? "need" : l.kind) }, h("div", { class: "hh-s" }, HEAD[l.kind](l)), name, body);
+    };
+    const n = V.lines.length;
+    return [top(true), where(n ? many(n, "difference") : "Everything matches", n ? (V.need ? `${V.need} still to answer` : "All answered. Nothing changes until you apply it.") : `${many(V.counted || 0, "bottle")} counted, and the records agree`),
+      n ? V.lines.map(card) : h("div", { class: "hh-ready" }, h("div", { class: "hh-ring still" }, h("span", {}, ic("check", 48, "#30d158", 2.4)))),
+      bar(big(V.need ? `${V.need} still to answer` : V.changes ? `Apply ${many(V.changes, "change")}` : "Finish", "primary", async () => {
+          if (V.need) { const el = main.querySelector(".hh-diff.need"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+          try { checkTake(await api(`api/stockcheck/${id}/apply`, { method: "POST", body: { sig: V.sig } })); } catch (e) { feedback(false, e.message); return checkShow(); }
+          feedback(true, V.changes ? "Stock updated" : "Stock check done", F.c.where); main.scrollTop = 0; await show("scan"); main.scrollTop = 0;
+        }),
+        h("div", { class: "hh-grid2" },
+          h("button", { class: "hh-btn", onclick: async () => {
+            if (F.c.scope === "depot") { F.step = "depot"; return show("scan"); }
+            if (await checkAsk(`Count ${F.c.where} again from the start?`, "Count it again")) checkCall("shelf", { shelf_id: F.c.shelves[0].id });
+          } }, F.c.scope === "depot" ? "Count more" : "Count again"),
+          h("button", { class: "hh-btn danger", onclick: () => checkDrop(quit) }, "Drop check")))];
+  }
+
   function enquireView(F) {
     const R = F.result;
     const ask = h("div", { class: "hh-context" }, ic("scan", 16, "#409cff", 2.4), h("span", { class: "grow" }, "Scan another location or item any time"));
@@ -917,7 +1199,8 @@
   function shelfView(r) {
     return [
       h("div", {}, h("div", { style: "font-size:22px;font-weight:700" }, r.where),
-        h("div", { class: "hh-s", style: "font-size:14px" }, `${r.shelf.kind === "fridge" ? "Fridge" : "Dry storage"} · ${r.wines.length} kind${r.wines.length === 1 ? "" : "s"}`)),
+        h("div", { class: "hh-s", style: "font-size:14px" }, `${r.shelf.kind === "fridge" ? "Fridge" : "Dry storage"} · ${r.wines.length} kind${r.wines.length === 1 ? "" : "s"}`),
+        h("div", { class: "hh-s", style: "font-size:14px" }, r.checked_at ? "Last checked " + when(r.checked_at).replace(/^(Today|Yesterday)/, c => c.toLowerCase()) : "Never stock checked")),
       r.wines.length ? h("div", { class: "hh-card" }, r.wines.map(w => h("button", { class: "hh-row", onclick: async () => {
           const full = await api("api/wines/" + w.id);
           if (S.flow && S.flow.mode === "enquire") S.flow.result = { type: "wine", w: full }; else S.scan = { type: "wine", w: full };
@@ -1193,7 +1476,7 @@
         h("div", { style: "display:flex;gap:12px;align-items:center" }, picture({ label_image: z.label, category: z.kind, colour: f.colour }, 72, 96),
           h("div", { style: "font-size:19px;font-weight:700;line-height:1.25" }, title(f))),
         h("div", { class: "hh-card pad" }, rows.length ? rows : h("div", { class: "hh-s" }, "Nothing read yet")),
-        h("div", { class: "hh-s", style: "font-size:14px" }, "OK adds one to " + S.flow.shelf.where + "."),
+        h("div", { class: "hh-s", style: "font-size:14px" }, S.flow.mode === "check" ? "OK counts it on " + S.flow.shelf.where + "." : "OK adds one to " + S.flow.shelf.where + "."),
         h("div", { class: "hh-cta" }, ok, h("button", { class: "hh-btn big wide", onclick: () => { z.editing = true; show("add"); } }, "Edit details"))];
     }
     const LABEL = { producer: k.producer, name: k.name, vintage: k.vintage || "Vintage", style: "Style", colour: "Colour", wine_type: "Type", main_grape: "Main grape", alcohol_free: "Alcohol-free", region: "Region", country: "Country", grapes: "Grapes", abv: "ABV", drink_from: "Drink from", drink_to: "Drink until" };
