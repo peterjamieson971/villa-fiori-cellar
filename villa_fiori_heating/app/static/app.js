@@ -704,7 +704,7 @@
         s.mode === k ? icEl("check", 26, "none") : icEl(icon, 26, col, 2.2), label, h("small", {}, sub)))),
       h("div", { class: "muted", style: "font-size:14px;margin-top:12px;line-height:1.5" },
         s.mode === "control"
-          ? `The Hive is held at ${Number(s.floor).toFixed(0)}° as a safety net. When ${s.strategy === "rooms" ? "the rooms need" : "the chosen room needs"} heat, the app asks the Hive for a 30-minute boost and keeps renewing it; when the room is warm it cancels the boost. If the app ever stops, the boost runs out and the house sits at ${Number(s.floor).toFixed(0)}°.`
+          ? `The Hive is held at ${Number(s.floor)}° as a safety net. When ${s.strategy === "rooms" ? "the rooms need" : "the chosen room needs"} heat, the app asks the Hive for a 30-minute boost and keeps renewing it; when the room is warm it cancels the boost. If the app ever stops, the boost runs out and the house sits at ${Number(s.floor)}°.`
           : s.mode === "watch" ? "Watching: the app decides what it would do and logs it, but the Hive keeps running on its own schedule. A good way to check it behaves before letting it take over."
           : "Off: the app only records temperatures. The Hive runs on its own schedule."));
     const num = (key, label, sub, step, unit, min, max) => h("div", { class: "set" },
@@ -746,7 +746,7 @@
     const scrim = h("div", { class: "scrim" });
     scrim.append(h("div", { class: "sheet" },
       h("h2", {}, "Let the app run the heating?"),
-      h("p", { class: "muted", style: "line-height:1.5" }, `The Hive will switch to manual at ${Number(s.floor).toFixed(0)}° (the safety net) and the boiler will follow ${S.state && S.state.source_name || "the chosen thermometer"} and the schedule here. Set it back to Watch or Off at any time and the Hive returns to its own schedule.`),
+      h("p", { class: "muted", style: "line-height:1.5" }, `The Hive will switch to manual at ${Number(s.floor)}° (the safety net) and the boiler will follow ${S.state && S.state.source_name || "the chosen thermometer"} and the schedule here. Set it back to Watch or Off at any time and the Hive returns to its own schedule.`),
       h("div", { class: "btns" },
         h("button", { class: "btn primary", onclick: () => { scrim.remove(); saveSettings({ mode: "control" }, "The app is now running the heating"); } }, "Yes, take over"),
         h("button", { class: "btn", onclick: () => scrim.remove() }, "Not yet"))));

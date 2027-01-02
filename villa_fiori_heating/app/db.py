@@ -48,6 +48,7 @@ DEFAULTS: dict[str, Any] = {
     "min_off": 6,                       # minutes: once off, stay off at least this long
     "boost_temp": 25.0,                 # what the Hive is asked for while we want heat
     "floor": 15.0,                      # the Hive's own setting while we don't (also the safety net)
+    "valve_opens_at": -0.4,             # °C from target at which a radiator valve opens; kept there, as updates reset it. None: leave alone
     "away_temp": 15.0,                  # target when the house is set to Away
     "stale_minutes": 90,                # a thermometer quieter than this is ignored
     "room_stale_minutes": 240,          # a room whose thermostat and valve have both shown no change for this long stops counting

@@ -111,6 +111,9 @@ def is_in_use(st: dict[str, Any]) -> bool:
 
 LOW_BATTERY = 20
 VALVE_GRACE_S = 15 * 60      # a cold room's valve has this long to open before the boiler stops running for it
+VALVE_ASK_S = 3 * 60         # shut this long while its room is cold: ask the valve itself, in case its last message was missed
+VALVE_ASK_EVERY_S = 5 * 60
+OPENS_AT_RETRY_S = 15 * 60   # putting a valve's opening point back: try again after this long
 VALVE_DONE_S = 5 * 60        # a valve shut this long just short of its target: the room has had its heat
 # Rooms that fire the boiler on their own when they ask for heat. Everything else is a "smaller" room.
 # Peter's focus rooms (28 Dec 2026): the Majlis, his office, the snug and the dining room.
@@ -242,6 +245,9 @@ class Controller:
         self.room_want: dict[str, bool] = {}          # rooms deciding: is this room asking for heat
         self.shut_since: dict[str, float] = {}        # rooms wanting heat with their valve shut, since when
         self.stuck: set[str] = set()                  # of those, the ones given up on (and logged)
+        self.asked: dict[str, float] = {}             # valves asked what they're really doing, when
+        self.opens_at_sent: dict[str, float] = {}     # valves whose opening point was put back, when
+        self.opens_at_logged: dict[str, float] = {}
         self.minor_cold: set[str] = set()             # smaller rooms below their frost floor
         self.pushed: dict[str, tuple[str, float]] = {}  # comfort plan: (period key, temperature) last sent to each valve
         self._pushed_saved: dict[str, tuple[str, float]] | None = None  # what's on disk; None until it's been read back
@@ -343,6 +349,32 @@ class Controller:
                         "idle_min": 0 if on else round((now - r["last_active"]) / 60),
                         "on": [o.get("attributes", {}).get("friendly_name") or o["entity_id"] for o in on]})
         return out
+
+    # ------------------------------------------------------------------ looking after the valves
+    async def _ask_valve(self, device: str) -> None:
+        """Have a valve report what it's doing now. Its "open" message can get lost, leaving it looking shut for hours."""
+        try:
+            await ha.call_service("mqtt", "publish", {"topic": f"zigbee2mqtt/{device}/get", "payload": '{"running_state": ""}'})
+        except Exception as e:  # noqa: BLE001  (only a question: the 15 minutes' grace still applies)
+            log.warning("couldn't ask %s what it's doing: %s", device, e)
+
+    async def _keep_opening_point(self, slug: str, name: str, states: list[dict[str, Any]], s: dict[str, Any], now: float) -> None:
+        """How far below its target a room gets before its valve opens. Pairing a valve or updating its firmware
+        puts this back to a full degree, which is too late for the boiler's own rule, so put it right."""
+        want = _num(s.get("valve_opens_at"))
+        ent = f"number.{slug}_radiator_temperature_accuracy"
+        have = _num((next((x for x in states if x["entity_id"] == ent), None) or {}).get("state"))
+        if want is None or have is None or abs(have - want) < 0.05 or now - self.opens_at_sent.get(slug, -1e9) < OPENS_AT_RETRY_S:
+            return
+        self.opens_at_sent[slug] = now
+        try:
+            await ha.call_service("number", "set_value", {"entity_id": ent, "value": want})
+        except Exception as e:  # noqa: BLE001  (asleep or mid-update: it's tried again)
+            log.warning("couldn't set %s: %s", ent, e)
+            return
+        if now - self.opens_at_logged.get(slug, -1e9) > 6 * 3600:
+            self.opens_at_logged[slug] = now
+            db.log_event("valve", f"{name} radiator valve was set to open {-have:.1f}° below target (a firmware update or pairing resets it). Put back to {-want:.1f}°")
 
     # ------------------------------------------------------------------ radiators (rooms with valves / thermostats)
     async def radiators(self, s: dict[str, Any] | None = None, states: list[dict[str, Any]] | None = None,
@@ -447,6 +479,8 @@ class Controller:
                     want = False
             else:
                 want = False
+            if log_changes and controlling and valve_ok:
+                await self._keep_opening_point(slug, name, states, s, now)
             # A radiator whose valve is shut can't warm its room, so the boiler doesn't run for it.
             stuck, stuck_why = False, None
             shut_valve = not sensor_only and va.get("hvac_action") == "idle"     # only when the valve says so
@@ -463,8 +497,12 @@ class Controller:
             if log_changes:
                 if (want or stuck) and shut_valve:
                     self.shut_since.setdefault(slug, now)
+                    if controlling and now - self.shut_since[slug] >= VALVE_ASK_S and now - self.asked.get(slug, 0) >= VALVE_ASK_EVERY_S:
+                        self.asked[slug] = now
+                        await self._ask_valve(vname)
                 else:
                     self.shut_since.pop(slug, None)
+                    self.asked.pop(slug, None)
                 if stuck and slug not in self.stuck:
                     self.stuck.add(slug)
                     db.log_event("valve", stuck_why + ". Not running the boiler for it")

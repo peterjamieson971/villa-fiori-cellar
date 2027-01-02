@@ -477,11 +477,11 @@ asyncio.run(_guest_rooms_test())
 async def _room_off_test():
     from datetime import datetime as _dt
     db.put("room_off_temp", 16.0); db.put("room_kinds", {"guest_room_1": "main"})
-    ha.mock_set("climate.guest_room_1_radiator", "heat", friendly_name="Guest Room 1 Radiator", current_temperature=12.0, temperature=19,
-                hvac_action="heating", hvac_modes=["off", "auto", "heat"])
+    noon = _dt.now().replace(hour=14, minute=0, second=0, microsecond=0).timestamp()
+    ha.mock_set("climate.guest_room_1_radiator", "heat", age_s=time.time() - noon, friendly_name="Guest Room 1 Radiator", current_temperature=12.0,
+                temperature=19, hvac_action="heating", hvac_modes=["off", "auto", "heat"])
     ha.mock_set("input_boolean.guest_room_1_occupied", "on")
     c = control.Controller()
-    noon = _dt.now().replace(hour=14, minute=0, second=0, microsecond=0).timestamp()
     c.now = lambda: noon
     db.put("rooms_off", [])
     r = {x["slug"]: x for x in await c.radiators(log_changes=True)}["guest_room_1"]
@@ -682,6 +682,59 @@ async def _shut_valve_test():
     check(st["demand"] and st["minor_cold"] == ["utility"], "below the floor it turns the boiler on by itself")
 
 asyncio.run(_shut_valve_test())
+
+async def _valve_care_test():
+    """A valve's lost "open" message, and the opening point a firmware update resets."""
+    for k in list(ha.mock_states):
+        if k.startswith(("climate.", "sensor.", "select.", "number.")) and k != "climate.thermostat_1":
+            ha.mock_states.pop(k)
+    hive()
+    t = [time.time()]
+    def room(tv, action, acc=None):
+        age = time.time() - t[0]
+        ha.mock_set("climate.office_radiator", "heat", age_s=age, friendly_name="Office Radiator", current_temperature=tv, temperature=20, hvac_action=action)
+        ha.mock_set("sensor.office_thermostat_temperature", tv, age_s=age, device_class="temperature", friendly_name="Office Thermostat Temperature")
+        if acc is not None:
+            ha.mock_set("number.office_radiator_temperature_accuracy", acc, age_s=age)
+    for k, v in {"mode": "control", "plan_on": True, "room_kinds": {"office": "main"}, "main_day": 20, "main_night": 20, "rooms_off": [], "rooms_manual": []}.items():
+        db.put(k, v)
+    k8 = control.Controller(); k8.now = lambda: t[0]
+    asks = lambda: [c for c in ha.mock_calls if c["domain"] == "mqtt"]  # noqa: E731
+    sets = lambda: [c for c in ha.mock_calls if c["domain"] == "number"]  # noqa: E731
+    said = lambda: sum("Put back to 0.4°" in e["message"] for e in db.events(200))  # noqa: E731
+    ha.mock_calls.clear()
+
+    room(18, "idle", -0.4); await k8.tick()
+    t[0] += 60; room(18, "idle"); await k8.tick()
+    check(asks() == [] and sets() == [], "a valve gets a few minutes before it's asked; a right setting is left alone")
+    t[0] += 3 * 60; room(18, "idle"); await k8.tick()
+    check(len(asks()) == 1 and asks()[0]["data"]["topic"] == "zigbee2mqtt/Office Radiator/get" and "running_state" in asks()[0]["data"]["payload"], f"then it's asked what it's doing {asks()}")
+    t[0] += 60; room(18, "idle"); await k8.tick()
+    check(len(asks()) == 1, "not every minute")
+    for _ in range(15):
+        t[0] += 60; room(18, "idle"); st = await k8.tick()
+    check(st["stuck"] == ["Office"] and len(asks()) >= 3, "no answer: it counts as shut, and is still asked")
+    t[0] += 60; room(18, "heating"); st = await k8.tick(); n = len(asks())
+    check(st["stuck"] == [] and st["demand"], "it answers: heat straight away")
+    t[0] += 20 * 60; room(20.5, "idle"); await k8.tick(); t[0] += 20 * 60; room(20.5, "idle"); await k8.tick()
+    check(len(asks()) == n, "a warm room's valve is right to be shut: not asked")
+
+    room(20.5, "idle", -1.0); await k8.tick()
+    check([c["data"] for c in sets()] == [{"entity_id": "number.office_radiator_temperature_accuracy", "value": -0.4}] and said() == 1, f"reset by an update: put back and logged {sets()}")
+    room(20.5, "idle", -1.0); await k8.tick()
+    check(len(sets()) == 1, "asleep and not taken yet: no nagging")
+    t[0] += 16 * 60; room(20.5, "idle", -1.0); await k8.tick()
+    check(len(sets()) == 2 and said() == 1, "tried again later, logged once")
+    t[0] += 16 * 60; room(20.5, "idle", "unavailable"); await k8.tick()
+    check(len(sets()) == 2, "nothing sent while the valve is offline")
+    db.put("valve_opens_at", None); room(20.5, "idle", -1.0); await k8.tick()
+    check(len(sets()) == 2, "the setting can be turned off"); db.put("valve_opens_at", -0.4)
+    db.put("mode", "watch"); t[0] += 3600; room(18, "idle", -1.0)
+    for _ in range(6):
+        t[0] += 60; room(18, "idle", -1.0); await k8.tick()
+    check(len(sets()) == 2 and len(asks()) == n, "only watching: valves aren't touched")
+
+asyncio.run(_valve_care_test())
 with TestClient(app) as c:
     check(c.post("/api/settings", json={"room_kinds": {"utility": "floor"}}).status_code == 200, "the new room type can be chosen")
     check(c.post("/api/settings", json={"room_kinds": {"utility": "attic"}}).status_code == 400, "an unknown one can't")

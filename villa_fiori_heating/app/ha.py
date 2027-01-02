@@ -78,6 +78,8 @@ async def call_service(domain: str, service: str, data: dict[str, Any]) -> None:
                 st["state"] = data["hvac_mode"]
             elif service == "set_temperature":
                 a["temperature"] = data["temperature"]
+            elif domain == "number" and service == "set_value":
+                st["state"] = str(data["value"])
             elif domain in ("switch", "input_boolean") and service in ("turn_on", "turn_off"):
                 st["state"] = "on" if service == "turn_on" else "off"
         return

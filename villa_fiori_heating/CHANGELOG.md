@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.6
+- Before treating a radiator valve as shut, the app now asks the valve itself. A valve's "open" message can get lost, which left an open valve looking shut for hours and its room not counting. It asks after 3 minutes and every 5 minutes until the valve opens or the room is warm.
+- Radiator valves are kept opening 0.4° below their target. A firmware update or re-pairing resets a valve to a full degree, which is later than the boiler's own rule; the app now puts it right within a minute and logs it. Setting: valve_opens_at.
+- The safety net temperature shows its half degree in Settings (17.5° was shown as 18°).
+
 ## 0.7.5
 - The boiler no longer runs for a room whose radiator valve is shut. A cold room's valve gets 15 minutes to open; after that the room stops counting, and Home and Rooms say which valve to check and why. Heat carries on as soon as the valve opens.
 - A room whose valve has closed just short of its target now counts as warm enough, instead of holding the boiler on for the last fraction of a degree.
